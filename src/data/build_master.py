@@ -79,7 +79,7 @@ SERVICE_ORDER = ["gen", "uevm", "mcp", "imb", "lep", "cons", "kgup", "eak"]
 SYSTEM_STATUS = {"Enerji Açığı": "energy_deficit", "Enerji Fazlası": "energy_surplus",
                  "Dengede": "balanced"}
 
-EX_POST = ["ex_post_c_short", "ex_post_c_surplus"]
+EX_POST = ["ex_post_c_short", "ex_post_c_surplus", "ex_post_c_short_rel", "ex_post_c_surplus_rel"]
 
 # Role of every service's columns. Only role "observed" may become a feature, and only with a
 # lag that respects the forecast origin (D-21). "reference" and "exploratory" never do (D-18,
@@ -121,10 +121,16 @@ DESCRIPTIONS = {
                        "NEVER A FEATURE (D-09)",
     "ex_post_c_surplus": "ptf_imb - imb_price_pos: cost per MWh produced above the bid. EX POST, "
                          "NEVER A FEATURE (D-09)",
+    "ex_post_c_short_rel": "ex_post_c_short / ptf_imb, NaN where ptf_imb <= 0. Relative cost, "
+                           "comparable across years (nominal TL is not). EX POST, NEVER A FEATURE",
+    "ex_post_c_surplus_rel": "ex_post_c_surplus / ptf_imb, NaN where ptf_imb <= 0. Relative cost, "
+                             "comparable across years (nominal TL is not). EX POST, NEVER A "
+                             "FEATURE",
 }
 UNITS = {"ptf": "TL/MWh", "ptf_usd": "USD/MWh", "ptf_eur": "EUR/MWh", "ptf_imb": "TL/MWh",
          "smf": "TL/MWh", "imb_price_pos": "TL/MWh", "imb_price_neg": "TL/MWh",
-         "system_status": "-"}
+         "system_status": "-", "ex_post_c_short": "TL/MWh", "ex_post_c_surplus": "TL/MWh",
+         "ex_post_c_short_rel": "- (ratio)", "ex_post_c_surplus_rel": "- (ratio)"}
 
 
 def column_role(col: str) -> str:
@@ -205,6 +211,10 @@ def build(sources: dict[str, pd.DataFrame]) -> pd.DataFrame:
         # Prices of the same table (mcp-smp-imb) are used; ptf_imb equals ptf (master_checks).
         master["ex_post_c_short"] = master["imb_price_neg"] - master["ptf_imb"]
         master["ex_post_c_surplus"] = master["ptf_imb"] - master["imb_price_pos"]
+        # Nominal TL costs are not comparable across years; relative to PTF they are.
+        ptf_pos = master["ptf_imb"].where(master["ptf_imb"] > 0)
+        master["ex_post_c_short_rel"] = master["ex_post_c_short"] / ptf_pos
+        master["ex_post_c_surplus_rel"] = master["ex_post_c_surplus"] / ptf_pos
 
     values = list(master.columns)
     flags = pd.DataFrame({f"missing_{c}": master[c].isna() for c in values}, index=index)
@@ -284,6 +294,8 @@ def dictionary_markdown(columns: list[str]) -> str:
         "  `ex_post` is never a feature.",
         "- `kgup_sun` is NaN in 2020-01 to 2022-12 and 2023-10 to 2023-12 (delivered as 0,",
         "  meaning not reported); `eak_sun` is empty in the same months.",
+        "- Nominal TL costs are not comparable across years (price level changes). Compare",
+        "  years with the relative columns `ex_post_c_*_rel` (cost / PTF) or in EUR.",
         "",
         "| Column | Source service | Role | Unit (not verified) | Description |",
         "|---|---|---|---|---|",
@@ -292,7 +304,7 @@ def dictionary_markdown(columns: list[str]) -> str:
         if col.startswith("missing_"):
             continue
         if col in EX_POST:
-            service, desc, unit = "derived from mcp-smp-imb", DESCRIPTIONS[col], "TL/MWh"
+            service, desc, unit = "derived from mcp-smp-imb", DESCRIPTIONS[col], UNITS[col]
         else:
             short = next(s for s, m in RENAME.items() if col in m.values())
             raw = next(k for k, v in RENAME[short].items() if v == col)

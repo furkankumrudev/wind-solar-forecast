@@ -259,7 +259,7 @@ Script: `python -m src.data.check_imbalance_rule`. Output: `reports/data_audit/i
 **Not verified:**
 
 - That the repeated maxima (for example 3,000 in 719 hours of 2024, 3,400 in 2025) are regulatory price caps, and that 0 is a floor. Plausible from the counts, not checked against regulation.
-- What rule applies from 2026-01-01. The 1.06 / 0.94 coefficients and the fixed values (−100, 150, 3,570, 4,725 times a coefficient) are patterns in the data, not a known rule. Consequence: the cost model of D-05 (0.97 / 1.03) is exact for 2020 to 2025 only; 2026 costs are much higher in deficit hours. Whether to restrict the decision simulation to 2020 to 2025, or to use the delivered prices directly, is **open** (student's choice).
+- What rule applies from 2026-01-01. The 1.06 / 0.94 coefficients and the fixed values (−100, 150, 3,570, 4,725 times a coefficient) are patterns in the data, not a known rule. Consequence: the 0.97 / 1.03 formula describes 2020 to 2025 only; 2026 costs are much higher in deficit hours. **Resolved by D-23 (2026-10-09):** the cost model uses the delivered hourly prices (`ex_post_c_short`, `ex_post_c_surplus`) for all years, the formula is not used in code, and results are also reported separately for 2020 to 2025 and 2026. Section 11 describes the 2026 regime.
 
 ### 10.3 Solar series evidence (no target chosen)
 
@@ -276,3 +276,46 @@ Script: `python -m src.data.solar_evidence`. Output: `reports/data_audit/solar/`
 
 - The cause of the switch in 2025-03, of the 2023-10..12 gap and of 2026-05 days 1 to 21. The link with the 21 January 2025 amendment (section 9) is a hypothesis only.
 - Which series is the right solar target (D-04 stays open; this section is evidence for that decision, not the decision).
+
+## 11. 2026 imbalance price regime and ex-post costs (2026-10-09)
+
+Script: `python -m src.data.imbalance_regime`. Output: `reports/data_audit/imbalance_regime/` (`ratio_modes_by_month_status.csv`, `fixed_values_2026.csv`, `first_break.csv`, `cost_stats_by_year.csv`, `cost_extremes_2026.csv`). Tolerance 0.02 TL/MWh as in section 10.2. This section describes the data only. **No cause is claimed.**
+
+### 11.1 Verified (observed in the files above)
+
+- **First break of the 0.97 / 1.03 rule:** the last hour where both parts hold is 2025-12-31 23:00; the first failure is **2026-01-01 00:00** (`energy_deficit`, ptf 3,057.34, smf 3,400). In that hour the positive part still holds (2,965.62 = 0.97 × 3,057.34); the negative price is 3,784.20 instead of 1.03 × 3,400 = 3,502. No hour fails before it (`first_break.csv`).
+- **Most frequent ratios** `imb_price_pos / min(ptf, smf)` and `imb_price_neg / max(ptf, smf)` per month and status, 2025-10 to 2026-09 (`ratio_modes_by_month_status.csv`; share = hours with that ratio / all hours of the group; the ratio is undefined where the base price is 0):
+  - 2025-10 to 2025-12: 0.97 and 1.03 in every status (surplus positive part 89 to 100 percent; the rest has base price 0).
+  - `balanced` (1 to 30 hours per month): 0.97 and 1.03 in all months of 2026 (one 2026-02 hour at 1.0815).
+  - `energy_deficit`, positive: 0.97 in 84 percent (2026-05) to 100 percent of hours; the rest are negative prices or undefined ratios (up to 21 hours in 2026-05).
+  - `energy_deficit`, negative: 1.113 in 60 percent of hours in 2026-01, then 24, 9, 7, 1, 0, 3, 2, 2 percent (2026-02 to 2026-09); 1.06 in the other hours (40, 76, 91, 92, 99, 100, 97, 98, 98 percent).
+  - `energy_surplus`, positive: 0.94 in 99 percent (2026-01), 77, 51, 16, 7, 32, 81, 83, 84 percent (2026-02 to 2026-09). Hours with undefined ratio (min(ptf, smf) = 0): 1, 54, 147, 270, 321, 79, 27, 16, 20. Fixed −106 is among the three most frequent values in 2026-03 to 2026-06 (2 to 14 percent of hours).
+  - `energy_surplus`, negative: 1.03 in 54 percent (2026-05) to 99 percent; 1.0815 in up to 21 percent (2026-01).
+- **Fixed values in 2026** (`fixed_values_2026.csv`; for each: hours, months, status, ptf and smf in those hours):
+  - −106 (positive price): 1,468 hours, 2026-01 to 2026-09, all `energy_surplus`, mostly daytime (top hours 10 to 15). smf = 0 in 64 percent and ptf = 0 in 25 percent of these hours; smf ≤ 149, ptf median 200. −106 = 1.06 × (−100).
+  - −103 (positive price): 70 hours, 2026-02 to 2026-06, all `energy_deficit`, ptf = 0 in 49 percent, ptf median 0.06. −103 = 1.03 × (−100).
+  - 154.5 (negative price): 437 hours (all hours at this value; section 10.2 counted 429 that match no coefficient), all `energy_surplus`, ptf = 0 in 83 percent, smf = 0 in 94 percent. 154.5 = 1.03 × 150. 159 (2 hours, `energy_deficit`) = 1.06 × 150.
+  - 3,784.2 (negative price): 394 hours, **2026-01 to 2026-03 only**, all `energy_deficit`, **smf = 3,400 in every one of these hours** (ptf 1,642.69 to 3,400, median 3,400). 3,784.2 = 1.06 × 3,570 and 3,570 = 1.05 × 3,400. 3,677.1 (89 hours, same months, 99 percent `energy_surplus`, ptf = 3,400 in every hour) = 1.03 × 3,570.
+  - 5,008.5 (negative price): 57 hours, **2026-04 to 2026-09 only**, all `energy_deficit`, **smf = 4,500 in every hour** (4,500 is the 2026 maximum of both ptf and smf), evening hours (18 to 22). 5,008.5 = 1.06 × 4,725 and 4,725 = 1.05 × 4,500. 4,866.75 (12 hours, `energy_surplus`, ptf = 4,500 in every hour) = 1.03 × 4,725.
+- **Ex-post costs per year** (`cost_stats_by_year.csv`, all hours; trimmed mean cuts 5 percent of hours in each tail; EUR uses the daily median of `ptf / ptf_eur`):
+
+  | Year | c_short mean / median / trimmed / p95 (TL) | c_surplus mean / median / trimmed / p95 (TL) | c_short mean (EUR) | c_surplus mean (EUR) | sum(c_short) / sum(ptf) | sum(c_surplus) / sum(ptf) |
+  |---|---|---|---|---|---|---|
+  | 2020 | 28 / 10 / 24 / 89 | 33 / 10 / 27 / 125 | 3.6 | 4.3 | 0.102 | 0.120 |
+  | 2021 | 39 / 21 / 31 / 122 | 46 / 19 / 33 / 205 | 3.6 | 4.4 | 0.076 | 0.091 |
+  | 2022 | 235 / 120 / 198 / 762 | 189 / 80 / 128 / 881 | 13.2 | 10.7 | 0.093 | 0.075 |
+  | 2023 | 213 / 84 / 181 / 745 | 232 / 75 / 181 / 1,035 | 8.9 | 9.1 | 0.097 | 0.106 |
+  | 2024 | 242 / 90 / 200 / 897 | 286 / 81 / 229 / 1,270 | 6.8 | 8.1 | 0.108 | 0.128 |
+  | 2025 | 271 / 102 / 218 / 1,052 | 352 / 99 / 280 / 1,500 | 6.1 | 8.1 | 0.104 | 0.134 |
+  | 2026 (Jan to Sep) | 546 / 184 / 449 / 2,142 | 447 / 106 / 362 / 1,868 | 10.3 | 8.4 | 0.270 | 0.224 |
+
+- **Is the 2026 mean driven by extremes?** In TL and EUR, not more than in other years: mean / trimmed mean is 1.22 (c_short) and 1.23 (c_surplus) in 2026, against 1.18 to 1.25 and 1.24 to 1.48 in 2020 to 2025. The top 1 percent of hours carries 6.8 percent (c_short) and 7.0 percent (c_surplus) of the 2026 cost sum (`cost_extremes_2026.csv`). The median also rises (c_short 102 → 184 TL). So the whole distribution of c_short moved up in 2026, not only its tail. In EUR, the 2026 mean of c_short is 1.7 times 2025 and below 2022; c_surplus in EUR is about the same as 2023 to 2025.
+- Hours at the fixed values (2,090 in 2026) have a lower mean c_short (225 TL) than the other 2026 hours (697 TL).
+- **Relative costs need care:** the hourly ratio `cost / ptf` explodes where ptf is close to 0 (2026: 395 hours with ptf = 0 are excluded, maximum ratio 52,999, mean 11.2 against median 0.065). Use the median, the trimmed mean or `sum(cost) / sum(ptf)` to compare years, not the mean of hourly ratios. By `sum(cost) / sum(ptf)`, both costs were 8 to 13 percent of PTF in 2020 to 2025 and 22 to 27 percent in 2026.
+- In 2020 to 2025, `c_surplus / ptf` is at most 1 (positive price ≥ 0); in 2026 it exceeds 1 in hours with a negative positive price. Neither cost is negative in any hour of any year.
+
+### 11.2 Not verified
+
+- **Why** the regime changed on 2026-01-01. The coefficients 1.06 and 0.94, the factor 1.05, and the levels −100, 150, 3,400, 3,570, 4,500 and 4,725 are arithmetic patterns in the data, not a known rule.
+- Whether 3,400 (2026-01 to 2026-03) and 4,500 (2026-04 to 2026-09) are price caps of smf / ptf, whether −100 and 150 are a floor and a reference level for negative or near-zero prices, and whether the cap changed on 2026-04-01. The timing (the 3,784.2 hours end in March, the 5,008.5 hours start in April) is consistent with a cap change, but this is **not checked against regulation**.
+- Whether the EUR conversion (daily median of `ptf / ptf_eur`) matches the official exchange rate used by EPIAS.

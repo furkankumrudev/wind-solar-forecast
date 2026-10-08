@@ -13,6 +13,8 @@ tz-aware Europe/Istanbul, continuous from 2020-01-01 00:00).
   `ex_post` is never a feature.
 - `kgup_sun` is NaN in 2020-01 to 2022-12 and 2023-10 to 2023-12 (delivered as 0,
   meaning not reported); `eak_sun` is empty in the same months.
+- Nominal TL costs are not comparable across years (price level changes). Compare
+  years with the relative columns `ex_post_c_*_rel` (cost / PTF) or in EUR.
 
 | Column | Source service | Role | Unit (not verified) | Description |
 |---|---|---|---|---|
@@ -91,3 +93,5 @@ tz-aware Europe/Istanbul, continuous from 2020-01-01 00:00).
 | `eak_other` | `eak` (`diger`) | exploratory | MW | Available installed capacity by source. Exploratory only (D-18): diger |
 | `ex_post_c_short` | derived from mcp-smp-imb | ex_post | TL/MWh | imb_price_neg - ptf_imb: cost per MWh produced below the bid. EX POST, NEVER A FEATURE (D-09) |
 | `ex_post_c_surplus` | derived from mcp-smp-imb | ex_post | TL/MWh | ptf_imb - imb_price_pos: cost per MWh produced above the bid. EX POST, NEVER A FEATURE (D-09) |
+| `ex_post_c_short_rel` | derived from mcp-smp-imb | ex_post | - (ratio) | ex_post_c_short / ptf_imb, NaN where ptf_imb <= 0. Relative cost, comparable across years (nominal TL is not). EX POST, NEVER A FEATURE |
+| `ex_post_c_surplus_rel` | derived from mcp-smp-imb | ex_post | - (ratio) | ex_post_c_surplus / ptf_imb, NaN where ptf_imb <= 0. Relative cost, comparable across years (nominal TL is not). EX POST, NEVER A FEATURE |

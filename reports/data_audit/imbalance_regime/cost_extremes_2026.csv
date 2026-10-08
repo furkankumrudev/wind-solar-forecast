@@ -1,0 +1,3 @@
+year,cost,hours,mean,median,trimmed_mean_5pct,share_of_sum_top1pct,share_of_sum_top5pct,hours_at_fixed_values,mean_without_fixed_value_hours,mean_fixed_value_hours
+2026,ex_post_c_short,6552,546.4387,183.5820,448.5253,0.0679,0.2606,2090,697.2171,224.5376
+2026,ex_post_c_surplus,6552,446.8412,106.0000,362.2403,0.0698,0.2695,2090,447.9631,444.4461

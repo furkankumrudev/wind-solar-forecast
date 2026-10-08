@@ -1,0 +1,8 @@
+date,ptf_imb,smf,imb_price_pos,imb_price_neg,system_status,pos_expected,neg_expected,pos_holds,neg_holds,both_hold,is_first_failure,hours_failing_before_first
+2025-12-31 21:00:00+03:00,2933.3300,647.0000,627.5900,3021.3299,energy_surplus,627.5900,3021.3299,True,True,True,False,0
+2025-12-31 22:00:00+03:00,2917.7700,440.0000,426.8000,3005.3031,energy_surplus,426.8000,3005.3031,True,True,True,False,0
+2025-12-31 23:00:00+03:00,2917.7800,484.0000,469.4800,3005.3134,energy_surplus,469.4800,3005.3134,True,True,True,False,0
+2026-01-01 00:00:00+03:00,3057.3400,3400.0000,2965.6198,3784.2000,energy_deficit,2965.6198,3502.0000,True,False,False,True,0
+2026-01-01 01:00:00+03:00,2910.1100,3400.0000,2822.8067,3784.2000,energy_deficit,2822.8067,3502.0000,True,False,False,False,0
+2026-01-01 02:00:00+03:00,2634.0000,3400.0000,2554.9800,3784.2000,energy_deficit,2554.9800,3502.0000,True,False,False,False,0
+2026-01-01 03:00:00+03:00,2799.0000,3400.0000,2715.0300,3784.2000,energy_deficit,2715.0300,3502.0000,True,False,False,False,0

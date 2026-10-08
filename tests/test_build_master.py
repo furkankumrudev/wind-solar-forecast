@@ -94,3 +94,17 @@ def test_real_master_table() -> None:
     checks = bm.check(df)
     assert checks["passed"].all(), checks[~checks["passed"]]
     assert not set(bm.EX_POST) & set(bm.feature_candidates(list(df.columns)))
+
+
+def test_relative_costs_divide_by_ptf_and_are_nan_without_positive_ptf(
+        master: pd.DataFrame) -> None:
+    assert np.allclose(master["ex_post_c_short_rel"],
+                       master["ex_post_c_short"] / master["ptf_imb"])
+    imb = master[["ptf_imb", "smf", "imb_price_pos", "imb_price_neg", "system_status"]].copy()
+    imb["ptf_imb"] = [0.0] + [100.0] * (len(imb) - 1)
+    imb["system_status"] = "Enerji Açığı"
+    out = bm.build({"imb": imb})
+    assert np.isnan(out["ex_post_c_short_rel"].iloc[0])
+    assert out["missing_ex_post_c_short_rel"].iloc[0]
+    assert np.isfinite(out["ex_post_c_surplus_rel"].iloc[1:]).all()
+    assert "ex_post_c_short_rel" not in bm.feature_candidates(list(out.columns))
