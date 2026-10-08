@@ -2,6 +2,7 @@
 
 Usage:
     python -m src.data.fetch_epias --services gen mcp imb lep cons uevm --start 2020-01 --end 2026-09
+    python -m src.data.fetch_epias --services kgup eak --start 2020-01 --end 2026-09
     python -m src.data.fetch_epias --login-test
 
 Credentials are read by eptr2 from `.env` (EPTR_USERNAME, EPTR_PASSWORD). This module never
@@ -34,6 +35,22 @@ SERVICES: dict[str, str] = {
     "lep": "load-plan",
     "cons": "rt-cons",
     "uevm": "uevm",
+    "kgup": "kgup",
+    "eak": "eak",
+}
+
+# Extra request parameters per short name. kgup and eak require a region; "TR1" is the whole
+# country and returns one row per hour with one column per source (see DATA_NOTES section 7).
+EXTRA_PARAMS: dict[str, dict[str, Any]] = {
+    "kgup": {"region": "TR1"},
+    "eak": {"region": "TR1"},
+}
+
+# Columns whose content is described in the notes file (not a validation rule). kgup solar is
+# all zero and eak solar is all empty in some years; that is recorded, not treated as failure.
+NOTE_COLUMNS: dict[str, list[str]] = {
+    "kgup": ["ruzgar", "gunes"],
+    "eak": ["ruzgar", "gunes"],
 }
 
 DEFAULT_OUT_DIR = Path("data/raw")
@@ -41,6 +58,8 @@ DEFAULT_LOG_PATH = Path("reports/data_audit/fetch_log.csv")
 LOG_FIELDS = [
     "run_at", "service", "month", "rows", "expected", "status", "attempts", "seconds", "error",
 ]
+DEFAULT_NOTES_PATH = Path("reports/data_audit/fetch_notes.csv")
+NOTE_FIELDS = ["run_at", "service", "month", "column", "rows", "n_nan", "n_zero", "note"]
 
 
 class Client(Protocol):
@@ -126,6 +145,29 @@ def validate_hourly(df: pd.DataFrame | None, month: str) -> list[str]:
     return problems
 
 
+def column_notes(df: pd.DataFrame, columns: list[str]) -> list[dict[str, Any]]:
+    """Describe empty or all-zero columns. Informational only, never a validation failure."""
+    notes: list[dict[str, Any]] = []
+    for col in columns:
+        if col not in df.columns:
+            notes.append({"column": col, "rows": len(df), "n_nan": len(df), "n_zero": 0,
+                          "note": "column missing"})
+            continue
+        values = pd.to_numeric(df[col], errors="coerce")
+        n_nan, n_zero = int(values.isna().sum()), int((values == 0).sum())
+        if n_nan == len(df):
+            note = "all NaN"
+        elif n_zero == len(df):
+            note = "all zero"
+        elif n_nan > 0:
+            note = "some NaN"
+        else:
+            continue
+        notes.append({"column": col, "rows": len(df), "n_nan": n_nan, "n_zero": n_zero,
+                      "note": note})
+    return notes
+
+
 def is_valid_file(path: Path, month: str) -> tuple[bool, int]:
     """Check an existing raw file. Returns (valid, rows)."""
     if not path.exists():
@@ -183,7 +225,8 @@ def fetch_month(
     for attempt in range(1, max_attempts + 1):
         attempts = attempt
         try:
-            df = client.call(SERVICES[service], start_date=start_date, end_date=end_date)
+            df = client.call(SERVICES[service], start_date=start_date, end_date=end_date,
+                             **EXTRA_PARAMS.get(service, {}))
         except Exception as exc:  # noqa: BLE001 - any API failure must not stop the run
             status, error, rows = "error", scrub(f"{type(exc).__name__}: {exc}"), 0
         else:
@@ -217,6 +260,26 @@ def append_log(results: list[FetchResult], log_path: Path = DEFAULT_LOG_PATH) ->
             writer.writerow(asdict(r))
 
 
+def append_notes(rows: list[dict[str, Any]], notes_path: Path = DEFAULT_NOTES_PATH) -> None:
+    notes_path.parent.mkdir(parents=True, exist_ok=True)
+    new_file = not notes_path.exists()
+    with notes_path.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=NOTE_FIELDS)
+        if new_file:
+            writer.writeheader()
+        writer.writerows(rows)
+
+
+def notes_for(result: FetchResult, out_dir: Path) -> list[dict[str, Any]]:
+    """Column notes for a file that was just saved (status ok or invalid)."""
+    columns = NOTE_COLUMNS.get(result.service)
+    if not columns or result.status not in {"ok", "invalid"}:
+        return []
+    df = pd.read_csv(raw_path(out_dir, result.service, result.month))
+    base = {"run_at": result.run_at, "service": result.service, "month": result.month}
+    return [base | n for n in column_notes(df, columns)]
+
+
 def run(
     client: Client,
     services: list[str],
@@ -227,17 +290,30 @@ def run(
     max_attempts: int = 3,
     sleep: Callable[[float], None] = time.sleep,
     verbose: bool = True,
+    notes_path: Path = DEFAULT_NOTES_PATH,
+    pause: float = 0.0,
 ) -> list[FetchResult]:
-    """Fetch all services month by month. Each result is logged as soon as it is known."""
+    """Fetch all services month by month. Each result is logged as soon as it is known.
+
+    `pause` seconds are waited after every month that needed a request. The gateway rejects
+    more than 80 requests per minute with HTTP 429 (seen on 2026-10-08).
+    """
     results: list[FetchResult] = []
     for month in month_range(start, end):
         for service in services:
             r = fetch_month(client, service, month, out_dir, max_attempts, sleep)
             append_log([r], log_path)
+            notes = notes_for(r, out_dir)
+            if notes:
+                append_notes(notes, notes_path)
             results.append(r)
             if verbose:
                 msg = f"{month} {service:<5} {r.status:<13} {r.rows:>4}/{r.expected} {r.seconds:>6.1f}s"
-                print(msg + (f"  {r.error}" if r.error else ""), flush=True)
+                extra = "; ".join(f"{n['column']} {n['note']}" for n in notes)
+                print(msg + (f"  {r.error}" if r.error else "") + (f"  [{extra}]" if extra else ""),
+                      flush=True)
+            if pause and r.status != "skipped_valid":
+                sleep(pause)
     return results
 
 
@@ -268,7 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--end", help="last month, YYYY-MM")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG_PATH)
+    parser.add_argument("--notes", type=Path, default=DEFAULT_NOTES_PATH)
     parser.add_argument("--max-attempts", type=int, default=3)
+    parser.add_argument("--pause", type=float, default=0.0, help="seconds between requests")
     parser.add_argument("--login-test", action="store_true", help="fetch one day of mcp and stop")
     args = parser.parse_args(argv)
 
@@ -284,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     results = run(client, args.services, args.start, args.end, args.out_dir, args.log,
-                  args.max_attempts)
+                  args.max_attempts, notes_path=args.notes, pause=args.pause)
     counts = pd.Series([r.status for r in results]).value_counts()
     print("Summary:", counts.to_dict())
     return 0 if set(counts.index) <= {"ok", "skipped_valid"} else 2

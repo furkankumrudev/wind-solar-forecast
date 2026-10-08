@@ -23,7 +23,7 @@ Status: prefilled from the manual audit done in Google Colab on 2026-10-07. Ever
 | not used | `ren-rt-gen` | Turkish column names (`ruzgar`, `gunes`, ...); narrower coverage, diverges from `rt-gen` after 2023 |
 | not used | `ren-uevm`, `ren-ul-gen` | narrow subsets, coverage **not verified** (guess: related to the renewable support scheme) |
 
-Not defined in this account: `imbalance-price`, `dpp`. Present but untested: `kgup-v1`, `dpp-bulk`. `kgup`, `eak` and `ren-capacity` were probed on 2026-10-08, see section 7.
+Not defined in this account: `imbalance-price`, `dpp`. Present but untested: `kgup-v1`, `dpp-bulk`. `kgup`, `eak` and `ren-capacity` were probed on 2026-10-08, see section 7. `kgup` and `eak` were downloaded in bulk on 2026-10-08, see section 8.
 
 Units of the generation columns (MW or MWh per hour) are **not verified**.
 
@@ -35,7 +35,8 @@ Units of the generation columns (MW or MWh per hour) are **not verified**.
   - `lep` 2026-05: 720 rows instead of 744. The missing day is 2026-05-12 (all 24 hours), found in the local re-download on 2026-10-08 (see section 6).
   - `uevm` 2026-09: empty file (0 rows). Possibly published with a delay (**not verified**).
 - No duplicated timestamps in `gen`. No missing wind values in `gen` (81 months).
-- Time per monthly request: about 4 to 6 seconds. No sign of rate limiting.
+- Time per monthly request: about 4 to 6 seconds in Colab. No sign of rate limiting there.
+- Rate limit (seen locally on 2026-10-08): the gateway answers HTTP 429 with the message "Throttling limits(80 req/min)" when more than 80 requests per minute are sent. `kgup` and `eak` requests take about 0.5 seconds each, so a full run reaches the limit. `fetch_epias.py --pause SECONDS` waits between requests.
 
 ## 4. Findings of the manual audit
 
@@ -137,9 +138,81 @@ The 2025-08 response also has a row with an empty `renewableEnergyType` (total 1
 
 ### 7.4 Open points from the probe
 
-1. Publication time of `kgup` and `eak` relative to the day-ahead gate closure.
-2. First date with non-zero `kgup` solar and non-empty `eak` solar.
+1. Publication time of `kgup` and `eak` relative to the day-ahead gate closure. Searched on 2026-10-08, not found (section 8.4).
+2. First date with non-zero `kgup` solar and non-empty `eak` solar. Answered in section 8.3 (2023-01-01, with a gap in 2023-10 to 2023-12).
 3. Difference between `kgup` and `kgup-v1` (first version), not probed.
 4. Meaning of the empty-type row in `ren-capacity` 2025-08.
 5. Whether a total (non-YEKDEM) installed capacity series exists outside `eptr2`.
 
+## 8. kgup and eak: bulk download and benchmark audit (2026-10-08)
+
+### 8.1 Download
+
+- Command: `python -m src.data.fetch_epias --services kgup eak --start 2020-01 --end 2026-09` (request parameter `region="TR1"`, no organization filter). The six earlier services were not downloaded again.
+- Structure (checked on the probe files before the download): one row per hour for the whole country, one column per source (`ruzgar`, `gunes`, ...), 24 unique `date` values per day, `+03:00` offset. Because the shape is the same as `rt-gen` (one row per hour), the validation rule `validate_hourly` is used **unchanged** for both services. The only code changes are: (a) the extra request parameter `region="TR1"` (`EXTRA_PARAMS`), (b) a notes file for empty or all-zero wind and solar columns (`NOTE_COLUMNS`, `column_notes`), which is informational and never makes a file invalid, (c) the option `--pause` (rate limit, section 3).
+- Result: 162 files (81 months x 2 services), **all valid**. In the first run 2 files (`eak_2024-09`, `kgup_2024-10`) failed with HTTP 429 (rate limit); they were downloaded again with `--pause 1`. All attempts are in `reports/data_audit/fetch_log.csv`.
+- Notes file: `reports/data_audit/fetch_notes.csv`. `kgup` solar (`gunes`) is zero in every hour in 39 months and `eak` solar is empty (NaN) in the same 39 months: 2020-01 to 2022-12 and 2023-10 to 2023-12. Wind has no NaN in either service.
+
+### 8.2 Benchmark audit
+
+Script: `python -m src.data.audit_kgup_eak`. Output: `reports/data_audit/kgup_eak/` (`kgup_wind_vs_rtgen_by_year.csv`, `kgup_solar_daytime_by_year.csv`, `kgup_solar_daytime_monthly.csv`, `eak_by_year.csv`, `eak_wind_monthly.csv`, `first_solar_dates.csv`). Every number below comes from those files. All metrics use only hours where both series are present. Difference = `kgup` minus reference.
+
+**kgup wind vs rt-gen wind** (all hours):
+
+| Year | Hours | Correlation | MAE | Mean difference | Mean rt-gen wind | MAE / mean |
+|---|---|---|---|---|---|---|
+| 2020 | 8,784 | 0.989 | 189 | −61 | 2,788 | 0.068 |
+| 2021 | 8,760 | 0.989 | 220 | −67 | 3,527 | 0.062 |
+| 2022 | 8,760 | 0.990 | 232 | −56 | 3,945 | 0.059 |
+| 2023 | 8,760 | 0.990 | 227 | −32 | 3,849 | 0.059 |
+| 2024 | 8,784 | 0.990 | 251 | +47 | 4,151 | 0.060 |
+| 2025 | 8,760 | 0.985 | 345 | +206 | 4,480 | 0.077 |
+| 2026 (Jan to Sep) | 6,552 | 0.985 | 415 | +262 | 5,158 | 0.080 |
+
+**kgup solar, daytime hours only**, months where `kgup` solar is not all zero (2023-01 to 2023-09 and 2024-01 to 2026-09). Daytime rule (audit assumption): hour of day h is daytime in month m if the mean `rt-gen` solar at h in m is at least 10 percent of the largest hourly mean in m.
+
+| Year | Months | Reference | Hours | Correlation | MAE | Mean difference | Mean reference | MAE / mean |
+|---|---|---|---|---|---|---|---|---|
+| 2023 | 9 | rt-gen | 3,158 | 0.946 | 94 | +37 | 970 | 0.097 |
+| 2024 | 12 | rt-gen | 4,058 | 0.951 | 232 | −163 | 1,280 | 0.182 |
+| 2025 | 12 | rt-gen | 4,048 | 0.836 | 5,915 | +5,817 | 1,895 | 3.122 |
+| 2026 | 9 | rt-gen | 3,158 | 0.886 | 7,690 | +7,690 | 2,137 | 3.598 |
+| 2023 | 9 | uevm | 3,158 | 0.928 | 3,681 | −3,681 | 4,688 | 0.785 |
+| 2024 | 12 | uevm | 4,058 | 0.918 | 4,952 | −4,952 | 6,069 | 0.816 |
+| 2025 | 12 | uevm | 4,048 | 0.884 | 1,320 | −947 | 8,658 | 0.153 |
+| 2026 | 8 | uevm | 2,828 | 0.950 | 911 | −160 | 9,718 | 0.094 |
+
+(`uevm` 2026-09 is empty, so 2026 has 8 months against `uevm`.)
+
+**eak** by year:
+
+| Year | Hours present / expected | Solar NaN share | Months | Monthly mean ratio eak wind / rt-gen wind: min to max (std) | Share of hours with eak wind > rt-gen wind (lowest month) |
+|---|---|---|---|---|---|
+| 2020 | 8,784 / 8,784 | 1.000 | 12 | 2.19 to 5.27 (0.96) | 1.000 |
+| 2021 | 8,760 / 8,760 | 1.000 | 12 | 2.19 to 4.52 (0.63) | 1.000 |
+| 2022 | 8,760 / 8,760 | 1.000 | 12 | 2.06 to 3.78 (0.48) | 1.000 |
+| 2023 | 8,760 / 8,760 | 0.252 | 12 | 2.51 to 3.88 (0.50) | 1.000 |
+| 2024 | 8,784 / 8,784 | 0.000 | 12 | 1.66 to 3.20 (0.44) | 1.000 |
+| 2025 | 8,760 / 8,760 | 0.000 | 12 | 1.64 to 2.43 (0.25) | 1.000 |
+| 2026 | 6,552 / 6,552 | 0.000 | 9 | 1.56 to 2.40 (0.27) | 1.000 |
+
+Monthly mean of `eak` wind by year (min to max of the monthly means): 7,216 to 8,420 (2020), 8,713 to 10,203 (2021), 10,314 to 11,988 (2022), 11,455 to 12,268 (2023), 7,865 to 10,950 (2024), 8,423 to 10,021 (2025), 7,580 to 11,809 (2026). Monthly values are in `eak_wind_monthly.csv`.
+
+### 8.3 Verified (observed in the files above)
+
+- `kgup` and `eak` are complete for 2020-01 to 2026-09: every hour present, no duplicated or missing timestamps, no NaN in wind.
+- `kgup` wind follows `rt-gen` wind closely in every year (correlation 0.985 to 0.990, MAE 6 to 8 percent of mean wind). The mean difference changes sign: `kgup` is below `rt-gen` in 2020 to 2023 and above it from 2024 on (+206 in 2025, +262 in 2026), and MAE grows in 2025 and 2026.
+- First hour with non-zero `kgup` solar: 2023-01-01 07:00. First hour with non-empty `eak` solar: 2023-01-01 00:00. Both are again zero / empty in 2023-10 to 2023-12 and present from 2024-01 on.
+- The scale of `kgup` solar changes. Daytime monthly mean `kgup / rt-gen` is 1.00 to 1.09 in 2023-01 to 2023-09, 0.83 to 0.97 in 2024, 0.79 to 0.82 in 2025-01 and 2025-02. From 2025-03 `kgup / uevm` is 0.70 (2025-03), 0.91 (2025-04) and 0.94 to 1.10 in the following months, except 2026-05 (0.73). In 2026-05 the daily maximum of `kgup` solar is 2,550 to 7,622 on days 1 to 21 and 12,031 to 19,038 on days 22 to 31.
+- So `kgup` solar matches `rt-gen` until early 2025 and `uevm` after that. The yearly solar table mixes the two regimes in 2025.
+- `eak` wind is above `rt-gen` wind in every hour of every month (2020-01 to 2026-09). The ratio of monthly means changes a lot within a year (for example 2.19 to 5.27 in 2020) and becomes smaller and more stable over the years (std 0.96 in 2020, 0.25 to 0.27 in 2025 and 2026). The level of `eak` wind falls between 2023 (monthly means about 11,500 to 12,300) and 2024 (7,900 to 10,900).
+
+### 8.4 Not verified / not known
+
+- **Publication time of `kgup` and `eak`: not found.** Searched on 2026-10-08: the `eptr2` 1.3.9 help mapping and API schema (`mapping/help.py`, `assets/eptr2_api_schema.json`, wrapper docstrings in `calls/generation.py`), the EPIAS Transparency Platform technical documentation (`https://seffaflik.epias.com.tr/electricity-service/technical/en/index.html` and `/tr/index.html`, sections 5.70 AIC, 5.71 FDPP, 5.73 FDPP first version), the platform page of the service (renders without text for a non-browser client), and one web search. None of them gives a publication time. The only timing statement is in the service description (same text in `eptr2` and in the technical documentation, section 5.71.1): the schedule is what a unit "anticipates to realize in the following day and notifies the System Operator at the opening of the balancing power market". That says when the plan is **notified**, not when it is **published** on the platform, and it does not say how that time relates to the day-ahead gate closure. The `eak` description has no timing statement at all.
+- Therefore `kgup` must not be used as a model feature until the publication time is known. Using it as an external benchmark (comparison of errors after the fact) does not need the publication time.
+- Why `kgup` solar switches from the `rt-gen` scale to the `uevm` scale around 2025-03, why it is zero in 2023-10 to 2023-12, and what happened in 2026-05 (days 1 to 21): **not known** (a change in which plants are included is a guess, not checked).
+- Why `kgup` wind moves from below to above `rt-gen` from 2024 on: **not known**.
+- What `eak` wind measures. It is always above generation, but it is far from a fixed capacity (it changes hour by hour and its level drops by about a third between 2023 and 2024). Whether the drop reflects a definition change: **not known**.
+- Unit of `kgup` and `eak` values (MW or MWh per hour): **not verified**.
+- The daytime rule (10 percent of the monthly peak of the `rt-gen` profile) is an audit choice; other thresholds were not tried.
