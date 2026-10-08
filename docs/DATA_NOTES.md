@@ -32,7 +32,7 @@ Units of the generation columns (MW or MWh per hour) are **not verified**.
 - Location of the first full download: Google Drive folder `wind-solar-forecast/raw`.
 - 486 CSV files named `{gen,mcp,imb,lep,cons,uevm}_{YYYY-MM}.csv` (81 months from 2020-01 to 2026-09 times 6 services).
 - Completeness: for every month, `gen`, `mcp`, `imb`, `cons` have exactly the expected number of hourly rows. Exceptions:
-  - `lep` 2026-05: 720 rows instead of 744 (one full day missing, which day is not known).
+  - `lep` 2026-05: 720 rows instead of 744. The missing day is 2026-05-12 (all 24 hours), found in the local re-download on 2026-10-08 (see section 6).
   - `uevm` 2026-09: empty file (0 rows). Possibly published with a delay (**not verified**).
 - No duplicated timestamps in `gen`. No missing wind values in `gen` (81 months).
 - Time per monthly request: about 4 to 6 seconds. No sign of rate limiting.
@@ -68,3 +68,19 @@ Units of the generation columns (MW or MWh per hour) are **not verified**.
 7. What does `kgup` contain, and can it serve as an external benchmark?
 8. Day-ahead gate closure time (needed to define the forecast origin).
 9. Is data before 2020 available (not checked)?
+
+## 6. Fetch status (local re-download, 2026-10-08)
+
+- Script: `src/data/fetch_epias.py`, run as `python -m src.data.fetch_epias --services gen mcp imb lep cons uevm --start 2020-01 --end 2026-09`. Monthly chunks, up to 3 attempts per file, resumable (a valid existing file is not downloaded again). Credentials are read by `eptr2` from `.env` and are never printed or logged; error messages are scrubbed.
+- Validation per file (`validate_hourly`): non-empty, row count equals the number of hours in the month, `date` parseable and timezone-aware, no duplicated timestamps, no timestamps outside the month.
+- Log: `reports/data_audit/fetch_log.csv`, one row per attempt result (`run_at, service, month, rows, expected, status, attempts, seconds, error`). It is the authoritative record of file status (see D-17).
+- Result: 486 requested files (81 months x 6 services), **484 valid** (`ok`), 2 known problems, the same two as in the Colab audit:
+
+| File | Status | Rows / expected | Saved in `data/raw`? | Note |
+|---|---|---|---|---|
+| `uevm_2026-09` | `empty` | 0 / 720 | No | Empty in all 3 attempts. Possibly published with a delay (**not verified**). Retry later. |
+| `lep_2026-05` | `invalid` | 720 / 744 | Yes (raw, as delivered) | Missing day is 2026-05-12 (all 24 hours). Cause **not verified**. |
+
+- `data/raw` holds 485 CSV files (484 valid + `lep_2026-05`). `data/raw` is not in git.
+- Tests: `tests/test_fetch.py`, 15 tests (month ranges, request dates, validation, empty/invalid handling, retry, scrubbing of error messages, resume logic, log writing). All use a fake client, no network. Status on 2026-10-08: 15 passed, `ruff check` clean.
+

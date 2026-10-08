@@ -3,3 +3,6 @@
 .venv
 data/raw
 data/interim
+__pycache__/
+.pytest_cache/
+.ruff_cache/
