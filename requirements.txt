@@ -1,0 +1,4 @@
+eptr2
+pandas
+numpy
+python-dotenv

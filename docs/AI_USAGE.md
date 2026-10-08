@@ -1,0 +1,8 @@
+# AI_USAGE
+
+Log of meaningful help from AI tools (Claude Code). It is used to fill in the course AI ethics declaration honestly. The report text itself (interpretation and conclusions) is written by the student.
+
+| Date | Tool | What help was received | Student's own contribution |
+|---|---|---|---|
+| 2026-10-08 | Claude Code | Repository skeleton: folder structure, `.gitignore`, `.env.example`, skeletons for `docs/PLAN.md` and `docs/AI_USAGE.md`, README and `pyproject.toml` skeleton | Project topic, data audit in Colab, `CLAUDE.md`, `DATA_NOTES.md`, `DECISIONS.md` |
+| 2026-10-08 | Claude Code | Python 3.13 virtual environment setup, `requirements*.txt`, D-16 entry, first commit | Chose the Python version and approved each step |

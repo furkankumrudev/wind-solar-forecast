@@ -1,0 +1,5 @@
+.env
+.eptr2-tgt
+.venv
+data/raw
+data/interim
