@@ -2,3 +2,5 @@ eptr2
 pandas
 numpy
 python-dotenv
+pyarrow
+matplotlib

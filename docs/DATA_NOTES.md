@@ -216,3 +216,63 @@ Monthly mean of `eak` wind by year (min to max of the monthly means): 7,216 to 8
 - What `eak` wind measures. It is always above generation, but it is far from a fixed capacity (it changes hour by hour and its level drops by about a third between 2023 and 2024). Whether the drop reflects a definition change: **not known**.
 - Unit of `kgup` and `eak` values (MW or MWh per hour): **not verified**.
 - The daytime rule (10 percent of the monthly peak of the `rt-gen` profile) is an audit choice; other thresholds were not tried.
+
+## 9. Regulatory notes (secondary sources, to be verified)
+
+The points below come from **secondary sources**. They must be checked against the text published in the Official Gazette (Resmî Gazete) before they are used in the report.
+
+- (a) **Definition of KGÜP** (final daily production program): the generation value that the balancing responsible party anticipates for the next day, depending on its obligations and on the day-ahead market result, and notifies to the system operator at the opening of the balancing power market. Source: lexpera.com.tr, amendment of the Electricity Market Balancing and Settlement Regulation (Elektrik Piyasası Dengeleme ve Uzlaştırma Yönetmeliği). The same wording is in the `eptr2` and EPIAS service descriptions (section 8.4).
+- (b) EPIAS, "Karşılığı Olmayan Piyasa İşlemlerine İlişkin Yöntem" (method on market transactions without backing), dated 23.10.2025: describes that the KGÜP quantity can be updated.
+- (c) Official Gazette amendment of 21 January 2025: unlicensed producers connected to the transmission system are obliged to notify KGÜP and available capacity (emre amade kapasite). Source: alomaliye.com.
+- **Hypothesis, not proven:** the switch of `kgup` solar from the `rt-gen` scale to the `uevm` scale from 2025-03 on (section 8.3) may be linked to amendment (c). No evidence beyond the timing has been checked.
+- Consequence for the project: `kgup` is not known at the forecast origin and is a reference series only (D-19, D-21).
+
+Other findings recorded so far:
+
+- API rate limit: about 80 requests per minute, HTTP 429 above that (section 3).
+- `eak` and `ren-capacity` are ruled out as normalizers (D-18): `eak` wind moves hour by hour and changes level between 2023 and 2024 (section 8.3); `ren-capacity` covers only YEKDEM plants and falls while generation grows (section 7.2). The default normalization is a rolling-window maximum of the target series.
+
+## 10. Hourly master table, imbalance rule, solar evidence (2026-10-08)
+
+### 10.1 Master table
+
+- Script: `python -m src.data.build_master`. Output: `data/processed/hourly_master.parquet` (about 19 MB, not in git, rebuilt from `data/raw`), checks in `reports/data_audit/master_checks.csv`, column list in `docs/DATA_DICTIONARY.md` (generated).
+- 59,160 hourly rows, 2020-01-01 00:00 to 2026-09-30 23:00 (+03:00), continuous, no duplicates, every month has the expected number of hours. 75 value columns, each with a `missing_<column>` flag. Nothing is filled.
+- Row gaps, all documented: `uevm` 720 hours (2026-09), `lep` 24 hours (2026-05-12; the other days of `lep_2026-05` are used, its only validation problem is the missing day). No other source has a missing hour.
+- `kgup_sun` is delivered as 0 in 2020-01 to 2022-12 and 2023-10 to 2023-12; in the master table these hours are NaN with `missing_kgup_sun` = true (not reported is not zero output; raw files unchanged). `eak_sun` is NaN in the same months.
+- `mcp` `price` and `mcp-smp-imb` `ptf` are equal in all 59,160 hours (tolerance 0.005).
+- Ex-post costs `ex_post_c_short = imb_price_neg - ptf_imb` and `ex_post_c_surplus = ptf_imb - imb_price_pos` have role `ex_post`; `feature_candidates()` excludes them, and also `kgup_*` (reference, D-19), `eak_*` (exploratory, D-18) and flags. Tested.
+
+### 10.2 Imbalance price rule
+
+Script: `python -m src.data.check_imbalance_rule`. Output: `reports/data_audit/imbalance/`. Tolerance 0.02 TL/MWh.
+
+**Verified:**
+
+- 2020 to 2025: `imb_price_pos = 0.97 * min(ptf, smf)` and `imb_price_neg = 1.03 * max(ptf, smf)` hold in **every hour** (share 1.000 in every year and every system status; `rule_by_year.csv`, `rule_by_status_year.csv`). The rule holds up to 2025-12-31 23:00 and fails from 2026-01-01 00:00.
+- 2026 (January to September): both parts hold in 1.3 percent of hours. By status: `balanced` 98.9 percent; `energy_deficit` positive part 97.9 percent, negative part 0 percent; `energy_surplus` positive part 0 percent, negative part 83.0 percent.
+- Candidate coefficients (`rule_candidates_by_month_status.csv`): in `energy_deficit` hours, `imb_price_neg = 1.06 * max(ptf, smf)` holds in 40.5 percent (2026-01) to 99.7 percent (2026-06) of hours per month; in `energy_surplus` hours, `imb_price_pos = 0.94 * min(ptf, smf)` holds in 7.3 percent (2026-05) to 98.8 percent (2026-01).
+- Hours matching none of the candidates in 2026 (`rule_unexplained_values_2026.csv`): positive price 1,538 hours, almost all at −106 (1,468) or −103 (70); negative price 983 hours, mostly at 154.5 (429), 3,784.2 (394), 3,677.1 (89), 5,008.5 (57), 4,866.75 (12). Arithmetically these are 1.06 or 1.03 times −100, 150, 3,570 and 4,725.
+- Price extremes per year (`price_extremes_by_year.csv`), maximum (hours at that value): `ptf` 982 (2), 1,217 (204), 4,800 (473), 4,200 (175), 3,000 (719), 3,400 (1,023), 4,500 (54) for 2020 to 2026; `smf` 2,000 (1), 1,217 (259), 4,800 (732), 4,200 (219), 3,000 (719), 3,400 (2,565), 4,500 (57). Minimum is 0 for `smf` in every year and for `ptf` in every year except 2021 (15.4). Hours at 0: `ptf` 34, 0, 5, 10, 4, 42, 395; `smf` 256, 8, 109, 66, 106, 369, 936.
+- System status shares and mean ex-post costs (`status_costs_by_year.csv`): `energy_deficit` share 0.549 (2020), 0.654, 0.795, 0.698, 0.635, 0.650, 0.513 (2026). Mean `ex_post_c_short` in deficit hours: 45, 52, 278, 280, 346, 382, 999 TL/MWh. Mean `ex_post_c_surplus` in surplus hours: 70, 113, 674, 661, 736, 901, 861 TL/MWh. In `balanced` hours both costs are small (8 to 74).
+
+**Not verified:**
+
+- That the repeated maxima (for example 3,000 in 719 hours of 2024, 3,400 in 2025) are regulatory price caps, and that 0 is a floor. Plausible from the counts, not checked against regulation.
+- What rule applies from 2026-01-01. The 1.06 / 0.94 coefficients and the fixed values (−100, 150, 3,570, 4,725 times a coefficient) are patterns in the data, not a known rule. Consequence: the cost model of D-05 (0.97 / 1.03) is exact for 2020 to 2025 only; 2026 costs are much higher in deficit hours. Whether to restrict the decision simulation to 2020 to 2025, or to use the delivered prices directly, is **open** (student's choice).
+
+### 10.3 Solar series evidence (no target chosen)
+
+Script: `python -m src.data.solar_evidence`. Output: `reports/data_audit/solar/` (`solar_daytime_monthly.csv`, `kgup_period_comparison.csv`, `solar_gap_2023.csv`, `solar_daily_2026-05.csv`, `solar_monthly.png`). Daytime rule D-20 (provisional).
+
+**Verified:**
+
+- Daytime monthly mean `uevm / rt-gen` (min to max over the months of each year): 15.4 to 33.5 (2020), 6.5 to 12.6 (2021), 4.8 to 6.7 (2022), 4.2 to 5.2 (2023), 4.5 to 5.4 (2024), 4.4 to 4.9 (2025), 4.3 to 5.5 (2026).
+- `kgup` solar before 2025-03 (23 months with data): close to `rt-gen` (correlation 0.933, MAE 180, ratio of means 0.92), far from `uevm` (ratio of means 0.19). From 2025-03 (19 months): close to `uevm` (18 months with `uevm`; correlation 0.945, MAE 826, ratio of means 0.97), far from `rt-gen` (ratio 4.50). By monthly daytime mean, `kgup` is nearer to `rt-gen` in all 23 months before 2025-03 and nearer to `uevm` in all 18 comparable months from 2025-03 (2026-09 has no `uevm`).
+- Gap: in 2023-10, 2023-11 and 2023-12 `kgup` and `eak` have no solar value in any hour, while `rt-gen` and `uevm` have data (all-hour monthly means `rt-gen` 428, 324, 296; `uevm` 2,097, 1,386, 1,238).
+- 2026-05: on days 1 to 21 the daily daytime mean `kgup / uevm` is 0.43 to 0.62 and `kgup / rt-gen` 2.29 to 3.21, so `kgup` is between the two series. From day 22 to 31 `kgup / uevm` is 1.03 to 1.46.
+
+**Not verified:**
+
+- The cause of the switch in 2025-03, of the 2023-10..12 gap and of 2026-05 days 1 to 21. The link with the 21 January 2025 amendment (section 9) is a hypothesis only.
+- Which series is the right solar target (D-04 stays open; this section is evidence for that decision, not the decision).

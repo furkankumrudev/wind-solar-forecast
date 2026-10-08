@@ -1,0 +1,28 @@
+check,value,passed
+index tz is Europe/Istanbul,Europe/Istanbul,True
+index has no duplicates,0,True
+index is continuous hourly,0,True
+index starts at 2020-01-01 00:00,2020-01-01 00:00:00+03:00,True
+hours per month equal expected (all complete months),0,True
+gen: hours without a row,0,True
+gen: undocumented missing hours,0,True
+uevm: hours without a row,720,True
+uevm: undocumented missing hours,0,True
+mcp: hours without a row,0,True
+mcp: undocumented missing hours,0,True
+imb: hours without a row,0,True
+imb: undocumented missing hours,0,True
+lep: hours without a row,24,True
+lep: undocumented missing hours,0,True
+cons: hours without a row,0,True
+cons: undocumented missing hours,0,True
+kgup: hours without a row,0,True
+kgup: undocumented missing hours,0,True
+eak: hours without a row,0,True
+eak: undocumented missing hours,0,True
+mcp price == imb ptf (hours compared),59160,True
+"mcp price != imb ptf (hours, tol 0.005)",0,True
+kgup_sun: hours with a value inside documented solar gap months,0,True
+kgup_sun: NaN hours outside documented gaps,0,True
+eak_sun: hours with a value inside documented solar gap months,0,True
+eak_sun: NaN hours outside documented gaps,0,True
