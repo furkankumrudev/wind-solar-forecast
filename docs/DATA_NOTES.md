@@ -23,7 +23,7 @@ Status: prefilled from the manual audit done in Google Colab on 2026-10-07. Ever
 | not used | `ren-rt-gen` | Turkish column names (`ruzgar`, `gunes`, ...); narrower coverage, diverges from `rt-gen` after 2023 |
 | not used | `ren-uevm`, `ren-ul-gen` | narrow subsets, coverage **not verified** (guess: related to the renewable support scheme) |
 
-Not defined in this account: `imbalance-price`, `dpp`. Present but untested: `kgup`, `kgup-v1`, `dpp-bulk`.
+Not defined in this account: `imbalance-price`, `dpp`. Present but untested: `kgup-v1`, `dpp-bulk`. `kgup`, `eak` and `ren-capacity` were probed on 2026-10-08, see section 7.
 
 Units of the generation columns (MW or MWh per hour) are **not verified**.
 
@@ -83,4 +83,63 @@ Units of the generation columns (MW or MWh per hour) are **not verified**.
 
 - `data/raw` holds 485 CSV files (484 valid + `lep_2026-05`). `data/raw` is not in git.
 - Tests: `tests/test_fetch.py`, 15 tests (month ranges, request dates, validation, empty/invalid handling, retry, scrubbing of error messages, resume logic, log writing). All use a fake client, no network. Status on 2026-10-08: 15 passed, `ruff check` clean.
+
+## 7. Candidate services (probe, 2026-10-08)
+
+Probe only, no bulk download. Script: `python -m src.data.probe_services`. Windows: 2025-08-01 to 2025-08-03, plus the single days 2020-08-01 and 2022-08-01. Raw responses, a summary and a comparison with local `rt-gen` and `uevm` are in `reports/data_audit/probe/` (`probe_summary.csv`, `probe_comparison.csv`). Every number below comes from those files. The choice of services is the student's (not decided yet).
+
+Parameters (from the `eptr2` 1.3.9 help mapping): `kgup` and `eak` require `start_date, end_date, region` (optional `org_id, uevcb_id`); the probe used `region="TR1"` and no organization filter. `ren-capacity` requires `period` (first day of a month). No general (non-YEKDEM) installed capacity service was found among the `eptr2` call keys by searching titles for "installed" or "capacity" (that service may exist on the platform but is not exposed in `eptr2`, **not verified**).
+
+### 7.1 Overview
+
+| | `kgup` | `eak` | `ren-capacity` |
+|---|---|---|---|
+| Platform title (EN) | Final Daily Production Program (FDPP, Turkish KGUP) | Available Installed Capacity (AIC, Turkish EAK) | YEKDEM Installed Capacity |
+| Rows returned | 72 / 24 / 24 | 72 / 24 / 24 | 10 / 9 / 9 |
+| Resolution | Hourly | Hourly | Monthly snapshot (one row per source type) |
+| Columns | `date, time, toplam, dogalgaz, ruzgar, linyit, tasKomur, ithalKomur, fuelOil, jeotermal, barajli, nafta, biokutle, akarsu, gunes, diger` (Turkish names) | same 16 columns as `kgup` | `renewableEnergyType, licencedCapacity, unlicencedCapacity, total` |
+| Wind and solar separate? | Yes (`ruzgar`, `gunes`) | Yes (`ruzgar`, `gunes`) | Yes (rows `Rüzgar`, `Güneş`) |
+| Data on 2020-08-01? | Yes, but `gunes` = 0 in all hours | Yes, but `gunes` is empty (NaN) in all hours | Yes |
+| Data on 2022-08-01? | Yes, but `gunes` = 0 in all hours | Yes, but `gunes` is empty (NaN) in all hours | Yes |
+| `date` format | `+03:00`, 24 unique timestamps per day | same | no date column |
+
+First three rows, 2025-08-01 (selected columns):
+
+| Service | time | toplam | ruzgar | gunes |
+|---|---|---|---|---|
+| `kgup` | 00:00 / 01:00 / 02:00 | 45,602.78 / 43,756.58 / 41,958.93 | 7,475.86 / 7,430.37 / 7,489.93 | 17.42 / 16.16 / 16.39 |
+| `eak` | 00:00 / 01:00 / 02:00 | 66,430.11 / 66,455.13 / 66,272.76 | 10,906.53 / 10,853.42 / 10,990.20 | 1,688.93 / 1,687.68 / 1,688.20 |
+
+`ren-capacity` rows for wind and solar (`licencedCapacity` / `unlicencedCapacity` / `total`):
+
+| Period | Wind (`Rüzgar`) | Solar (`Güneş`) |
+|---|---|---|
+| 2020-08 | 6,747.0 / 52.0 / 6,799.0 | 174.8 / 6,055.0 / 6,229.7 |
+| 2022-08 | 8,876.5 / 57.9 / 8,934.5 | 1,310.7 / 7,577.5 / 8,888.2 |
+| 2025-08 | 8,140.9 / 138.9 / 8,279.8 | 1,468.8 / 19,635.4 / 21,104.2 |
+
+The 2025-08 response also has a row with an empty `renewableEnergyType` (total 156.0) that the older periods do not have.
+
+### 7.2 Verified (observed in the probe files)
+
+- `kgup` wind vs `rt-gen` wind, same hours: correlation 0.99 / 0.99 / 0.91, mean absolute difference 450 / 276 / 315, mean difference (kgup minus rt-gen) +427 / −276 / +15 (windows 2025-08-01..03 / 2020-08-01 / 2022-08-01; mean `rt-gen` wind 6,502 / 3,737 / 4,393).
+- `kgup` solar at 12:00 averaged 15,015 in the 2025 window, close to `uevm` (14,760) and far above `rt-gen` (2,831). In 2020 and 2022 `kgup` solar is 0 in every hour although `uevm` solar at noon was 5,362 and 7,206.
+- `eak` wind changes every hour (72 different values in 72 hours; range 8,534 to 12,166 in the 2025 window, 7,769 to 7,817 on 2020-08-01, 11,488 to 11,575 on 2022-08-01). In all 120 probed hours `eak` wind was above `rt-gen` wind.
+- `eak` solar in 2025 has a daily shape like generation: about 1,688 at night, 15,581 at 12:00 on 2025-08-01. It was above `rt-gen` solar in all 72 hours.
+- `ren-capacity` wind total went down from 8,934 MW (2022-08) to 8,280 MW (2025-08), while the `rt-gen` wind peak grew over the same years (section 4.1). `rt-gen` wind max in the 2025 window (9,715) is above the YEKDEM wind total (8,280).
+
+### 7.3 Interpretation (not verified)
+
+- **`kgup`**: by the platform description it is the final day-ahead schedule that participants notify to the system operator at the opening of the balancing market for the next day. If that holds, it is known before delivery and could be (a) an external "industry" benchmark for the point forecast and (b) a feature. Before using it as a feature, the publication time must be checked against our forecast origin (D-1 gate closure, open question 8). Solar is zero before some date between 2022-08 and 2025-08, so for solar it is only usable in recent years; the exact start date is **not known**. Unit is assumed MWh per hour, **not verified**. Why `kgup` solar matches `uevm` rather than `rt-gen` is **not known**.
+- **`eak`**: the name says "available installed capacity", but wind and solar values move hour by hour and solar follows the sun. So for wind and solar it does **not** behave like a fixed installed capacity; it looks more like a declared availability or expected output. Whether it could serve as a capacity denominator for wind is **not known** (it is always above generation in the probe, but it is not stable). Solar is empty in 2020 and 2022. Publication time and whether it is known before delivery are **not known**, so it must not be used as a feature until that is checked.
+- **`ren-capacity`**: covers only plants inside the YEKDEM support scheme (platform description). Plants leave YEKDEM after their support period, which would explain the falling wind total, but that is **not verified**. It is therefore **not** total installed capacity and cannot be used directly to normalize `rt-gen` wind. For solar, its `unlicencedCapacity` may tell something about the part of solar that `rt-gen` does not see (section 4.2), **not verified**. Monthly resolution would need forward filling if used.
+- Possible use in the project (student's choice): `kgup` as external benchmark and possibly as feature (after the timing check); `eak` and `ren-capacity` at most as cross-checks for the "visible capacity" normalization, not as the normalizer itself. The rolling-maximum fallback (open question 6) is still the default candidate.
+
+### 7.4 Open points from the probe
+
+1. Publication time of `kgup` and `eak` relative to the day-ahead gate closure.
+2. First date with non-zero `kgup` solar and non-empty `eak` solar.
+3. Difference between `kgup` and `kgup-v1` (first version), not probed.
+4. Meaning of the empty-type row in `ren-capacity` 2025-08.
+5. Whether a total (non-YEKDEM) installed capacity series exists outside `eptr2`.
 

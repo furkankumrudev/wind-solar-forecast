@@ -1,0 +1,10 @@
+service,window,params,rows,columns,seconds,error
+kgup,2025-08-01_2025-08-03,"{'start_date': '2025-08-01', 'end_date': '2025-08-03', 'region': 'TR1'}",72,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.51,
+eak,2025-08-01_2025-08-03,"{'start_date': '2025-08-01', 'end_date': '2025-08-03', 'region': 'TR1'}",72,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.4,
+ren-capacity,2025-08-01_2025-08-03,{'period': '2025-08-01'},10,renewableEnergyType|licencedCapacity|unlicencedCapacity|total,0.37,
+kgup,2020-08-01,"{'start_date': '2020-08-01', 'end_date': '2020-08-01', 'region': 'TR1'}",24,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.26,
+eak,2020-08-01,"{'start_date': '2020-08-01', 'end_date': '2020-08-01', 'region': 'TR1'}",24,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.36,
+ren-capacity,2020-08-01,{'period': '2020-08-01'},9,renewableEnergyType|licencedCapacity|unlicencedCapacity|total,0.35,
+kgup,2022-08-01,"{'start_date': '2022-08-01', 'end_date': '2022-08-01', 'region': 'TR1'}",24,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.47,
+eak,2022-08-01,"{'start_date': '2022-08-01', 'end_date': '2022-08-01', 'region': 'TR1'}",24,date|time|toplam|dogalgaz|ruzgar|linyit|tasKomur|ithalKomur|fuelOil|jeotermal|barajli|nafta|biokutle|akarsu|gunes|diger,0.36,
+ren-capacity,2022-08-01,{'period': '2022-08-01'},9,renewableEnergyType|licencedCapacity|unlicencedCapacity|total,0.5,
