@@ -1,0 +1,45 @@
+kind,check,value
+d2_12z,rows,4464
+d2_12z,delivery days,31
+d2_12z,day-locations with 24 rows,186
+d2_12z,local hours per day-location equal 0..23,True
+d2_12z,date offset,+0300
+d2_12z,lead hours min..max,33..56
+d2_12z,NaN share wind_speed_10m,0.0
+d2_12z,unit wind_speed_10m,m/s
+d2_12z,NaN share wind_speed_100m,0.0
+d2_12z,unit wind_speed_100m,m/s
+d2_12z,NaN share wind_direction_10m,0.0
+d2_12z,unit wind_direction_10m,°
+d2_12z,NaN share wind_direction_100m,0.0
+d2_12z,unit wind_direction_100m,°
+d2_12z,NaN share temperature_2m,0.0
+d2_12z,unit temperature_2m,°C
+d2_12z,NaN share cloud_cover,0.0
+d2_12z,unit cloud_cover,%
+d2_12z,NaN share shortwave_radiation,0.0
+d2_12z,unit shortwave_radiation,W/m²
+d2_12z,NaN share direct_radiation,0.0
+d2_12z,unit direct_radiation,W/m²
+d1_00z,rows,4464
+d1_00z,delivery days,31
+d1_00z,day-locations with 24 rows,186
+d1_00z,local hours per day-location equal 0..23,True
+d1_00z,date offset,+0300
+d1_00z,lead hours min..max,21..44
+d1_00z,NaN share wind_speed_10m,0.0
+d1_00z,unit wind_speed_10m,m/s
+d1_00z,NaN share wind_speed_100m,0.0
+d1_00z,unit wind_speed_100m,m/s
+d1_00z,NaN share wind_direction_10m,0.0
+d1_00z,unit wind_direction_10m,°
+d1_00z,NaN share wind_direction_100m,0.0
+d1_00z,unit wind_direction_100m,°
+d1_00z,NaN share temperature_2m,0.0
+d1_00z,unit temperature_2m,°C
+d1_00z,NaN share cloud_cover,0.0
+d1_00z,unit cloud_cover,%
+d1_00z,NaN share shortwave_radiation,0.0
+d1_00z,unit shortwave_radiation,W/m²
+d1_00z,NaN share direct_radiation,0.0
+d1_00z,unit direct_radiation,W/m²

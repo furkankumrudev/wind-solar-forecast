@@ -1,0 +1,3 @@
+run_at,kind,month,requests,weighted_calls,rows,expected_day_locations,missing_day_locations,missing,status,seconds,error
+2026-10-09T15:03:46+03:00,d2_12z,2025-03,31,186,13392,186,0,,ok,79.6,
+2026-10-09T15:05:08+03:00,d1_00z,2025-03,31,186,13392,186,0,,ok,77.2,

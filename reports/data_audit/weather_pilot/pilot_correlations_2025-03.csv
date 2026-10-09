@@ -1,0 +1,43 @@
+kind,location,pair,hours,corr,mean_a,mean_b
+d2_12z,canakkale,forecast vs ERA5 wind_speed_10m,744,0.8565,3.9642,4.5945
+d2_12z,canakkale,forecast vs ERA5 wind_speed_100m,744,0.8775,6.9801,7.0873
+d2_12z,canakkale,forecast wind_speed_100m vs rt-gen wind,744,0.6765,6.9801,4647.5933
+d2_12z,izmir,forecast vs ERA5 wind_speed_10m,744,0.7463,2.8638,2.4601
+d2_12z,izmir,forecast vs ERA5 wind_speed_100m,744,0.7625,4.8892,3.9717
+d2_12z,izmir,forecast wind_speed_100m vs rt-gen wind,744,0.7537,4.8892,4647.5933
+d2_12z,balikesir,forecast vs ERA5 wind_speed_10m,744,0.8829,2.8450,3.0397
+d2_12z,balikesir,forecast vs ERA5 wind_speed_100m,744,0.8540,5.1754,5.3859
+d2_12z,balikesir,forecast wind_speed_100m vs rt-gen wind,744,0.8034,5.1754,4647.5933
+d2_12z,hatay,forecast vs ERA5 wind_speed_10m,744,0.6854,2.1112,1.9166
+d2_12z,hatay,forecast vs ERA5 wind_speed_100m,744,0.7060,3.3336,3.0175
+d2_12z,hatay,forecast wind_speed_100m vs rt-gen wind,744,0.2145,3.3336,4647.5933
+d2_12z,konya,forecast vs ERA5 wind_speed_10m,744,0.8141,2.2326,2.6487
+d2_12z,konya,forecast vs ERA5 wind_speed_100m,744,0.8594,3.4106,4.0439
+d2_12z,konya,forecast wind_speed_100m vs rt-gen wind,744,0.4000,3.4106,4647.5933
+d2_12z,sanliurfa,forecast vs ERA5 wind_speed_10m,744,0.6040,2.3482,2.4728
+d2_12z,sanliurfa,forecast vs ERA5 wind_speed_100m,744,0.6166,3.8034,3.9354
+d2_12z,sanliurfa,forecast wind_speed_100m vs rt-gen wind,744,0.1357,3.8034,4647.5933
+d1_00z,canakkale,forecast vs ERA5 wind_speed_10m,744,0.8679,3.9213,4.5945
+d1_00z,canakkale,forecast vs ERA5 wind_speed_100m,744,0.8841,6.8959,7.0873
+d1_00z,canakkale,forecast wind_speed_100m vs rt-gen wind,744,0.6695,6.8959,4647.5933
+d1_00z,izmir,forecast vs ERA5 wind_speed_10m,744,0.7521,2.8587,2.4601
+d1_00z,izmir,forecast vs ERA5 wind_speed_100m,744,0.7626,4.8987,3.9717
+d1_00z,izmir,forecast wind_speed_100m vs rt-gen wind,744,0.7801,4.8987,4647.5933
+d1_00z,balikesir,forecast vs ERA5 wind_speed_10m,744,0.8880,2.8872,3.0397
+d1_00z,balikesir,forecast vs ERA5 wind_speed_100m,744,0.8669,5.2736,5.3859
+d1_00z,balikesir,forecast wind_speed_100m vs rt-gen wind,744,0.8309,5.2736,4647.5933
+d1_00z,hatay,forecast vs ERA5 wind_speed_10m,744,0.7067,2.0961,1.9166
+d1_00z,hatay,forecast vs ERA5 wind_speed_100m,744,0.7281,3.3341,3.0175
+d1_00z,hatay,forecast wind_speed_100m vs rt-gen wind,744,0.1955,3.3341,4647.5933
+d1_00z,konya,forecast vs ERA5 wind_speed_10m,744,0.8273,2.2764,2.6487
+d1_00z,konya,forecast vs ERA5 wind_speed_100m,744,0.8705,3.4790,4.0439
+d1_00z,konya,forecast wind_speed_100m vs rt-gen wind,744,0.4047,3.4790,4647.5933
+d1_00z,sanliurfa,forecast vs ERA5 wind_speed_10m,744,0.6014,2.3547,2.4728
+d1_00z,sanliurfa,forecast vs ERA5 wind_speed_100m,744,0.6136,3.8159,3.9354
+d1_00z,sanliurfa,forecast wind_speed_100m vs rt-gen wind,744,0.0822,3.8159,4647.5933
+era5,canakkale,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.7716,7.0873,4647.5933
+era5,izmir,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.7537,3.9717,4647.5933
+era5,balikesir,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.8604,5.3859,4647.5933
+era5,hatay,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.3546,3.0175,4647.5933
+era5,konya,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.4379,4.0439,4647.5933
+era5,sanliurfa,ERA5 wind_speed_100m vs rt-gen wind (reference),744,0.1838,3.9354,4647.5933

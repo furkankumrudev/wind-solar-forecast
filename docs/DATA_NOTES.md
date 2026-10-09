@@ -370,3 +370,52 @@ Secondary sources, names only, **not tested** (some need an account or registrat
 - **Leakage through reanalysis:** ERA5 is published about 5 days late. Lagged observations from just before the origin would not be available in real time unless the lag is at least about 5 days. In a backtest the lag must respect this delay, or the limitation must be stated.
 - **Point locations:** city centres are not plant locations; national wind and solar output depends on many sites.
 - **Run timing:** the D-1 00 UTC run (03:00 local) is documented as accessible from about 04–06 UTC (07:00 to 09:00 local), before the origin D-1 10:00 local; the 06 UTC run (accessible about 13:00 to 15:00 local) is after it. This holds only if publication is on time every day (**not verified**).
+
+## 13. Weather: publication time and pilot download (2026-10-09)
+
+### 13.1 Publication time of the IFS runs
+
+Sources read on 2026-10-09:
+
+- **ECMWF dissemination schedule** (confluence.ecmwf.int/display/DAC/Dissemination+schedule, page last updated 2026-10-07), rows for the IFS medium-range forecast `ifs-ens-cf` (stream `oper`, type `fc`), steps 0 to 90 by 1 hour: 00 UTC run "05:45 -> 06:12" UTC; 12 UTC run "17:45 -> 18:12" UTC. In Europe/Istanbul (UTC+3): **08:45 to 09:12** (00 UTC run) and **20:45 to 21:12** (12 UTC run). Steps 150 to 360: 06:29 to 07:34 and 18:29 to 19:34 UTC. That these rows describe exactly the run served by Open-Meteo as `ecmwf_ifs` is **not verified**.
+- **Open-Meteo Single Runs documentation:** publication "typically 4–6 hours" after initialisation for global models; a 00 UTC run is "generally accessible from about 04–06 UTC" (07:00 to 09:00 local).
+- **Open-Meteo Model Updates page:** the model table is loaded dynamically and gave no IFS times; the page recommends to "wait an additional 10 minutes after the forecast update has been applied".
+- **Open-Meteo metadata API** (`api.open-meteo.com/data/<model>/static/meta.json`), one observation on 2026-10-09: `ecmwf_ifs` run 2026-10-09 00:00 UTC, `last_run_availability_time` 06:49:10 UTC = **09:49 local** (6 h 49 min after initialisation); `ecmwf_ifs025` 07:41:24 UTC = 10:41 local.
+
+Result:
+
+- **D-1 00 UTC run before the origin D-1 10:00 local: not verified.** The ECMWF schedule (08:45 to 09:12 local) and the one observed Open-Meteo availability (09:49 local, 11 minutes before the origin) leave almost no margin, and the Open-Meteo documentation (04 to 06 UTC) disagrees with the observation. The archive does not record when each past run became available. Per D-24 the **D-2 12 UTC run is the main run** and the D-1 00 UTC run is a sensitivity test.
+- **D-2 12 UTC run:** disseminated by ECMWF at 20:45 to 21:12 local on D-2, about 13 hours before the origin. The Open-Meteo availability time of a 12 UTC run was **not observed**.
+
+### 13.2 Pilot download
+
+Command: `python -m src.data.fetch_weather --start 2025-03 --end 2025-03 --pause 2` (62 requests: 31 delivery days × 2 run kinds, all 6 locations per request). Raw files: `data/raw/weather/single_runs_{d2_12z,d1_00z}_2025-03.csv` with `.units.json` and `ATTRIBUTION.txt` (not in git). Log: `reports/data_audit/weather_fetch_log.csv`. Checks: `python -m src.data.weather_pilot --month 2025-03`, output `reports/data_audit/weather_pilot/` (`pilot_checks_2025-03.csv`, `pilot_correlations_2025-03.csv`). ERA5 for the same local month was fetched once for the comparison (`data/raw/weather/era5_2025-03.csv`).
+
+**Verified:**
+
+- Both run kinds: 31 delivery days, all 186 day-locations have 24 hours, no NaN in any of the 8 variables. 13,392 raw rows per kind (72 hours per run), 4,464 delivery-day rows.
+- Units as delivered: wind speed **m/s** (`wind_speed_unit=ms`), direction °, temperature °C, cloud cover %, radiation W/m². ERA5 wind also m/s.
+- A 12 UTC run starts at its initialisation hour (first time stamp 12:00 UTC) and covers 72 hours. The delivery day D (00:00 to 23:00 Europe/Istanbul) is UTC D-1 21:00 to D 20:00; after `tz_convert("Europe/Istanbul")` every day-location has local hours 0 to 23 and offset +03:00. Lead times: 33 to 56 hours (D-2 12 UTC), 21 to 44 hours (D-1 00 UTC).
+- Correlations, 744 hours of 2025-03 per location (`pilot_correlations_2025-03.csv`); "rt-gen" is national `wind_rt`:
+
+| Location | Run | Forecast vs ERA5, 10 m | Forecast vs ERA5, 100 m | Forecast 100 m vs rt-gen wind | ERA5 100 m vs rt-gen wind |
+|---|---|---|---|---|---|
+| Çanakkale | D-2 12 UTC / D-1 00 UTC | 0.856 / 0.868 | 0.877 / 0.884 | 0.677 / 0.670 | 0.772 |
+| İzmir | D-2 12 UTC / D-1 00 UTC | 0.746 / 0.752 | 0.762 / 0.763 | 0.754 / 0.780 | 0.754 |
+| Balıkesir | D-2 12 UTC / D-1 00 UTC | 0.883 / 0.888 | 0.854 / 0.867 | 0.803 / 0.831 | 0.860 |
+| Hatay | D-2 12 UTC / D-1 00 UTC | 0.685 / 0.707 | 0.706 / 0.728 | 0.215 / 0.196 | 0.355 |
+| Konya | D-2 12 UTC / D-1 00 UTC | 0.814 / 0.827 | 0.859 / 0.871 | 0.400 / 0.405 | 0.438 |
+| Şanlıurfa | D-2 12 UTC / D-1 00 UTC | 0.604 / 0.601 | 0.617 / 0.614 | 0.136 / 0.082 | 0.184 |
+
+- Mean 100 m wind speed in 2025-03, forecast D-2 12 UTC / ERA5 (m/s): Çanakkale 6.98 / 7.09, İzmir 4.89 / 3.97, Balıkesir 5.18 / 5.39, Hatay 3.33 / 3.02, Konya 3.41 / 4.04, Şanlıurfa 3.80 / 3.94. Mean `wind_rt`: 4,648.
+
+**Not verified:**
+
+- One month only; behaviour in other months and years is not known.
+- Whether all runs from 2024-03-14 on exist in the single-runs archive (the documentation gives that start date; the probe of section 12 found 2024-01-01 missing and 2024-06-01 present).
+- The availability time of each archived run (13.1).
+- The hour convention of radiation (average of the preceding hour) against the EPIAS hour label (section 12.3).
+
+### 13.3 Full download plan (not run)
+
+`python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --plan`: 31 months, 2 run kinds, **1,888 requests**; counted conservatively as one call per location: 11,328 weighted calls. With the default pause of 6 seconds (600 requests or 3,600 weighted calls per hour, below the free limits of 5,000 per hour and 600 per minute) and a daily budget of 6,000 weighted calls (free limit 10,000), the download takes about **3.4 hours over 2 days**. How Open-Meteo counts a request with 6 locations and 8 variables is **not verified**. Delivery days before about 2024-03-16 have no run in the archive and will be logged as missing. The script stops at the daily budget and resumes on the next day (valid monthly files are not downloaded again).
