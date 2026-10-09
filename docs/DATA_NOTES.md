@@ -416,6 +416,61 @@ Command: `python -m src.data.fetch_weather --start 2025-03 --end 2025-03 --pause
 - The availability time of each archived run (13.1).
 - The hour convention of radiation (average of the preceding hour) against the EPIAS hour label (section 12.3).
 
-### 13.3 Full download plan (not run)
+### 13.3 Full download plan (not run; numbers replaced in 14.2)
 
 `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --plan`: 31 months, 2 run kinds, **1,888 requests**; counted conservatively as one call per location: 11,328 weighted calls. With the default pause of 6 seconds (600 requests or 3,600 weighted calls per hour, below the free limits of 5,000 per hour and 600 per minute) and a daily budget of 6,000 weighted calls (free limit 10,000), the download takes about **3.4 hours over 2 days**. How Open-Meteo counts a request with 6 locations and 8 variables is **not verified**. Delivery days before about 2024-03-16 have no run in the archive and will be logged as missing. The script stops at the daily budget and resumes on the next day (valid monthly files are not downloaded again).
+
+## 14. Weather: local solar check and preparation of the full download (2026-10-09)
+
+### 14.1 Local solar check (pilot files only, no network)
+
+Command: `python -m src.data.weather_pilot --month 2025-03 --offline` (reads `data/raw/weather/single_runs_*_2025-03.csv`, the cached `era5_2025-03.csv` and the master table; no request is sent). Output: `reports/data_audit/weather/solar_correlations_2025-03.csv` and `reports/data_audit/weather/wind_correlations_2025-03.csv` (the wind table of section 13.2 as CSV).
+
+Hourly correlation of forecast radiation (Konya, Şanlıurfa, and the mean of the two) with national `sun_uevm` and `sun_rt`, 2025-03, daytime hours of the provisional rule D-20 only (341 hours = 31 days × 11 hours). Radiation is delivered as the mean of the preceding hour and the EPIAS hour convention is not verified (section 12.3), so two alignments are given: **same** (radiation labelled t with generation at t) and **next** (radiation labelled t+1, the mean over t to t+1, with generation at t). Values are D-2 12 UTC / D-1 00 UTC.
+
+| Location | Alignment | Variable | vs `sun_uevm` | vs `sun_rt` |
+|---|---|---|---|---|
+| Konya | same | shortwave | 0.765 / 0.769 | 0.671 / 0.671 |
+| Konya | same | direct | 0.756 / 0.766 | 0.673 / 0.681 |
+| Konya | next | shortwave | 0.903 / 0.912 | 0.813 / 0.819 |
+| Konya | next | direct | 0.863 / 0.877 | 0.787 / 0.797 |
+| Şanlıurfa | same | shortwave | 0.778 / 0.744 | 0.654 / 0.627 |
+| Şanlıurfa | same | direct | 0.738 / 0.694 | 0.619 / 0.585 |
+| Şanlıurfa | next | shortwave | 0.823 / 0.792 | 0.713 / 0.687 |
+| Şanlıurfa | next | direct | 0.769 / 0.731 | 0.666 / 0.637 |
+| Mean of both | same | shortwave | 0.808 / 0.793 | 0.695 / 0.682 |
+| Mean of both | same | direct | 0.818 / 0.802 | 0.710 / 0.697 |
+| Mean of both | next | shortwave | 0.915 / 0.904 | 0.809 / 0.799 |
+| Mean of both | next | direct | 0.904 / 0.892 | 0.806 / 0.796 |
+
+**Verified:** the numbers above (from `solar_correlations_2025-03.csv`), computed without any network call.
+
+**Not verified / limitations:**
+
+- The tables of 13.2 and 14.1 are based on **one month** (2025-03) only. They are a sanity check, not an estimate of skill for other months or years.
+- The relation between wind speed and wind generation is **not linear** (power curve: cut-in, roughly cubic rise, rated plateau, cut-out), so a Pearson correlation of wind speed with generation understates or misstates the dependence. The same holds, less strongly, for radiation and solar output (clipping, angle, temperature).
+- Which alignment is correct depends on the EPIAS hour convention (not verified).
+- Locations are city centres, not plant locations.
+
+### 14.2 Changes to the fetch script
+
+- Delivery days whose run is earlier than the documented archive start (2024-03-14 00:00 UTC, `ARCHIVE_START`) are **not requested** and are counted as `expected_missing_days` in the log: 15 days for D-2 12 UTC (2024-03-01 to 2024-03-15) and 14 days for D-1 00 UTC (2024-03-01 to 2024-03-14). Without this, a resumed run would download the incomplete month 2024-03 again each time.
+- New options without network use: `--status` (progress from the log and the files on disk) and `--verify` (scan of all monthly files, written to `reports/data_audit/weather/weather_verify.csv`). The two pilot rows of the log were extended with the new empty column `expected_missing_days`.
+- Updated plan (replaces the numbers in 13.3): **1,859 requests**, 11,154 weighted calls, about 3.4 hours at a 6 second pause, 2 days at the daily budget of 6,000 weighted calls.
+
+### 14.3 Full download: instructions (not run by Claude Code)
+
+To be run by the student in a separate terminal (PowerShell), from the project folder:
+
+```powershell
+cd C:\Projects\wind-solar-forecast
+.\.venv\Scripts\Activate.ps1
+python -m src.data.fetch_weather --start 2024-03 --end 2026-09
+```
+
+If PowerShell blocks `Activate.ps1`, call the environment's Python directly: `.\.venv\Scripts\python.exe -m src.data.fetch_weather --start 2024-03 --end 2026-09`.
+
+- Duration: 1,859 requests at about 6.6 seconds each (6 s pause plus about 0.6 s per request in the pilot), about 3.4 hours of run time. The daily budget (6,000 weighted calls per UTC day, about 1,000 requests) stops the run after about 1.8 hours with status `budget_stop`; the UTC day starts at 03:00 Europe/Istanbul. Total: **2 days**. The 372 weighted calls of the pilot count against the budget of 2026-10-09 (UTC).
+- Progress: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --status` (valid month files, remaining requests, last status per month, calls today).
+- Resume: run the same download command again. Valid monthly files are skipped without a request. A month that was interrupted (Ctrl+C) or ended `incomplete` or `error` is downloaded again as a whole. After `budget_stop`, wait until the next UTC day.
+- Final check: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --verify`. Expected result if everything worked: 62 month-kinds with a file, **0** unexpected missing day-locations, **29** expected missing days (runs before 2024-03-14), **0** NaN values in delivery rows. Exit code 0 means this holds.

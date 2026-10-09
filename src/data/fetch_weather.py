@@ -3,6 +3,8 @@
 Usage:
     python -m src.data.fetch_weather --start 2025-03 --end 2025-03            # download
     python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --plan     # count only
+    python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --status   # log summary
+    python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --verify   # check files
 
 For every delivery day D (Europe/Istanbul) and every run kind, one request returns the run for
 all locations at once (D-24):
@@ -41,12 +43,16 @@ MODEL = "ecmwf_ifs"
 # kind -> (days before delivery day, UTC hour of the run)
 KINDS: dict[str, tuple[int, int]] = {"d2_12z": (2, 12), "d1_00z": (1, 0)}
 DEFAULT_KINDS = ["d2_12z", "d1_00z"]
+# First archived ECMWF IFS run of the single-runs API (documentation: 2024-03-14; not verified
+# run by run). Delivery days whose run is earlier are not requested: "expected missing".
+ARCHIVE_START = pd.Timestamp("2024-03-14 00:00", tz="UTC")
 
 OUT_DIR = Path("data/raw/weather")
 LOG_PATH = Path("reports/data_audit/weather_fetch_log.csv")
 LOG_FIELDS = ["run_at", "kind", "month", "requests", "weighted_calls", "rows",
-              "expected_day_locations", "missing_day_locations", "missing", "status",
-              "seconds", "error"]
+              "expected_day_locations", "missing_day_locations", "expected_missing_days",
+              "missing", "status", "seconds", "error"]
+VERIFY_PATH = Path("reports/data_audit/weather/weather_verify.csv")
 WEIGHT = len(LOCATIONS)  # conservative: one call per location
 DEFAULT_PAUSE = 6.0  # seconds between requests: 600 requests/h = 3,600 weighted calls/h
 DEFAULT_DAILY_BUDGET = 6000  # weighted calls per UTC day (free limit 10,000)
@@ -74,6 +80,7 @@ class MonthResult:
     rows: int
     expected_day_locations: int
     missing_day_locations: int
+    expected_missing_days: int
     missing: str
     status: str  # ok | incomplete | error | skipped_valid | budget_stop
     seconds: float
@@ -86,6 +93,11 @@ class MonthResult:
 def delivery_days(month: str) -> list[pd.Timestamp]:
     start = pd.Timestamp(f"{month}-01")
     return list(pd.date_range(start, start + pd.offsets.MonthEnd(0), freq="D"))
+
+
+def available_days(month: str, kind: str) -> list[pd.Timestamp]:
+    """Delivery days whose run is not before ARCHIVE_START."""
+    return [d for d in delivery_days(month) if run_time(d, kind) >= ARCHIVE_START]
 
 
 def run_time(day: pd.Timestamp, kind: str) -> pd.Timestamp:
@@ -141,7 +153,7 @@ def delivery_rows(df: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
 def missing_day_locations(df: pd.DataFrame, kind: str, month: str) -> list[str]:
     """'YYYY-MM-DD/location' for every delivery day and location without 24 complete hours."""
     missing = []
-    for day in delivery_days(month):
+    for day in available_days(month, kind):
         run = run_time(day, kind).strftime("%Y-%m-%dT%H:%M")
         part = delivery_rows(df[df["run_utc"] == run], day) if len(df) else df
         for loc in LOCATIONS:
@@ -174,17 +186,22 @@ def calls_today(log_path: Path) -> int:
 def fetch_month(get: Callable[[str], Response], kind: str, month: str, out_dir: Path,
                 pause: float, sleep: Callable[[float], None], budget_left: int) -> MonthResult:
     run_at = datetime.now(ZoneInfo(TZ)).isoformat(timespec="seconds")
-    days = delivery_days(month)
+    days = available_days(month, kind)
+    n_expected_missing = len(delivery_days(month)) - len(days)
     expected = len(days) * len(LOCATIONS)
     path = raw_path(out_dir, kind, month)
     if path.exists():
         existing = pd.read_csv(path)
         if not missing_day_locations(existing, kind, month):
-            return MonthResult(run_at, kind, month, 0, 0, len(existing), expected, 0, "",
-                               "skipped_valid", 0.0, "")
+            return MonthResult(run_at, kind, month, 0, 0, len(existing), expected, 0,
+                               n_expected_missing, "", "skipped_valid", 0.0, "")
+    if not days:
+        return MonthResult(run_at, kind, month, 0, 0, 0, 0, 0, n_expected_missing, "",
+                           "skipped_valid", 0.0, "no archived run for this month")
     if budget_left < len(days) * WEIGHT:
-        return MonthResult(run_at, kind, month, 0, 0, 0, expected, expected, "",
-                           "budget_stop", 0.0, "daily call budget reached")
+        return MonthResult(run_at, kind, month, 0, 0, 0, expected, expected,
+                           n_expected_missing, "", "budget_stop", 0.0,
+                           "daily call budget reached")
 
     t0 = time.perf_counter()
     frames, errors, units = [], [], {}
@@ -207,12 +224,16 @@ def fetch_month(get: Callable[[str], Response], kind: str, month: str, out_dir: 
         pd.Series(units).to_json(path.with_suffix(".units.json"), indent=1)
     status = "ok" if not missing else ("error" if not frames else "incomplete")
     return MonthResult(run_at, kind, month, len(days), len(days) * WEIGHT, len(data), expected,
-                       len(missing), ";".join(missing)[:2000], status,
+                       len(missing), n_expected_missing, ";".join(missing)[:2000], status,
                        round(time.perf_counter() - t0, 1), "; ".join(errors)[:500])
 
 
 def append_log(result: MonthResult, log_path: Path) -> None:
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    if log_path.exists():
+        old = pd.read_csv(log_path)
+        if list(old.columns) != LOG_FIELDS:  # older log without new columns: add them
+            old.reindex(columns=LOG_FIELDS).to_csv(log_path, index=False)
     new = not log_path.exists()
     with log_path.open("a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=LOG_FIELDS)
@@ -229,12 +250,73 @@ def write_attribution(out_dir: Path) -> None:
 def plan(start: str, end: str, kinds: list[str], pause: float, budget: int,
          seconds_per_request: float = 0.5) -> dict[str, float]:
     """Number of requests and weighted calls, estimated duration and number of days."""
-    requests = sum(len(delivery_days(m)) for m in month_range(start, end)) * len(kinds)
+    requests = sum(len(available_days(m, k)) for m in month_range(start, end) for k in kinds)
     weighted = requests * WEIGHT
     seconds = requests * (pause + seconds_per_request)
     return {"months": len(month_range(start, end)), "kinds": len(kinds), "requests": requests,
             "weighted_calls": weighted, "hours": round(seconds / 3600, 2),
             "days_needed_at_budget": -(-weighted // budget)}
+
+
+def status(start: str, end: str, kinds: list[str], log_path: Path = LOG_PATH,
+           out_dir: Path = OUT_DIR) -> dict[str, Any]:
+    """Progress from the log and the files on disk. No network."""
+    log = pd.read_csv(log_path) if log_path.exists() else pd.DataFrame(columns=LOG_FIELDS)
+    planned = plan(start, end, kinds, 0.0, DEFAULT_DAILY_BUDGET)["requests"]
+    done_months, remaining = 0, 0
+    for month in month_range(start, end):
+        for kind in kinds:
+            path = raw_path(out_dir, kind, month)
+            days = available_days(month, kind)
+            valid = not days or (path.exists()
+                                 and not missing_day_locations(pd.read_csv(path), kind, month))
+            done_months += valid
+            remaining += 0 if valid else len(days)
+    last = log.groupby(["kind", "month"]).tail(1) if len(log) else log
+    return {
+        "month_kinds_total": len(month_range(start, end)) * len(kinds),
+        "month_kinds_valid_on_disk": done_months,
+        "requests_planned": planned,
+        "requests_remaining": remaining,
+        "requests_sent_total (log)": int(log["requests"].sum()) if len(log) else 0,
+        "weighted_calls_today_utc": calls_today(log_path),
+        "last_status_counts": last["status"].value_counts().to_dict() if len(last) else {},
+        "months_with_errors (last attempt)": sorted(
+            f"{r.kind} {r.month}" for r in last.itertuples()
+            if r.status in {"error", "incomplete"}) if len(last) else [],
+    }
+
+
+def verify(start: str, end: str, kinds: list[str], out_dir: Path = OUT_DIR,
+           verify_path: Path = VERIFY_PATH) -> pd.DataFrame:
+    """Per kind and month: day-locations expected, missing, expected missing, NaN counts."""
+    rows = []
+    for month in month_range(start, end):
+        for kind in kinds:
+            path = raw_path(out_dir, kind, month)
+            days = available_days(month, kind)
+            row = {"kind": kind, "month": month, "file": path.exists(),
+                   "expected_day_locations": len(days) * len(LOCATIONS),
+                   "expected_missing_days": len(delivery_days(month)) - len(days)}
+            if path.exists():
+                df = pd.read_csv(path)
+                missing = missing_day_locations(df, kind, month)
+                parts = [delivery_rows(df[df["run_utc"] == run_time(d, kind).strftime(
+                    "%Y-%m-%dT%H:%M")], d) for d in days]
+                delivered = pd.concat(parts) if parts else df.iloc[0:0]
+                row |= {"delivery_rows": len(delivered),
+                        "missing_day_locations": len(missing),
+                        "missing": ";".join(missing)[:1000],
+                        "nan_values": int(delivered[VARIABLES].isna().sum().sum())}
+                row |= {f"nan_{v}": int(delivered[v].isna().sum()) for v in VARIABLES}
+            else:
+                row |= {"delivery_rows": 0, "missing_day_locations": len(days) * len(LOCATIONS),
+                        "missing": "no file", "nan_values": None}
+            rows.append(row)
+    out = pd.DataFrame(rows)
+    verify_path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_csv(verify_path, index=False)
+    return out
 
 
 def run(get: Callable[[str], Response], start: str, end: str, kinds: list[str],
@@ -270,7 +352,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--log", type=Path, default=LOG_PATH)
     parser.add_argument("--plan", action="store_true", help="print counts and duration only")
+    parser.add_argument("--status", action="store_true", help="progress summary, no network")
+    parser.add_argument("--verify", action="store_true", help="check all files, no network")
     args = parser.parse_args(argv)
+
+    if args.status:
+        for key, value in status(args.start, args.end, args.kinds, args.log,
+                                 args.out_dir).items():
+            print(f"{key}: {value}")
+        return 0
+    if args.verify:
+        out = verify(args.start, args.end, args.kinds, args.out_dir)
+        print(f"written: {VERIFY_PATH}")
+        print(f"month-kinds: {len(out)}, files present: {int(out['file'].sum())}")
+        print(f"missing day-locations (unexpected): {int(out['missing_day_locations'].sum())}")
+        print(f"expected missing days (run before {ARCHIVE_START:%Y-%m-%d}): "
+              f"{int(out['expected_missing_days'].sum())}")
+        print(f"NaN values in delivery rows: {int(out['nan_values'].fillna(0).sum())}")
+        bad = out[out["missing_day_locations"] > 0]
+        if len(bad):
+            print(bad[["kind", "month", "missing_day_locations", "missing"]].to_string(
+                index=False, max_colwidth=80))
+        ok = bad.empty and out["nan_values"].fillna(0).sum() == 0
+        return 0 if ok else 2
 
     if args.plan:
         for key, value in plan(args.start, args.end, args.kinds, args.pause,
