@@ -319,3 +319,54 @@ Script: `python -m src.data.imbalance_regime`. Output: `reports/data_audit/imbal
 - **Why** the regime changed on 2026-01-01. The coefficients 1.06 and 0.94, the factor 1.05, and the levels −100, 150, 3,400, 3,570, 4,500 and 4,725 are arithmetic patterns in the data, not a known rule.
 - Whether 3,400 (2026-01 to 2026-03) and 4,500 (2026-04 to 2026-09) are price caps of smf / ptf, whether −100 and 150 are a floor and a reference level for negative or near-zero prices, and whether the cap changed on 2026-04-01. The timing (the 3,784.2 hours end in March, the 5,008.5 hours start in April) is consistent with a cap change, but this is **not checked against regulation**.
 - Whether the EUR conversion (daily median of `ptf / ptf_eur`) matches the official exchange rate used by EPIAS.
+
+## 12. Weather sources (probe, 2026-10-09)
+
+Probe only, no bulk download: 21 small GET requests, about 0.3 to 0.8 seconds each. Script: `python -m src.data.probe_weather`. Output: `reports/data_audit/weather_probe/` (`probe_summary.csv` plus one CSV per probe and location). No API key, account or credential was used; none is needed for the free API. `.env` was not read.
+
+Locations are **city centre coordinates, not plant locations** (limitation): wind Çanakkale (40.15, 26.41), İzmir (38.42, 27.14), Balıkesir (39.65, 27.89), Hatay (36.20, 36.16); solar Konya (37.87, 32.48), Şanlıurfa (37.16, 38.80). The API snaps them to its grid (ERA5 0.25°: for example Çanakkale → 40.25, 26.50).
+
+### 12.1 Open-Meteo endpoints (from the documentation, read on 2026-10-09)
+
+| Endpoint | What it is | Coverage (documentation) | Run time known? |
+|---|---|---|---|
+| `archive-api.open-meteo.com/v1/archive` | Reanalysis (ERA5 0.25° from 1940, ERA5-Land 0.1°, ECMWF IFS 9 km from 2017) | ERA5 daily, about 5 days delay | Not a forecast |
+| `historical-forecast-api.open-meteo.com/v1/forecast` | "Each run's first few hours are stitched into a continuous hourly timeseries" | "Coverage starts around 2022", per model from 2017 (ECMWF IFS HRES) to 2022 | **No**, runs cannot be selected; short lead times only |
+| `previous-runs-api.open-meteo.com/v1/forecast` | Variables `<var>_previous_dayN`, "aligned to fixed lead-time offsets of 1–7 days"; `previous_day1` is the value predicted 24 hours before the valid time | "Most models are archived from January 2024" | **No** initialisation time is given, only the lead offset |
+| `single-runs-api.open-meteo.com/v1/forecast` | One complete run chosen with `run=` (UTC initialisation time) | ECMWF IFS HRES from March 2024 (documentation: 2024-03-14); most other models from 2026-04-02; IFS runs at 00, 06, 12, 18 UTC, horizon 10 days | **Yes** (`run=`); publication "typically 4–6 hours" after initialisation for global models; a 00 UTC run is "generally accessible from about 04–06 UTC" |
+
+Secondary sources, names only, **not tested** (some need an account or registration): Copernicus Climate Data Store (ERA5, needs an account), ECMWF Open Data (recent forecasts only), NASA POWER, Meteostat, Turkish State Meteorological Service (MGM).
+
+### 12.2 Verified (observed in the probe files)
+
+- **Variables:** all eight requested variables exist in the archive (ERA5), the historical forecast and the forecast APIs: `wind_speed_10m`, `wind_speed_100m`, `wind_direction_10m`, `wind_direction_100m`, `temperature_2m`, `cloud_cover`, `shortwave_radiation`, `direct_radiation`. Units as delivered: km/h (wind speed), ° (direction), °C, % (cloud cover), W/m² (radiation). No variable was missing.
+- **(a) Back to 2020-01-01:** ERA5 for 2020-01-01 to 2020-01-31 (744 hours) has no NaN in any of the 8 variables at any of the 6 locations (one request for all 6 locations).
+- **ERA5 delay:** a request on 2026-10-09 for 2026-09-25 to 2026-10-08 returns values up to 2026-10-03 23:00 UTC; later hours are NaN (36 percent of the window).
+- **(b) Historical forecast archive:** returns full days for 2020-01-01, 2021-06-01, 2022-06-01 and 2023-06-01 (default `best_match`). On 2020-01-01 the `best_match` values are identical to `models=ecmwf_ifs`. The correlation of its 100 m wind with ERA5 on that day (Çanakkale) is 0.96. No run time is returned.
+- **(b) Previous runs** (one day each, Çanakkale; probed 2023-12-01, 2024-02-01, 2024-04-01, 2024-07-01, 2024-10-01, 2025-01-01, 2025-06-01): `wind_speed_10m_previous_day1/2` and `shortwave_radiation_previous_day1/2` are empty on 2023-12-01 and present from 2024-02-01; `wind_speed_100m_previous_day1/2` is empty on 2023-12-01 and 2024-02-01 and present from 2024-04-01. The response has no field for the run time.
+- **(b) Single runs:** `models=ecmwf_ifs` with `run=2024-06-01T00:00` and `run=2026-09-01T00:00` returns 72 hours (3 forecast days); `run=2024-01-01T00:00` returns HTTP 400 "The requested model run is not available". `shortwave_radiation` is NaN in the first hour of the run (lead 0).
+- **(c) Time stamps:** with `timezone=GMT` the `time` field is an ISO string without offset, in UTC (`2020-01-01T00:00`); with `timezone=Europe/Istanbul` it is local time without offset and the response has `utc_offset_seconds = 10800`; with `timeformat=unixtime` it is seconds since 1970 UTC. The local and UTC series of the same day are shifted by 3 hours as expected (Çanakkale, 2020-01-01). Mapping to the master table: request UTC (or unixtime) and convert with `pd.to_datetime(time, utc=True).tz_convert("Europe/Istanbul")`. The documentation says that with a named time zone "Daylight saving time (DST) changes within the requested range are ignored", which is another reason to request UTC.
+- **(d) Errors:** invalid requests return HTTP 400 with a JSON body `{"error": true, "reason": ...}`. No rate-limit headers were present in any response. HTTP 429 was not triggered (not tested, on purpose).
+
+### 12.3 Not verified
+
+- Which run and which lead time `previous_dayN` uses exactly (initialisation time versus valid time, and the publication delay). So it is **not verified** that `previous_day1` or `previous_day2` was available before the forecast origin D-1 10:00 (D-21).
+- The real publication time of each archived single run. The documentation gives "typically 4–6 hours" after initialisation; the archive does not record it per run.
+- Which models `best_match` uses in the historical forecast archive in each period (only one day was compared).
+- The exact first date of the previous-runs and single-runs archives (the probe used single days; the documentation says January 2024 and 2024-03-14).
+- Rate limits and 429 behaviour beyond the documentation. Documentation (open-meteo.com/en/terms): free API "Less than 10'000 API calls per day, 5'000 per hour and 600 per minute", and "300.000 calls / month".
+- Whether the hour labels match EPIAS: radiation is documented as the "average of the preceding hour", so the value at 01:00 describes 00:00 to 01:00. The EPIAS hour convention (start or end of the hour) is **not verified**.
+
+### 12.4 Terms of use and attribution (open-meteo.com/en/terms and /en/licence, read on 2026-10-09)
+
+- The free API is for **non-commercial use only**; free use needs no API key (none was used). A course project is assumed to be non-commercial (interpretation, not confirmed by Open-Meteo).
+- Data licence **CC BY 4.0**. Attribution: "You must include a link next to any location Open-Meteo data are displayed", for example "Weather data by Open-Meteo.com" linking to https://open-meteo.com/, and "give appropriate credit, provide a link to the licence, and indicate if changes were made". The underlying providers have their own licences (ECMWF: CC-BY; Copernicus: own licence); the page does **not** give an exact credit wording for them.
+- Optional citation: Zippenfenig, P. (2023). Open-Meteo.com Weather API. Zenodo. https://doi.org/10.5281/ZENODO.7970649.
+
+### 12.5 Risks
+
+- **Short forecast archive:** day-ahead forecasts with a usable lead time exist only from 2024 (previous runs: from 2024-02 for 10 m wind and radiation, between 2024-02 and 2024-04 for 100 m wind; single runs ECMWF IFS from March 2024). A weather model can be trained and tested on about 2.5 years, against 6.75 years of generation data.
+- **Leakage through the historical forecast archive:** it stitches the first hours of each run, so for a delivery hour it holds a forecast made only a few hours earlier. It is close to an observation and **must not** be used as a day-ahead feature.
+- **Leakage through reanalysis:** ERA5 is published about 5 days late. Lagged observations from just before the origin would not be available in real time unless the lag is at least about 5 days. In a backtest the lag must respect this delay, or the limitation must be stated.
+- **Point locations:** city centres are not plant locations; national wind and solar output depends on many sites.
+- **Run timing:** the D-1 00 UTC run (03:00 local) is documented as accessible from about 04–06 UTC (07:00 to 09:00 local), before the origin D-1 10:00 local; the 06 UTC run (accessible about 13:00 to 15:00 local) is after it. This holds only if publication is on time every day (**not verified**).
