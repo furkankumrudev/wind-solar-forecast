@@ -508,3 +508,51 @@ Trigger: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --verif
 - A month with missing days now requests only the missing days and keeps the other rows on disk (before: the whole month was requested again).
 - `--verify` and `--status` show known gaps separately from unexpected missing values.
 - Tests without network: `tests/test_fetch_weather_retry.py`, `tests/test_weather_nan_audit.py`.
+
+## 16. Hour alignment and EDA (2026-10-13)
+
+No model, no network, raw files only read. Numbers only; interpretation is left to the student.
+
+### 16.1 Hour alignment of weather forecasts
+
+Script: `python -m src.data.weather_alignment`. Output: `reports/data_audit/weather/hour_alignment.csv` (all correlations), `hour_alignment_best.csv` (best shift per group, reported, **not chosen**), `hour_alignment_notes.txt`.
+
+- **Shift convention:** shift **+k** pairs generation at local hour t with the forecast value labelled **t − k**, taken from the **same run** (every run covers 72 hours, so t ± 2 h is always inside it; no value from a neighbouring day's run is used). **The pilot alignment "same" is k = 0; the pilot alignment "next" (radiation labelled t + 1 paired with generation at t, `weather_pilot.ALIGNMENTS["next"] = -1`) is k = −1.**
+- Data: both run kinds separately, delivery rows of 2024-03 to 2026-09, without the 13 known gap days of `weather_known_gaps.csv` (D-26, D-27) and without the ERA5 pilot. Wind: `wind_speed_100m` (and its cube) against `wind_rt`, all hours, 22,128 (d2_12z) and 22,176 (d1_00z) hours. Solar: `shortwave_radiation` and `direct_radiation` against `sun_uevm`, daytime hours of D-20 only, 10,115 and 10,138 hours (`sun_uevm` is empty in 2026-09). Wind group means: `mean_wind_3` (Çanakkale, İzmir, Balıkesir), `mean_wind_4` (plus Hatay, for comparison); solar: `mean_solar_2` (Konya, Şanlıurfa). For the cube, the cubes are averaged over locations.
+
+**Verified (in the CSV files):**
+
+- **Solar:** k = −1 has the highest correlation in **every** case (2 run kinds × 2 variables × 3 locations or groups × 4 periods). `mean_solar_2`, d2_12z, shortwave: k = −2 / −1 / 0 / +1 / +2 = 0.778 / **0.897** / 0.812 / 0.597 / 0.360 (all years); per year k = −1 is 0.948 (2024), 0.952 (2025), 0.950 (2026) against k = 0 0.857, 0.859, 0.866. Direct radiation: 0.881 (k = −1) against 0.817 (k = 0), all years. Gain of k = −1 over k = 0 per location (all years, shortwave): Konya 0.111, Şanlıurfa 0.050. d1_00z gives the same picture (shortwave `mean_solar_2` 0.896 against 0.811).
+- **Wind:** differences between shifts are small. `mean_wind_3`, d2_12z, speed, all years: 0.832 / 0.847 / 0.856 / **0.857** / 0.850 (k = −2 .. +2), so k = +1 is above k = 0 by 0.0007. Per year the best shift changes: k = 0 in 2024 (0.885) and 2025 (0.862), k = +1 and +2 equal in 2026 (0.849). Cube, `mean_wind_3`, all years: 0.784 (k = 0), 0.786 (k = +1). `mean_wind_4`: 0.819 (k = 0), 0.824 (k = +1). By location (speed, all years) the best shift is k = 0 (Balıkesir), k = +1 (Çanakkale, İzmir), k = +2 (Hatay); the largest gain over k = 0 among the three wind locations is 0.0025 for speed and 0.0046 for the cube (Çanakkale).
+- **Hatay:** correlation of its 100 m wind speed with national wind generation is 0.15 (k = 0, d2_12z, all years; 0.08 to 0.20 by year), against 0.69 to 0.78 for the three other wind locations.
+- For solar, the correlation over all years together (0.897) is lower than in each single year (0.948 to 0.952); the level of `sun_uevm` rises from year to year (16.2).
+
+**Not verified:**
+
+- What the EPIAS hour label means (start or end of the delivery hour). The best solar shift k = −1 is consistent with an hour labelled by its start combined with radiation labelled by the end of the averaging hour (Open-Meteo documents radiation as the mean of the preceding hour), but **neither label convention has been checked** against EPIAS or Open-Meteo documentation in this project.
+- Whether the small wind differences between k = 0 and k = +1 are stable or noise.
+
+### 16.2 EDA of the master table (no weather data)
+
+Script: `python -m src.data.eda`. Output: `reports/eda/` (15 CSV, 10 PNG; every figure has its numbers in a CSV). Wind = `wind_rt`, solar = `sun_uevm` on D-20 daytime hours (rule on the `rt-gen` profile). Units not verified (MWh per hour). 2026 is January to September; `sun_uevm` has no 2026-09.
+
+**Verified (in the CSV files):**
+
+- **Yearly means** (`wind_yearly_mean.csv`, `solar_yearly_mean.csv`): wind 2,788 (2020), 3,527, 3,945, 3,849, 4,151, 4,480, 5,158 (2026). Solar, daytime: 2,825 (2020), 3,268, 3,721, 4,508, 6,069, 8,658, 9,718 (2026).
+- **Daily profiles** (`*_profile_*.csv`, `*_profile_*.png`): wind has its lowest mean at hour 10 and its highest at hour 19 or 20 in every year; by calendar month the mean ranges from 2,997 (May) to 4,736 (July). Solar daytime mean peaks at hour 12 in every year.
+- **Wind ramps** (`wind_ramps_by_year.csv`, `wind_ramp_hist.png`; change from the previous hour): standard deviation 169 (2020), 211, 226, 238, 252, 279, 351 (2026). Hours with |change| ≥ 500: 71, 211, 274, 372, 463, 605, 834; ≥ 1,000: 0, 5, 2, 10, 8, 39, 91; ≥ 1,500: 0, 0, 0, 0, 2, 11, 15 (2020 to 2026). Largest rise 3,246 and fall −2,906, both in 2026. Hours with |change| ≥ 10 percent of the 365-day maximum (candidate a): 32, 18, 10, 18, 10, 33, 49 (2020 uses a window that is not yet full).
+- **Autocorrelation** (`acf.csv`, `acf.png`): wind, all years, lags 1, 2, 3, 6, 12, 24, 48, 168 h: 0.994, 0.980, 0.960, 0.887, 0.753, 0.580, 0.316, 0.182; within single years lag 24 is 0.47 to 0.59 and lag 168 is 0.03 to 0.17. Solar daytime within single years: lag 1 0.84 to 0.87, lag 6 −0.40 to −0.27, lag 24 0.93 to 0.95, lag 168 0.85 to 0.90. Pooled over all years the solar values differ strongly (lag 6: 0.14, lag 12: 0.52), so the pooled solar ACF should not be read alone.
+- **Normalization candidates** (`*_normalization_by_year.csv`, `*_normalization_drift.csv`, `*_normalization.png`). All candidates use only hours before t (`closed="left"`): (a) maximum of the last 365 days, (b) 99th percentile of the last 365 days, (c) 99th percentile of the last 90 days, (d) all-time maximum so far. Range of the yearly mean normalized value over 2021 to 2026 (years with a full window):
+  - wind: (a) 0.399 to 0.460 (range 0.062), (b) 0.435 to 0.501 (0.066), (c) 0.452 to 0.487 (**0.034**), (d) as (a) (0.062); raw yearly means 3,527 to 5,158 (coefficient of variation 0.137, against 0.026 to 0.048 normalized).
+  - solar, daytime: (a) 0.486 to 0.516 (0.030), (b) 0.549 to 0.590 (0.042), (c) 0.545 to 0.571 (**0.026**), (d) as (a) (0.030); raw 3,268 to 9,718 (coefficient of variation 0.447, against 0.022 to 0.025).
+  - (a) and (d) are identical in every year except 2024 for wind (0.4206 against 0.4204): with growing capacity the 365-day maximum almost never falls below the all-time maximum.
+  - Share of hours with a normalized value above 1: (a) and (d) 0.05 to 0.7 percent; (b) wind 1.0 to 4.0 percent, solar 4.1 to 9.4 percent; (c) wind 1.2 to 2.4 percent, solar 3.3 to 6.0 percent.
+  - In 2020 the 365-day windows are not full (`window_full_share` 0.003); the 90-day window is full in 75 percent of 2020 wind hours.
+- **Correlation matrix, all hours 2020 to 2026** (`correlation_pearson.csv`, `correlation_spearman.csv`). Pearson: wind with sun −0.03, ptf 0.12, smf 0.11, load_plan 0.22, consumption 0.23; sun with ptf −0.04, smf −0.04, load_plan 0.40, consumption 0.39; ptf with smf 0.90; load_plan with consumption 0.97. Spearman values differ by at most 0.09. `sun_uevm` here includes night hours.
+- **Mean wind by system status** (`wind_by_system_status.csv`), all years: `energy_deficit` 3,870 (38,254 hours), `energy_surplus` 4,115 (19,104), `balanced` 3,610 (1,802). By year, surplus minus deficit: +439 (2020), +584, +607, +487, +151, −331 (2025), −338 (2026).
+
+**Not verified:**
+
+- Units of the generation series (MWh per hour assumed).
+- Whether the yearly changes come from capacity growth, weather, curtailment or coverage; this EDA does not separate them.
+- Which normalizer and which window length are right for the model (D-18 (d) keeps the window length open; 16.2 is evidence for that decision, not the decision).
