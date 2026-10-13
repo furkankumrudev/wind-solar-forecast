@@ -474,3 +474,37 @@ If PowerShell blocks `Activate.ps1`, call the environment's Python directly: `.\
 - Progress: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --status` (valid month files, remaining requests, last status per month, calls today).
 - Resume: run the same download command again. Valid monthly files are skipped without a request. A month that was interrupted (Ctrl+C) or ended `incomplete` or `error` is downloaded again as a whole. After `budget_stop`, wait until the next UTC day.
 - Final check: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --verify`. Expected result if everything worked: 62 month-kinds with a file, **0** unexpected missing day-locations, **29** expected missing days (runs before 2024-03-14), **0** NaN values in delivery rows. Exit code 0 means this holds.
+
+## 15. Weather NaN audit (2026-10-13)
+
+Trigger: `python -m src.data.fetch_weather --start 2024-03 --end 2026-09 --verify` reported "NaN values in delivery rows: 4603" after the full download. Audit script (no network, raw files only read, nothing filled): `python -m src.data.weather_nan_audit`. Outputs: `reports/data_audit/weather/nan_breakdown.csv`, `reports/data_audit/weather/variable_availability.csv`, `reports/data_audit/weather_known_gaps.csv`. The manual audit by the student was recomputed from the files; all its numbers match, with one refinement (ERA5, first bullet).
+
+### 15.1 Verified (recomputed from `data/raw/weather`)
+
+- **68,275 NaN cells** when all 63 weather CSV files are stacked into one table:
+  - 32,256 belong to the ERA5 pilot file `era5_2025-03.csv` (4,608 rows × 7 columns). Refinement: the file itself has **no NaN**. It has only `location`, `time_utc`, `wind_speed_10m` and `wind_speed_100m` (only wind speed was requested for the pilot comparison); the 7 other columns (`run_utc` and 6 weather variables) are empty only in the stacked table. The file is not a model input (D-27).
+  - 36,019 are in the single-runs files: 22,398 at lead 0 (first hour of the run), 4,603 in delivery rows, 9,018 in other hours outside the delivery day.
+- **Lead 0:** on every complete run-day (1,846) exactly 2 cells per location are NaN at lead 0, `shortwave_radiation` and `direct_radiation` (22,152 cells = 1,846 × 6 × 2). The other 246 lead-0 NaN cells are on gap days. Lead 0 is outside the delivery day for both run kinds (d2_12z: D-2 12:00 UTC; d1_00z: D-1 00:00 UTC = D-1 03:00 local), so these values are never used.
+- **Delivery rows:** 266,832 rows (1,853 run-days × 6 locations × 24 hours). 4,603 NaN cells, **all** in these 7 run-days, which have NaN in every one of their 24 hours and 6 locations:
+  - d2_12z delivery days 2025-08-06 (861 cells), 2025-08-07 (864), 2025-08-08 (288), 2025-08-09 (575), 2025-08-11 (719);
+  - d1_00z delivery days 2025-08-08 (720), 2026-06-24 (576).
+- **Absent run-days** (no row in the file): d2_12z 2025-08-10 and 2026-06-12; d1_00z 2025-08-06, 2025-08-07, 2025-08-09, 2025-08-10. For all six the fetch log has HTTP 400 "The requested model run is not available".
+- Together: 13 run-days, 78 day-locations (36 + 30 + 6 + 6), listed in `weather_known_gaps.csv` with `gap_type` (`nan` or `absent`), the missing variables and the cause.
+- **Complete run-days have no scattered NaN:** 0 NaN cells in their delivery rows and 0 in their other hours outside lead 0.
+- Variables missing on the gap days differ from day to day (for example 2025-08-08 d2_12z: `temperature_2m` and `direct_radiation` only; 2025-08-09 d2_12z: the four wind variables only). No variable is missing on all gap days. By local hour the NaN cells are spread evenly (190 to 192 per hour); by location 766 to 768.
+- **Available share of expected delivery hours** (`variable_availability.csv`; expected hours include the absent days): d2_12z 99.35 to 99.68 percent per variable (`wind_speed_10m` and `wind_speed_100m` 99.354, `wind_direction_10m` 99.356, `wind_direction_100m` 99.356, `temperature_2m` 99.462, `cloud_cover` 99.677, `shortwave_radiation` 99.677, `direct_radiation` 99.569); d1_00z 99.36 to 99.46 percent (`temperature_2m` 99.355, all others 99.462).
+- After the gaps are registered, `--verify` reports 0 unexpected missing day-locations and 0 unexpected NaN values (exit code 0).
+
+### 15.2 Not verified
+
+- **Why** the runs of 2025-08-04 to 2025-08-09 (both kinds) and of 2026-06-10 (12 UTC) and 2026-06-23 (00 UTC) are absent or partly empty at the source. The days cluster in early August 2025, but no cause has been checked (archive problem at Open-Meteo or ECMWF, or something else).
+- Whether a later request would return complete data for these days. They are not requested again unless `--recheck-gaps` is used.
+- Whether lead 0 radiation is NaN by design (radiation is often an accumulated or averaged quantity over the previous hour, which is undefined at lead 0); this is plausible, **not checked** in the documentation.
+
+### 15.3 Changes to `fetch_weather.py`
+
+- Retries with exponential backoff (5, 10, 20 s; at most 4 attempts; `Retry-After` respected for HTTP 429) for: network errors (`URLError`, broken connection), timeouts, empty or half JSON (`JSONDecodeError`), malformed bodies, HTTP 429 and 5xx. Other HTTP 4xx are not retried.
+- HTTP 400 "model run is not available" is permanent: not retried, written to `weather_known_gaps.csv`, and not requested again in later runs. `--recheck-gaps` requests known gap days again and removes a gap that comes back complete.
+- A month with missing days now requests only the missing days and keeps the other rows on disk (before: the whole month was requested again).
+- `--verify` and `--status` show known gaps separately from unexpected missing values.
+- Tests without network: `tests/test_fetch_weather_retry.py`, `tests/test_weather_nan_audit.py`.

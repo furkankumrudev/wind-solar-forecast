@@ -1,0 +1,17 @@
+kind,variable,expected_hours,available_hours,available_pct
+d1_00z,wind_speed_10m,133920,133200,99.462
+d1_00z,wind_speed_100m,133920,133200,99.462
+d1_00z,wind_direction_10m,133920,133200,99.462
+d1_00z,wind_direction_100m,133920,133200,99.462
+d1_00z,temperature_2m,133920,133056,99.355
+d1_00z,cloud_cover,133920,133200,99.462
+d1_00z,shortwave_radiation,133920,133200,99.462
+d1_00z,direct_radiation,133920,133200,99.462
+d2_12z,wind_speed_10m,133776,132912,99.354
+d2_12z,wind_speed_100m,133776,132912,99.354
+d2_12z,wind_direction_10m,133776,132914,99.356
+d2_12z,wind_direction_100m,133776,132915,99.356
+d2_12z,temperature_2m,133776,133056,99.462
+d2_12z,cloud_cover,133776,133344,99.677
+d2_12z,shortwave_radiation,133776,133344,99.677
+d2_12z,direct_radiation,133776,133200,99.569

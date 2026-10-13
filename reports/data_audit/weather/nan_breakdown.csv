@@ -1,0 +1,65 @@
+dimension,key,nan_cells
+total,all files stacked (all columns),68275
+total,"all files, NaN in own columns",36019
+total,"era5 pilot, NaN in own columns",0
+total,"era5 pilot, columns absent when stacked",32256
+total,"single runs, all NaN",36019
+single_runs,"lead 0, complete days",22152
+single_runs,"lead 0, gap days",246
+single_runs,"delivery rows, complete days",0
+single_runs,"delivery rows, gap days",4603
+single_runs,"other hours outside delivery, complete days",0
+single_runs,"other hours outside delivery, gap days",9018
+single_runs,delivery rows (count),266832
+single_runs,run-days complete,1846
+single_runs,run-days with NaN in delivery rows,7
+single_runs,run-days absent,6
+delivery_by_variable,wind_speed_10m,720
+delivery_by_variable,wind_speed_100m,720
+delivery_by_variable,wind_direction_10m,718
+delivery_by_variable,wind_direction_100m,717
+delivery_by_variable,temperature_2m,720
+delivery_by_variable,cloud_cover,288
+delivery_by_variable,shortwave_radiation,288
+delivery_by_variable,direct_radiation,432
+delivery_by_kind,d1_00z,1296
+delivery_by_kind,d2_12z,3307
+delivery_by_month,2025-08,4027
+delivery_by_month,2026-06,576
+delivery_by_day_kind,d1_00z 2025-08-08,720
+delivery_by_day_kind,d1_00z 2026-06-24,576
+delivery_by_day_kind,d2_12z 2025-08-06,861
+delivery_by_day_kind,d2_12z 2025-08-07,864
+delivery_by_day_kind,d2_12z 2025-08-08,288
+delivery_by_day_kind,d2_12z 2025-08-09,575
+delivery_by_day_kind,d2_12z 2025-08-11,719
+delivery_by_location,balikesir,768
+delivery_by_location,canakkale,768
+delivery_by_location,hatay,768
+delivery_by_location,izmir,766
+delivery_by_location,konya,767
+delivery_by_location,sanliurfa,766
+delivery_by_local_hour,0,192
+delivery_by_local_hour,1,192
+delivery_by_local_hour,2,192
+delivery_by_local_hour,3,191
+delivery_by_local_hour,4,191
+delivery_by_local_hour,5,192
+delivery_by_local_hour,6,192
+delivery_by_local_hour,7,192
+delivery_by_local_hour,8,190
+delivery_by_local_hour,9,192
+delivery_by_local_hour,10,192
+delivery_by_local_hour,11,191
+delivery_by_local_hour,12,192
+delivery_by_local_hour,13,192
+delivery_by_local_hour,14,192
+delivery_by_local_hour,15,192
+delivery_by_local_hour,16,192
+delivery_by_local_hour,17,192
+delivery_by_local_hour,18,192
+delivery_by_local_hour,19,192
+delivery_by_local_hour,20,192
+delivery_by_local_hour,21,192
+delivery_by_local_hour,22,192
+delivery_by_local_hour,23,192
