@@ -92,7 +92,10 @@ def metrics(y: pd.Series, point: pd.Series, q: pd.DataFrame, scale: pd.Series
 # ---------------------------------------------------------------- one case
 
 
-def run_case(master: pd.DataFrame, name: str, gap_days: set[str]) -> dict[str, pd.DataFrame]:
+def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str]
+                       ) -> dict[str, object]:
+    """Normalized point forecasts of the four baselines for 2020 to 2025, their training error
+    quantiles, the target and capacity, and the common evaluation hours `ev` of 2025."""
     spec = CASES[name]
     target_cutoff: Callable[[pd.DatetimeIndex], pd.DatetimeIndex] = spec["target_cutoff"]
     y_raw, x_raw = master[spec["target"]], master[spec["lag"]]
@@ -121,13 +124,29 @@ def run_case(master: pd.DataFrame, name: str, gap_days: set[str]) -> dict[str, p
     for f in fc.values():
         common &= f.reindex(val_hours).notna()
     ev = val_hours[common.to_numpy()]
+    eqs = {b: bl.error_quantiles(fc[b], y_norm, train_end) for b in BASELINES}
+    return {"spec": spec, "y": y, "y_norm": y_norm, "cy": cy, "fc": fc, "eq": eqs, "ev": ev,
+            "train_end": train_end, "days": days, "val_days": val_days, "cap_y": cap_y,
+            "cap_x": cap_x}
 
+
+def baseline_mwh(out: dict[str, object], b: str, hours: pd.DatetimeIndex
+                 ) -> tuple[pd.Series, pd.DataFrame]:
+    """Point and quantile forecasts of baseline `b` in MWh on `hours`."""
+    cy = out["cy"].reindex(hours)
+    f = out["fc"][b].reindex(hours)
+    return f * cy, bl.quantile_forecast(f, out["eq"][b]).mul(cy, axis=0)
+
+
+def run_case(master: pd.DataFrame, name: str, gap_days: set[str]) -> dict[str, pd.DataFrame]:
+    out = baseline_forecasts(master, name, gap_days)
+    spec, y, y_norm, cy, fc, ev = (out[k] for k in ("spec", "y", "y_norm", "cy", "fc", "ev"))
+    train_end, days, val_days = out["train_end"], out["days"], out["val_days"]
+    cap_y, cap_x = out["cap_y"], out["cap_x"]
     rows, by_hour, eq_rows = [], [], []
     for b in BASELINES:
-        f = fc[b]
-        eq = bl.error_quantiles(f, y_norm, train_end)
-        q_mwh = bl.quantile_forecast(f.reindex(ev), eq).mul(cy.reindex(ev), axis=0)
-        point = f.reindex(ev) * cy.reindex(ev)
+        f, eq = fc[b], out["eq"][b]
+        point, q_mwh = baseline_mwh(out, b, ev)
         rows.append({"case": name, "baseline": b,
                      **metrics(y.reindex(ev), point, q_mwh, cy.reindex(ev))})
         err = (y.reindex(ev) - point).abs()

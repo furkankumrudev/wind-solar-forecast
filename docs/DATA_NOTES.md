@@ -700,3 +700,76 @@ Setup (FORECAST_SETUP, D-30 to D-38):
 - The daytime mask of D-20 is computed per month from the `rt-gen` profile of that month (evaluation mask only, not a feature).
 - The climatology training errors are in-sample, which may make its intervals too narrow; this was not separated from other causes.
 - 2020 is not used in normalized training because its 365-day windows are not full (implementation choice of D-31).
+
+## 19. Feature table and linear quantile regression on the validation year (2026-10-25)
+
+No network. The test year 2026 was not read: the master table is cut before 2026-01-01 and weather files after 2025-12 are not opened (`load_runs(..., until=...)`). Raw files unchanged.
+
+### 19.1 Feature table
+
+Script: `python -m src.features.build_features` (output `data/interim/features/`, not committed). Columns and rules: FORECAST_SETUP section 6, D-40.
+
+**Verified (script output and checks):**
+
+- 43,824 rows per case (2021-01-01 to 2025-12-31). Wind: 23 feature columns, solar: 18.
+- Rows marked `evaluate`: wind all, solar 20,250 (daytime hours of D-20).
+- `weather_missing`: 28,224 hours. These are the hours before 2024-03-16 (28,080) and the 6 D-26 days of 2025 (144).
+- Spot checks:
+  - `lag_obs_h0` × lag capacity = `wind_rt` at D-1 09:00.
+  - The D-2 lag matches the master table.
+  - The horizon runs from 14 to 37.
+  - The solar elevation on 2025-06-21 peaks at hour 12 with 75.6° (expected about 90 − 37.5 + 23.4 ≈ 76°).
+
+### 19.2 Linear quantile regression
+
+Scripts: `python -m src.models.run_linear_quantile`; solver `src/models/quantile_regression.py`. scipy and statsmodels are not installed and no package could be installed without network, so the solver is an own numpy implementation of the Frisch-Newton interior point method (Koenker). Tests compare it with the exact solution found by enumerating all vertices on small problems (difference below 1e-6) and with the sample quantile in the intercept-only case.
+
+Output: `reports/models/linear_quantile/`:
+
+- CSV: `comparison.csv` (baselines and models in one table), `mae_by_hour.csv`, `coefficients.csv`, `fit_info.csv`, `summary.csv`.
+- PNG: `pinball_by_method.png`, `mae_by_hour.png`, `interval_coverage.png`.
+
+**Verified (in the CSV files):**
+
+- Training and running time (`summary.csv`):
+
+  | Case | Track | Training rows | Training period | Design columns | Fit time, 19 quantiles | Crossing before sort |
+  |---|---|---|---|---|---|---|
+  | wind | A | 35,050 | 2021-01-01 to 2024-12-31 09:00 | 31 | 5.9 s | 0.8 % |
+  | wind | B | 6,970 | 2024-03-16 to 2024-12-31 09:00 | 45 | 1.6 s | 9.3 % |
+  | solar | A | 15,364 | 2021-02-02 to 2024-10-31 | 21 | 2.6 s | 1.7 % |
+  | solar | B | 2,775 | 2024-03-16 to 2024-10-31 | 29 | 0.4 s | 31.3 % |
+
+  - All 76 fits converged.
+  - The whole script, including feature building and baselines, ran in 110 s.
+- Evaluation hours are identical for all six methods and equal to the baseline hours: wind 8,616, solar 3,976. The baseline numbers are unchanged from 18.2.
+
+| Case | Method | MAE MWh | RMSE MWh | MAE / mean | Pinball MWh | Skill vs best baseline | Cover. 80 | Width 80 MWh | Cover. 90 | Width 90 MWh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| wind | last value (best baseline) | 1,839 | 2,420 | 0.417 | 683 | 0.000 | 0.798 | 5,914 | 0.909 | 8,119 |
+| wind | climatology | 1,977 | 2,358 | 0.448 | 708 | −0.0365 | 0.788 | 6,265 | 0.891 | 7,514 |
+| wind | linear QR, track A | 1,603 | 2,048 | 0.363 | 592 | 0.133 | 0.811 | 5,423 | 0.903 | 6,647 |
+| wind | linear QR, track B | **915** | **1,171** | **0.207** | **338** | **0.504** | 0.739 | 2,491 | 0.859 | 3,215 |
+| solar | climatology (best baseline) | 1,382 | 1,840 | 0.161 | 526 | 0.000 | 0.734 | 4,307 | 0.835 | 5,638 |
+| solar | same hour D-2 | 2,152 | 2,819 | 0.250 | 752 | −0.430 | 0.839 | 7,037 | 0.923 | 9,549 |
+| solar | linear QR, track A | 1,259 | 1,652 | 0.146 | 467 | 0.112 | 0.762 | 3,961 | 0.883 | 5,145 |
+| solar | linear QR, track B | **1,041** | **1,387** | **0.121** | **399** | **0.241** | 0.713 | 2,823 | 0.812 | 3,475 |
+
+- Notes on the table:
+  - Mean target on the evaluated hours: wind 4,414 MWh, solar daytime 8,614 MWh (`comparison.csv`, `mean_target_mwh`).
+  - The rows of the other baselines are in `comparison.csv`.
+- MAE by delivery hour (`mae_by_hour.csv`):
+  - Wind track B: 848 to 964 MWh in every hour.
+  - Wind track A: 1,287 (hour 0) rising to 1,880 (hour 22).
+  - Solar track B is below solar track A and climatology in hours 6, 7, 9 to 15, 17 and 18.
+  - At hour 8 it is above both (948 against 792 and 917).
+  - At hour 16 it is above track A and below climatology (1,130 against 1,068 and 1,195).
+
+**Not verified:**
+
+- Why the coverage of track B is below nominal in both cases. Possible reasons, none checked:
+  - the short training period (track B training has no January and February);
+  - in-sample quantiles;
+  - the large crossing share in solar.
+- Whether the gain of track B comes from the weather forecast or also from the shorter, more recent training period. The comparison run of D-25 (model without weather on the short period) was not made yet.
+- The units of the series (MWh per hour assumed).

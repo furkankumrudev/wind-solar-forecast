@@ -52,10 +52,15 @@ NOTE = ("Shift +k pairs generation at local hour t with the forecast labelled t-
         "the one with the most negative correlation (expected_sign = -1).")
 
 
-def load_runs(raw_dir: Path, kind: str, gaps: pd.DataFrame) -> pd.DataFrame:
+def load_runs(raw_dir: Path, kind: str, gaps: pd.DataFrame,
+              until: str | None = None) -> pd.DataFrame:
     """All rows of the single-runs files of `kind` without the known gap days.
-    Adds tz-aware `t` (UTC), `run` (UTC) and `delivery_day` ('YYYY-MM-DD')."""
-    frames = [pd.read_csv(p) for p in sorted(raw_dir.glob(f"single_runs_{kind}_*.csv"))]
+    Adds tz-aware `t` (UTC), `run` (UTC) and `delivery_day` ('YYYY-MM-DD').
+    With `until` ('YYYY-MM'), files of later delivery months are not read."""
+    paths = sorted(raw_dir.glob(f"single_runs_{kind}_*.csv"))
+    if until is not None:
+        paths = [p for p in paths if p.stem.rsplit("_", 1)[-1] <= until]
+    frames = [pd.read_csv(p) for p in paths]
     runs = pd.concat(frames, ignore_index=True)
     runs["t"] = pd.to_datetime(runs["time_utc"]).dt.tz_localize("UTC")
     runs["run"] = pd.to_datetime(runs["run_utc"]).dt.tz_localize("UTC")

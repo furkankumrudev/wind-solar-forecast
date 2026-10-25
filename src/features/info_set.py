@@ -44,8 +44,8 @@ class LeakageError(ValueError):
 class Feature:
     """One candidate feature.
 
-    kind "lag": value of `source` at `anchor` ("last_observed" = D-1 09:00, or "same_hour" =
-        the delivery hour `days_back` days earlier).
+    kind "lag": value of `source` at `anchor` ("last_observed" = D-1 09:00 minus `hours_back`
+        hours, or "same_hour" = the delivery hour `days_back` days earlier).
     kind "weather": `source` variable of `run` at `location`, shifted by WEATHER_SHIFT.
     kind "calendar": derived from the delivery timestamp only.
     """
@@ -56,6 +56,7 @@ class Feature:
     anchor: str = ""
     days_back: int = 0
     run: str = ""
+    hours_back: int = 0
     location: str = ""
 
 
@@ -80,7 +81,8 @@ def latest_used(feature: Feature, target: pd.Timestamp) -> pd.Timestamp | None:
     if feature.kind != "lag":
         return None
     if feature.anchor == "last_observed":
-        return last_observed(target) - pd.Timedelta(days=feature.days_back)
+        return last_observed(target) - pd.Timedelta(days=feature.days_back,
+                                                    hours=feature.hours_back)
     if feature.anchor == "same_hour":
         return target - pd.Timedelta(days=feature.days_back)
     raise LeakageError(f"{feature.name}: unknown anchor {feature.anchor!r}")

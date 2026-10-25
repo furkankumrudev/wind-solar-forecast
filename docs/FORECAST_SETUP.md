@@ -1,6 +1,6 @@
 # Forecast setup
 
-Defines what is forecast, when, with which information, against which baselines, on which periods and with which metrics. Recorded as D-30 (refines D-21 and D-25), with D-31 to D-38. Code: `src/features/info_set.py` (information set and candidate features), `src/models/baselines.py` (baselines), `src/features/periods.py` (periods, `reports/forecast_setup/periods.csv`). Tests: `tests/test_info_set.py`, `tests/test_baselines.py`, `tests/test_periods.py`. No model has been trained. The baselines were run on the validation year 2025 only (`src/models/run_baselines.py`, DATA_NOTES 18.2).
+Defines what is forecast, when, with which information, against which baselines, on which periods and with which metrics. Recorded as D-30 (refines D-21 and D-25), with D-31 to D-40. Code: `src/features/info_set.py` (information set and candidate features), `src/models/baselines.py` (baselines), `src/features/periods.py` (periods, `reports/forecast_setup/periods.csv`). Tests: `tests/test_info_set.py`, `tests/test_baselines.py`, `tests/test_periods.py`. No model has been trained. The baselines were run on the validation year 2025 only (`src/models/run_baselines.py`, DATA_NOTES 18.2).
 
 Labels used below:
 
@@ -94,16 +94,16 @@ From `reports/forecast_setup/periods.csv` (`python -m src.features.periods`):
   - Track A may train on them (none lies in 2020 to 2024).
   - In the sensitivity run (`d1_00z`) the same rule applies to the gap days of that run.
 - **Refines D-25.** D-25 trained both tracks through 2025. Here 2025 is the validation year, and the training periods end in 2024. Before the test the model is retrained on training plus validation (D-37).
-- **Training end in practice.** Training must end at the origin of the first validation day: 2024-12-31 10:00 for `rt-gen` data, 2024-11-01 for `uevm` (D-33). With full 365-day capacity windows (D-31) the normalized training data start on 2021-01-01 (wind) and 2021-02-02 (solar target).
+- **Training end in practice.** Training must end at the origin of the first validation day: 2024-12-31 10:00 for `rt-gen` data, 2024-11-01 for `uevm` (D-33). With full 365-day capacity windows (D-31) the normalized training data start on 2021-01-01 (wind) and 2021-02-02 (solar target). The solar training end of 2024-11-01 comes from the first validation day only: its origin (2024-12-31 10:00) lies in December, so `uevm` is known up to October (M-2). From 2025-01-02 on the origin lies in January and November is known. [verified] with `capacity.uevm_cutoff`.
 - **Rule (D-38): the test year 2026 is used only once, at the very end.** Until then, tuning and model choice use only the validation year, and no evaluation script reads 2026 data. Rolling-origin evaluation inside the test year is [open] (CLAUDE.md 6).
 
 ## 5. Metrics
 
 | Metric | Definition | Notes |
 |---|---|---|
-| MAE | Mean of the absolute error over evaluated hours, in MWh and normalized | Point forecast. For probabilistic models, which point is used is [open] |
+| MAE | Mean of the absolute error over evaluated hours, in MWh and normalized; also as a share of the mean target on the evaluated hours | Point forecast; for quantile models the 0.5 quantile (D-40, proposal) |
 | RMSE | Square root of the mean squared error, in MWh and normalized | Point forecast |
-| Pinball loss | Mean over hours and the 19 quantile levels of the quantile loss | D-34 |
+| Pinball loss | Mean over hours and the 19 quantile levels of the quantile loss | D-34. Skill score = 1 − model / best baseline (lowest pinball loss among the four baselines on the same hours) |
 | Interval coverage | Share of hours where the actual value lies in the central interval | 80 percent (0.10 to 0.90) and 90 percent (0.05 to 0.95), D-34 |
 | Interval width | Mean of upper minus lower bound | Same intervals |
 
@@ -113,3 +113,16 @@ From `reports/forecast_setup/periods.csv` (`python -m src.features.periods`):
 - Scale: MWh after converting back with the target capacity (D-36); MAE, RMSE and pinball also normalized.
 - All baselines of one case are evaluated on the same hours (hours where every baseline and the target exist).
 - The decision metric (imbalance cost, D-23) belongs to the decision stage and is not part of this setup.
+
+## 6. Features
+
+Code: `src/features/build_features.py` (`python -m src.features.build_features`, output `data/interim/features/`, not committed). One row per delivery hour of 2021 to 2025; 2026 is not read (D-38). Every column is registered with the `Feature` specs it is computed from (`column_sources`), and the tests check all of them with `info_set.check_features` and with a poisoning test (every value after D-1 09:00 set to 1e9 leaves the features of day D unchanged).
+
+| Group | Wind | Solar | Status |
+|---|---|---|---|
+| Recent lags | `wind_rt` at D-1 09:00, 08:00, 07:00 | `sun_rt` at the same hours (D-33) | D-40 proposal (which hours) |
+| Same-hour lags | D-2, D-7 | D-2, D-7 from `sun_rt` | D-30 |
+| Scale | Lag values / capacity of the lag series at the origin; target / target capacity of the day (D-31) | same | D-31, D-33 |
+| Calendar | Delivery hour, day of year (sin, cos), horizon | same, plus sine of the solar elevation (mean of Konya and Şanlıurfa, middle of the hour) | D-40 proposal |
+| Weather (track B) | 100 m and 10 m speed at Çanakkale, İzmir, Balıkesir; mean 100 m speed; its cube; 100 m direction (sin, cos) | shortwave and direct radiation at Konya and Şanlıurfa, their means; 2 m temperature | D-24, D-28, D-29, D-32 |
+| Missing weather | `weather_missing`: D-26 gap days or NaN; track B neither trains nor forecasts on them | same | D-26 |
