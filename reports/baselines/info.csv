@@ -1,0 +1,3 @@
+case,target,lag_source,train_end_exclusive,training_hours_with_capacity,first_day_with_target_capacity,first_day_with_lag_capacity,validation_days,gap_days_removed,evaluated_hours,mean_target_capacity_2025,mean_lag_capacity_2025
+wind,wind_rt,wind_rt,2024-12-31T10:00:00+03:00,35050,2021-01-01,2021-01-01,359,6,8616,9349.39658,9349.39658
+solar,sun_uevm,sun_rt,2024-11-01T00:00:00+03:00,15364,2021-02-02,2021-01-01,359,6,3976,14078.39882,2830.05439

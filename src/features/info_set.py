@@ -23,10 +23,11 @@ SOLAR_LOCATIONS = ("konya", "sanliurfa")
 # D-28: shift k pairs generation at t with the forecast labelled t - k (same run).
 WEATHER_SHIFT = {"wind_speed_100m": 0, "wind_speed_10m": 0, "wind_direction_100m": 0,
                  "wind_direction_10m": 0, "temperature_2m": 0, "shortwave_radiation": -1,
-                 "direct_radiation": -1}  # cloud_cover: open (D-28)
+                 "direct_radiation": -1}  # cloud_cover: not in the first version (D-32)
 
 # Observed series that may enter as lagged values (known up to D-1 09:00 by assumption).
-OBSERVED_LAG_SOURCES = {"wind_rt", "sun_rt", "sun_uevm", "consumption"}
+# sun_uevm is the solar target but never a lag source: it is published weeks late (D-33).
+OBSERVED_LAG_SOURCES = {"wind_rt", "sun_rt", "consumption"}
 # Columns never known at the origin: ex-post costs (D-09), kgup (D-19), eak (D-18 b),
 # delivered prices and status of D (cleared or settled after the origin), realized weather.
 FORBIDDEN_PREFIXES = ("ex_post_", "kgup_", "eak_", "era5", "missing_")
@@ -131,9 +132,9 @@ CANDIDATES = {
         *CALENDAR,
     ],
     "solar_track_a": [
-        Feature("sun_last_observed", "lag", "sun_uevm", "last_observed"),
-        Feature("sun_same_hour_d2", "lag", "sun_uevm", "same_hour", 2),
-        Feature("sun_same_hour_d7", "lag", "sun_uevm", "same_hour", 7),
+        Feature("sun_last_observed", "lag", "sun_rt", "last_observed"),
+        Feature("sun_same_hour_d2", "lag", "sun_rt", "same_hour", 2),
+        Feature("sun_same_hour_d7", "lag", "sun_rt", "same_hour", 7),
         *CALENDAR,
     ],
 }

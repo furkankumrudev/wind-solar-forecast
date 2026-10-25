@@ -72,5 +72,12 @@ def test_weather_rules() -> None:
     with pytest.raises(LeakageError):  # D-29
         fs.check_feature(Feature("x", "weather", "wind_speed_100m", run="d2_12z",
                                  location="hatay"))
-    with pytest.raises(LeakageError):  # cloud_cover alignment is still open (D-28)
+    with pytest.raises(LeakageError):  # cloud_cover not in the first version (D-32)
         fs.check_feature(Feature("x", "weather", "cloud_cover", run="d2_12z", location="konya"))
+
+
+def test_uevm_is_not_a_lag_source() -> None:
+    with pytest.raises(LeakageError):  # D-33: published weeks late
+        fs.check_feature(Feature("x", "lag", "sun_uevm", "same_hour", 2))
+    for f in fs.CANDIDATES["solar_track_a"]:
+        assert f.source != "sun_uevm"

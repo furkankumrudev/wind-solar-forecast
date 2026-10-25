@@ -1,0 +1,2 @@
+called_at,window_start,window_end,complete_days,last_complete_day,lag_days,days_after_last_with_rows,incomplete_days_before_last
+2026-10-25T16:35:44+03:00,2026-09-25,2026-10-25,6,2026-09-30,25,0,0

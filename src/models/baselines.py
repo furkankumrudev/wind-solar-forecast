@@ -16,7 +16,8 @@ import pandas as pd
 
 from src.features.info_set import LeakageError, last_observed, origin
 
-QUANTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)  # proposal, not decided
+QUANTILES = tuple(round(0.05 * i, 2) for i in range(1, 20))  # 0.05 to 0.95 (D-34)
+INTERVALS = {80: (0.1, 0.9), 90: (0.05, 0.95)}  # reported central intervals (D-34)
 
 
 def delivery_hours(days: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -48,13 +49,15 @@ def fit_climatology(s: pd.Series, train_end: pd.Timestamp) -> pd.DataFrame:
     return t.groupby([t.index.month, t.index.hour]).mean().unstack()
 
 
-def climatology(table: pd.DataFrame, days: pd.DatetimeIndex, train_end: pd.Timestamp
-                ) -> pd.Series:
-    """Climatology forecast; refuses delivery days whose origin lies before `train_end`."""
+def climatology(table: pd.DataFrame, days: pd.DatetimeIndex, train_end: pd.Timestamp,
+                in_sample: bool = False) -> pd.Series:
+    """Climatology forecast; refuses delivery days whose origin lies before `train_end`.
+    `in_sample=True` skips the check and is only for the errors on the training days."""
     hours = delivery_hours(days)
-    if len(hours) and train_end > origin(hours.min()):
+    if not in_sample and len(hours) and train_end > origin(hours.min()):
         raise LeakageError("training period ends after the forecast origin")
-    values = [table.at[h.month, h.hour] if h.month in table.index else np.nan for h in hours]
+    values = [table.at[h.month, h.hour]
+              if h.month in table.index and h.hour in table.columns else np.nan for h in hours]
     return pd.Series(values, index=hours, name="climatology")
 
 

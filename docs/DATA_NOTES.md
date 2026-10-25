@@ -635,3 +635,68 @@ Script: `python -m src.data.normalization_check`. Output: `reports/eda/normaliza
   - Whether lagged `sun_uevm` is published before the origin (settlement data, see FORECAST_SETUP 2.1).
   - The publication delay of `rt-gen`.
   - The EPIAS hour label.
+
+## 18. uevm publication delay and baselines on the validation year (2026-10-25)
+
+One network call (18.1). No model trained. The test year 2026 was not read (D-38). Raw files unchanged.
+
+### 18.1 Publication delay of `uevm`
+
+Script: `python -m src.data.uevm_lag` (one `eptr2` call, raw data not saved). Output: `reports/data_audit/uevm_publication_lag/uevm_days.csv`, `uevm_lag_summary.csv`.
+
+**Verified:**
+
+- Call on 2026-10-25 16:35 local for 2026-09-25 to 2026-10-25: 144 rows returned.
+- 2026-09-25 to 2026-09-30 complete (24 rows, `sun` and `wind` filled); no row for 2026-10-01 to 2026-10-25.
+- **Last complete day 2026-09-30, delay 25 days.**
+- `uevm_2026-09` was empty on 2026-10-08 (section 6).
+
+**Not verified:**
+
+- That `uevm` is always published as a whole month, and how many days after the month ends. Two observations only; the M-2 rule of D-33 is a conservative assumption.
+
+### 18.2 Baselines on the validation year 2025
+
+Script: `python -m src.models.run_baselines`. Output: `reports/baselines/` (`metrics.csv`, `mae_by_hour.csv`, `error_quantiles.csv`, `info.csv`, `mae_by_baseline.png`, `mae_by_hour.png`, `interval_coverage.png`).
+
+Setup (FORECAST_SETUP, D-30 to D-38):
+
+- Normalized scale, capacity = 99th percentile of the last 365 days, fixed at the origin.
+- Wind: target and lags `wind_rt`, all hours.
+- Solar: target `sun_uevm`, lags `sun_rt`, daytime hours of D-20.
+- Training ends at 2024-12-31 10:00 (wind) and 2024-11-01 (solar, `uevm` cutoff). With full capacity windows the training hours start on 2021-01-01 (wind, 35,050 hours) and 2021-02-02 (solar, 15,364 daytime hours).
+- Validation: 359 days (6 D-26 days removed). Evaluated hours, the same for all baselines of a case: wind 8,616, solar 3,976.
+- Probabilistic baseline: 19 empirical quantiles of the normalized training errors by delivery hour.
+
+**Verified (in the CSV files):**
+
+| Case | Baseline | MAE MWh | RMSE MWh | MAE norm. | RMSE norm. | Pinball MWh | Cover. 80 | Width 80 MWh | Cover. 90 | Width 90 MWh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| wind | last value | **1,839** | 2,420 | **0.197** | 0.258 | **683** | 0.798 | 5,914 | 0.909 | 8,119 |
+| wind | same hour D-2 | 2,332 | 2,935 | 0.249 | 0.314 | 867 | 0.804 | 7,697 | 0.904 | 10,058 |
+| wind | same hour D-7 | 2,675 | 3,269 | 0.286 | 0.350 | 978 | 0.805 | 8,698 | 0.901 | 10,928 |
+| wind | climatology | 1,977 | **2,358** | 0.212 | **0.252** | 708 | 0.788 | 6,265 | 0.891 | 7,514 |
+| solar | last value | 3,938 | 5,056 | 0.285 | 0.366 | 785 | 0.846 | 7,290 | 0.926 | 10,093 |
+| solar | same hour D-2 | 2,152 | 2,819 | 0.157 | 0.209 | 752 | 0.839 | 7,037 | 0.923 | 9,549 |
+| solar | same hour D-7 | 2,418 | 3,106 | 0.175 | 0.226 | 845 | 0.820 | 7,494 | 0.921 | 10,055 |
+| solar | climatology | **1,382** | **1,840** | **0.104** | **0.141** | **526** | 0.734 | 4,307 | 0.835 | 5,638 |
+
+- **Wind:**
+  - Lowest MAE and pinball loss: last value (1,839 MWh; 683).
+  - Lowest RMSE: climatology (2,358 against 2,420).
+  - By delivery hour, last value has the lowest MAE in hours 0 to 15 (1,377 at hour 0, 1,984 at hour 15) and climatology in hours 16 to 23. At hour 16 the two are within 3 MWh (2,069 against 2,072).
+  - Coverage of the four baselines: 0.788 to 0.805 (80 percent interval) and 0.891 to 0.909 (90 percent interval).
+- **Solar:**
+  - Climatology has the lowest MAE, RMSE and pinball loss, and the lowest MAE in every evaluated delivery hour (6 to 18).
+  - Its coverage is the lowest: 0.734 (80 percent) and 0.835 (90 percent).
+  - The other three baselines cover 0.820 to 0.846 (80 percent) and 0.921 to 0.926 (90 percent).
+  - Last value (the `sun_rt` value at D-1 09:00 for all hours) has MAE 10,335 at hour 6 and 9,610 at hour 18.
+- **Checks:**
+  - For wind, target and lag capacity are the same, so the D-2 and last-value MAE in MWh equal |w(t) − w(t − 48 h)| and |w(t) − w(D-1 09:00)|. An independent recomputation gave the same values (2,331.98 and 1,839.27 on 8,616 hours).
+  - Mean capacity 2025: wind 9,349; solar target (`uevm`) 14,078; solar lag (`sun_rt`) 2,830.
+
+**Not verified:**
+
+- The daytime mask of D-20 is computed per month from the `rt-gen` profile of that month (evaluation mask only, not a feature).
+- The climatology training errors are in-sample, which may make its intervals too narrow; this was not separated from other causes.
+- 2020 is not used in normalized training because its 365-day windows are not full (implementation choice of D-31).
