@@ -12,6 +12,7 @@ delivery hour (each run covers 72 hours), never from the run of a neighbouring d
 Data: both run kinds separately, 2024-03 to 2026-09, delivery rows only; known gap days
 (reports/data_audit/weather_known_gaps.csv, D-26, D-27) and the ERA5 pilot are excluded.
 Targets: wind_rt (rt-gen wind) and sun_uevm (uevm solar, daytime hours of D-20 only).
+Solar features: shortwave and direct radiation, and cloud cover (expected negative correlation).
 Outputs (reports/data_audit/weather/): hour_alignment.csv, hour_alignment_best.csv,
 hour_alignment_notes.txt. The best shift is reported, not chosen (D-28 is a proposal).
 """
@@ -38,13 +39,17 @@ SETUPS = [
     ("wind_rt", "wind_speed_100m", "speed_cubed", WIND_4),
     ("sun_uevm", "shortwave_radiation", "value", SOLAR_2),
     ("sun_uevm", "direct_radiation", "value", SOLAR_2),
+    ("sun_uevm", "cloud_cover", "value", SOLAR_2),
 ]
+# Expected sign of the correlation; the best shift maximises sign * corr (more cloud, less sun).
+SIGN = {"cloud_cover": -1}
 GROUPS = {"mean_wind_3": WIND_3, "mean_wind_4": WIND_4, "mean_solar_2": SOLAR_2}
 NOTE = ("Shift +k pairs generation at local hour t with the forecast labelled t-k, taken from "
         "the same run. k=0 is the pilot alignment 'same'; k=-1 (forecast labelled t+1 paired "
         "with generation at t) is the pilot alignment 'next'. EPIAS hour labels are not "
         "verified (start or end of the hour); Open-Meteo radiation is the mean over the "
-        "preceding hour (documentation, not verified here).")
+        "preceding hour (documentation, not verified here). For cloud_cover the best shift is "
+        "the one with the most negative correlation (expected_sign = -1).")
 
 
 def load_runs(raw_dir: Path, kind: str, gaps: pd.DataFrame) -> pd.DataFrame:
@@ -111,17 +116,18 @@ def alignment(master: pd.DataFrame, raw_dir: Path = fw.OUT_DIR,
 
 def best_shift(table: pd.DataFrame) -> pd.DataFrame:
     """Per kind, target, feature, transform, location and year: the shift with the highest
-    correlation and its gain over k = 0 (reported, not chosen)."""
+    sign * correlation and its gain over k = 0 (reported, not chosen)."""
     keys = ["kind", "target", "feature", "transform", "location", "year"]
     rows = []
     for key, g in table.groupby(keys, sort=False):
         g = g.set_index("shift_k")
-        k = int(g["corr"].idxmax())
+        sign = SIGN.get(key[2], 1)
+        k = int((sign * g["corr"]).idxmax())
         rows.append(dict(zip(keys, key, strict=True)) | {
-            "hours": int(g.loc[0, "hours"]), "best_shift_k": k,
+            "hours": int(g.loc[0, "hours"]), "expected_sign": sign, "best_shift_k": k,
             "best_pilot_name": PILOT_NAME.get(k, ""), "corr_best": g.loc[k, "corr"],
             "corr_k0": g.loc[0, "corr"], "corr_k_minus1": g.loc[-1, "corr"],
-            "gain_best_over_k0": g.loc[k, "corr"] - g.loc[0, "corr"]})
+            "gain_best_over_k0": sign * (g.loc[k, "corr"] - g.loc[0, "corr"])})
     return pd.DataFrame(rows)
 
 

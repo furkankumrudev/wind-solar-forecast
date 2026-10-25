@@ -181,10 +181,11 @@ def style(ax: plt.Axes, title: str, xlabel: str, ylabel: str) -> None:
         ax.spines[side].set_color(GRID)
 
 
-def save(fig: plt.Figure, name: str) -> None:
+def save(fig: plt.Figure, name: str, out_dir: Path = OUT_DIR,
+         rect: tuple[float, float, float, float] = (0, 0, 1, 1)) -> None:
     fig.patch.set_facecolor(SURFACE)
-    fig.tight_layout()
-    fig.savefig(OUT_DIR / name, dpi=150, facecolor=SURFACE)
+    fig.tight_layout(rect=rect)
+    fig.savefig(out_dir / name, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 

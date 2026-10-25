@@ -1,0 +1,5 @@
+candidate,years,mean_relative_amplitude,mean_ratio_to_raw,min_ratio_to_raw,max_ratio_to_raw,mean_corr_with_raw_profile
+raw,5,0.61859,1.00000,1.00000,1.00000,1.00000
+a_max_365d,5,0.58879,0.95690,0.86004,0.99140,0.98603
+b_p99_365d,5,0.59698,0.97021,0.87613,1.00788,0.98384
+c_p99_90d,5,0.62740,1.02857,0.83093,1.17860,0.96996

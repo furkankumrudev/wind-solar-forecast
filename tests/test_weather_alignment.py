@@ -87,3 +87,12 @@ def test_best_shift_reports_maximum() -> None:
     b = wa.best_shift(t).iloc[0]
     assert b["best_shift_k"] == -1 and b["best_pilot_name"] == "next"
     assert np.isclose(b["gain_best_over_k0"], 0.1)
+
+
+def test_best_shift_for_cloud_cover_is_most_negative() -> None:
+    t = pd.DataFrame({"kind": "d2_12z", "target": "sun_uevm", "feature": "cloud_cover",
+                      "transform": "value", "location": "konya", "year": "all", "hours": 10,
+                      "shift_k": list(wa.SHIFTS), "corr": [-0.1, -0.5, -0.3, -0.2, -0.1]})
+    b = wa.best_shift(t).iloc[0]
+    assert b["best_shift_k"] == -1 and b["expected_sign"] == -1
+    assert np.isclose(b["gain_best_over_k0"], 0.2)

@@ -556,3 +556,82 @@ Script: `python -m src.data.eda`. Output: `reports/eda/` (15 CSV, 10 PNG; every 
 - Units of the generation series (MWh per hour assumed).
 - Whether the yearly changes come from capacity growth, weather, curtailment or coverage; this EDA does not separate them.
 - Which normalizer and which window length are right for the model (D-18 (d) keeps the window length open; 16.2 is evidence for that decision, not the decision).
+
+## 17. Alignment decisions, normalization check, forecast setup (2026-10-25)
+
+No model trained, no network, raw files only read. Numbers only; the open choices stay with the student.
+
+### 17.1 Cloud cover alignment (D-28)
+
+Script: `python -m src.data.weather_alignment`. `cloud_cover` was added as a solar feature. Expected sign is negative, so the best shift is the one with the most negative correlation (column `expected_sign` in `hour_alignment_best.csv`). The 720 earlier rows of `hour_alignment.csv` are unchanged (same correlations and hours). Daytime hours of D-20, against `sun_uevm`, without the known gap days.
+
+**Verified (in the CSV files):**
+
+- The correlation becomes more negative from k = −2 to k = +2 in **every** run kind, location and year (24 rows), so k = +2 is "best" in every row. It lies at the edge of the tested range.
+- `mean_solar_2`, d2_12z, all years: −0.230 / −0.276 / −0.322 / −0.361 / −0.382 (k = −2 .. +2); per year at k = 0: −0.281 (2024), −0.347 (2025), −0.435 (2026). Konya at k = 0: −0.278; Şanlıurfa −0.266 (all years). d1_00z: `mean_solar_2` −0.329 at k = 0, −0.382 at k = +2.
+- For comparison, shortwave radiation, `mean_solar_2`, d2_12z: 0.897 at k = −1 (16.1).
+
+**Not verified:**
+
+- Why the correlation keeps falling with k. A daily cycle of cloud cover (for example more convective cloud in the afternoon) could produce this without any hour shift between the two labels. This is a hypothesis, not checked. Shifts beyond ±2 were not computed.
+- Whether Open-Meteo `cloud_cover` is an instantaneous value or an hourly mean (not checked in the documentation).
+
+### 17.2 Normalization check (D-18 (d))
+
+Script: `python -m src.data.normalization_check`. Output: `reports/eda/normalization_check/` (14 CSV, 3 PNG). Candidates as in 16.2: (a) maximum of the last 365 days, (b) 99th percentile of the last 365 days, (c) 99th percentile of the last 90 days, all from hours strictly before t. Relative amplitude of a year = (largest − smallest monthly mean) / mean of the monthly means; `ratio_to_raw` = relative amplitude of a candidate / that of the raw series in the same year. Summary over 2021 to 2025 (full years with full windows).
+
+**Verified (in the CSV files):**
+
+- **Wind** (`wind_seasonal_amplitude*.csv`):
+  - Raw mean relative amplitude: 0.619.
+  - Mean `ratio_to_raw` (min to max): (a) 0.957 (0.860 to 0.991), (b) 0.970 (0.876 to 1.008), (c) 1.029 (0.831 to 1.179).
+  - Correlation of the normalized monthly profile with the raw monthly profile: (a) 0.986, (b) 0.984, (c) 0.970.
+- **Solar, daytime** (`solar_seasonal_amplitude*.csv`):
+  - Raw mean relative amplitude: 0.701.
+  - Mean `ratio_to_raw`: (a) 0.872 (0.829 to 0.938), (b) 0.941 (0.879 to 1.032), (c) 0.791 (0.743 to 0.846).
+  - Correlation with the raw profile: (a) 0.935, (b) 0.915, (c) 0.822.
+  - Month of the lowest monthly mean: raw January in every year except 2025 (December); normalized December in most years.
+  - Month of the highest monthly mean: raw July or August; normalized June in 2024 to 2026 for all three candidates.
+- **Wind ramps, raw against normalized** (`wind_ramps_raw_vs_normalized.csv`, `wind_ramps.png`; change from the previous hour; 2020 to 2026, 2026 is January to September with 6,552 hours):
+  - Raw standard deviation: 169 to 351. Normalized: (a) 0.025 to 0.030, (b) 0.027 to 0.033, (c) 0.027 to 0.033.
+  - Raw hours with |change| ≥ 1,000: 0, 5, 2, 10, 8, 39, 91. Raw hours with |change| ≥ 500: 71, 211, 274, 372, 463, 605, 834.
+  - Normalized hours with |change| ≥ 0.10: (a) 25, 18, 10, 18, 10, 33, 49; (b) 32, 32, 21, 25, 21, 52, 71; (c) 34, 27, 16, 28, 20, 48, 79.
+  - Counts for 0.05 and 0.15 are in the CSV.
+- In 2020 the 365-day windows are not full (`window_full_share.csv`).
+
+**Not verified:**
+
+- The raw within-year amplitude also contains capacity growth during the year: for solar, the raw series grows strongly within 2024 and 2025 (16.2), which can raise the raw December level. So `ratio_to_raw` below 1 does not separate "removes seasonality" from "removes growth".
+- For a normalized change, each hour is divided by its own normalizer. The change therefore mixes the change of generation with the change of the normalizer.
+- Which candidate and window are right for the model. D-18 (d) stays open.
+
+### 17.3 Forecast setup and leakage tests (D-30)
+
+- Setup written to `docs/FORECAST_SETUP.md`, with each item marked verified, assumption or open.
+- Code without model training:
+  - `src/features/info_set.py`: origin, last observed hour, forbidden columns, candidate feature lists for tracks A and B, `check_features`.
+  - `src/models/baselines.py`: last value, same hour D-2 and D-7, climatology, error-quantile baseline.
+  - `src/features/periods.py`: writes `reports/forecast_setup/periods.csv`.
+- Tests (`tests/test_info_set.py`, `tests/test_baselines.py`, `tests/test_periods.py`), all on synthetic data:
+  - Every candidate feature list passes the check.
+  - Ex-post, `kgup`, `eak`, price, status, `load_plan`, ERA5 and `missing_*` columns are refused.
+  - A same-hour lag of D-1 is refused.
+  - No candidate lag reads an hour after D-1 09:00 for any delivery hour.
+  - Hatay is refused for wind features.
+  - The D-1 00 UTC run is refused unless the sensitivity flag is set.
+  - `cloud_cover` is refused while its alignment is open.
+  - Setting every value after D-1 09:00 to 1e9 leaves all four point baselines unchanged.
+  - The climatology refuses a training period that ends after the origin.
+  - The error quantiles do not change when values after the training end change, and they do not cross.
+- **Verified** (`periods.csv`, `weather_known_gaps.csv`, `data/raw/weather`):
+  - The first delivery day with main-run weather is 2024-03-16.
+  - D-26 removes 6 days from 2025 (2025-08-06 to 2025-08-11) and 1 day from 2026 (2026-06-12).
+  - Days used:
+    - wind test: 272 of 273;
+    - solar test: 242 of 243;
+    - validation: 359 of 365;
+    - track B train: 291, with no January or February.
+- **Not verified:**
+  - Whether lagged `sun_uevm` is published before the origin (settlement data, see FORECAST_SETUP 2.1).
+  - The publication delay of `rt-gen`.
+  - The EPIAS hour label.
