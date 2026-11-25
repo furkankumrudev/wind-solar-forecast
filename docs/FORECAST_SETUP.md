@@ -1,6 +1,6 @@
 # Forecast setup
 
-Defines what is forecast, when, with which information, against which baselines, on which periods and with which metrics. Recorded as D-30 (refines D-21 and D-25), with D-31 to D-40. Code: `src/features/info_set.py` (information set and candidate features), `src/models/baselines.py` (baselines), `src/features/periods.py` (periods, `reports/forecast_setup/periods.csv`). Tests: `tests/test_info_set.py`, `tests/test_baselines.py`, `tests/test_periods.py`. No model has been trained. The baselines were run on the validation year 2025 only (`src/models/run_baselines.py`, DATA_NOTES 18.2).
+Defines what is forecast, when, with which information, against which baselines, on which periods and with which metrics. Recorded as D-30 (refines D-21 and D-25), with D-31 to D-45. Code: `src/features/info_set.py` (information set and candidate features), `src/models/baselines.py` (baselines), `src/features/periods.py` (periods, `reports/forecast_setup/periods.csv`). Tests: `tests/test_info_set.py`, `tests/test_baselines.py`, `tests/test_periods.py`. The baselines and the linear quantile regression (tracks A, A short, B) were run on the validation year 2025 only (`src/models/run_baselines.py`, `src/models/run_linear_quantile.py`, DATA_NOTES 18.2, 19, 20). No calibration yet (D-41, D-42).
 
 Labels used below:
 
@@ -83,6 +83,7 @@ From `reports/forecast_setup/periods.csv` (`python -m src.features.periods`):
 |---|---|---|---|---|
 | A (no weather) | 2020-01-01 to 2024-12-31 (1,827 days) | 2025 (365 days, 359 used) | 2026-01-01 to 2026-09-30 (273 days, 272 used) | 2026-01-01 to 2026-08-31 (243 days, 242 used) |
 | B (with weather) | 2024-03-16 to 2024-12-31 (291 days) | 2025 (365 days, 359 used) | as track A | as track A |
+| A short (no weather, D-25 check; not in `periods.csv`) | the training rows of track B (wind 2024-03-16 to 2024-12-31 09:00, solar to 2024-10-31) | 2025 (365 days, 359 used) | validation check only | validation check only |
 
 - **The solar test ends in 2026-08** because `sun_uevm` is empty in 2026-09. [verified] (DATA_NOTES 3)
 - **Track B starts on 2024-03-16**, not 2024-03-01: the first downloaded main run is 2024-03-14 12 UTC, which serves delivery day 2024-03-16. [verified] in `data/raw/weather`
@@ -101,11 +102,13 @@ From `reports/forecast_setup/periods.csv` (`python -m src.features.periods`):
 
 | Metric | Definition | Notes |
 |---|---|---|
-| MAE | Mean of the absolute error over evaluated hours, in MWh and normalized; also as a share of the mean target on the evaluated hours | Point forecast; for quantile models the 0.5 quantile (D-40, proposal) |
+| MAE | Mean of the absolute error over evaluated hours, in MWh and normalized; also as a share of the mean target on the evaluated hours | Point forecast; for quantile models the 0.5 quantile (D-40) |
 | RMSE | Square root of the mean squared error, in MWh and normalized | Point forecast |
 | Pinball loss | Mean over hours and the 19 quantile levels of the quantile loss | D-34. Skill score = 1 − model / best baseline (lowest pinball loss among the four baselines on the same hours) |
 | Interval coverage | Share of hours where the actual value lies in the central interval | 80 percent (0.10 to 0.90) and 90 percent (0.05 to 0.95), D-34 |
 | Interval width | Mean of upper minus lower bound | Same intervals |
+| Reliability | For each of the 19 levels, share of hours whose actual value lies below the quantile (ties y = q are not counted as below), against the level; reliability diagram; mean absolute deviation over the levels | D-44. Reliability first, then sharpness (width). `src/evaluation/reliability.py` |
+| Crossing share | Share of hours where at least one pair of adjacent levels crosses before sorting; also by delivery hour and by pair of levels | D-40 (4), D-44 |
 
 - Evaluated hours: wind all 24 hours; solar daytime hours of D-20.
 - Days: those of section 4.
@@ -120,9 +123,9 @@ Code: `src/features/build_features.py` (`python -m src.features.build_features`,
 
 | Group | Wind | Solar | Status |
 |---|---|---|---|
-| Recent lags | `wind_rt` at D-1 09:00, 08:00, 07:00 | `sun_rt` at the same hours (D-33) | D-40 proposal (which hours) |
+| Recent lags | `wind_rt` at D-1 09:00, 08:00, 07:00 | `sun_rt` at the same hours (D-33) | D-40 |
 | Same-hour lags | D-2, D-7 | D-2, D-7 from `sun_rt` | D-30 |
 | Scale | Lag values / capacity of the lag series at the origin; target / target capacity of the day (D-31) | same | D-31, D-33 |
-| Calendar | Delivery hour, day of year (sin, cos), horizon | same, plus sine of the solar elevation (mean of Konya and Şanlıurfa, middle of the hour) | D-40 proposal |
+| Calendar | Delivery hour, day of year (sin, cos), horizon | same, plus sine of the solar elevation (mean of Konya and Şanlıurfa, middle of the hour) | D-40 |
 | Weather (track B) | 100 m and 10 m speed at Çanakkale, İzmir, Balıkesir; mean 100 m speed; its cube; 100 m direction (sin, cos) | shortwave and direct radiation at Konya and Şanlıurfa, their means; 2 m temperature | D-24, D-28, D-29, D-32 |
 | Missing weather | `weather_missing`: D-26 gap days or NaN; track B neither trains nor forecasts on them | same | D-26 |

@@ -773,3 +773,82 @@ Output: `reports/models/linear_quantile/`:
   - the large crossing share in solar.
 - Whether the gain of track B comes from the weather forecast or also from the shorter, more recent training period. The comparison run of D-25 (model without weather on the short period) was not made yet.
 - The units of the series (MWh per hour assumed).
+
+## 20. Short-period check, reliability and crossing on the validation year (2026-11-25)
+
+No network. The test year 2026 was not read (D-38). Raw files unchanged. Script: `python -m src.models.run_linear_quantile` (now three tracks), reliability code `src/evaluation/reliability.py` (D-44). Outputs added to `reports/models/linear_quantile/`: `track_decomposition.csv`, `reliability.csv`, `crossing_by_hour.csv`, `crossing_by_level.csv`, `crossing_hour_level.csv`, `reliability.png`, `crossing_solar_linear_qr_B.png`; the other files of section 19 now also hold the rows of track A short.
+
+### 20.1 Short-period check (D-25)
+
+Track **A short**: the features of track A, trained on the training rows of track B (wind 6,970 rows from 2024-03-16 to 2024-12-31 09:00; solar 2,775 rows from 2024-03-16 to 2024-10-31). Same evaluation hours as all other methods (wind 8,616, solar 3,976).
+
+**Verified (script output):**
+
+- The rows of the four baselines and of tracks A and B are identical to section 19 (all metrics and coefficients, difference 0).
+- All 19 fits of A short converged in both cases (`fit_info.csv`).
+- From `track_decomposition.csv` (MWh unless noted):
+
+| Case | Row | MAE | Pinball | Skill vs best baseline | Cover. 80 | Cover. 90 | Width 80 | Width 90 | Reliability MAD |
+|---|---|---|---|---|---|---|---|---|---|
+| wind | A long | 1,603 | 592.0 | 0.133 | 0.811 | 0.903 | 5,423 | 6,647 | 0.012 |
+| wind | A short | 1,631 | 600.0 | 0.121 | 0.812 | 0.902 | 5,336 | 6,550 | 0.015 |
+| wind | B | 915 | 338.4 | 0.504 | 0.739 | 0.859 | 2,491 | 3,215 | 0.066 |
+| wind | A short − A long | +28 | +8.0 | −0.012 | +0.001 | −0.001 | −88 | −97 | +0.002 |
+| wind | B − A short | −716 | −261.5 | +0.383 | −0.073 | −0.043 | −2,844 | −3,335 | +0.051 |
+| solar | A long | 1,259 | 466.8 | 0.112 | 0.762 | 0.883 | 3,961 | 5,145 | 0.124 |
+| solar | A short | 1,375 | 508.0 | 0.034 | 0.752 | 0.879 | 3,493 | 4,631 | 0.042 |
+| solar | B | 1,041 | 399.1 | 0.241 | 0.713 | 0.812 | 2,823 | 3,475 | 0.070 |
+| solar | A short − A long | +116 | +41.2 | −0.078 | −0.010 | −0.004 | −468 | −514 | −0.082 |
+| solar | B − A short | −334 | −109.0 | +0.207 | −0.039 | −0.067 | −670 | −1,156 | +0.028 |
+
+### 20.2 Reliability (D-44)
+
+Observed share = share of evaluated hours with actual < quantile; ties (actual = quantile) are 0 in every method and level. Mean absolute deviation (MAD) over the 19 levels, from `comparison.csv`:
+
+| Case | last value | same hour D-2 | same hour D-7 | climatology | A long | A short | B |
+|---|---|---|---|---|---|---|---|
+| wind | 0.016 | 0.013 | 0.011 | 0.008 | 0.012 | 0.015 | 0.066 |
+| solar | 0.118 | 0.090 | 0.081 | 0.106 | 0.124 | 0.042 | 0.070 |
+
+Observed share at selected levels (`reliability.csv`):
+
+| Case | Method | 0.05 | 0.10 | 0.50 | 0.90 | 0.95 |
+|---|---|---|---|---|---|---|
+| wind | last value | 0.024 | 0.085 | 0.527 | 0.883 | 0.933 |
+| wind | A long | 0.043 | 0.082 | 0.489 | 0.893 | 0.946 |
+| wind | A short | 0.041 | 0.079 | 0.478 | 0.890 | 0.943 |
+| wind | B | 0.041 | 0.086 | 0.416 | 0.824 | 0.900 |
+| solar | climatology | 0.021 | 0.048 | 0.374 | 0.782 | 0.856 |
+| solar | A long | 0.017 | 0.042 | 0.333 | 0.804 | 0.899 |
+| solar | A short | 0.080 | 0.159 | 0.544 | 0.911 | 0.959 |
+| solar | B | 0.146 | 0.210 | 0.557 | 0.922 | 0.958 |
+
+- Wind B: the observed share is below the level at every level; the largest deviation is −0.106 at 0.70. The absolute deviation of the other wind methods is at most 0.035 (last value at 0.45).
+- Solar: the observed share is below the level at every level for the baselines and A long, above the level at every level for A short and B.
+
+### 20.3 Crossing before sorting
+
+Share of evaluated hours with at least one crossing pair (`comparison.csv`, `crossing_share_before_sort`):
+
+| Case | Baselines (all four) | A long | A short | B |
+|---|---|---|---|---|
+| wind | 0 | 0.008 | 0.077 | 0.093 |
+| solar | 0 | 0.017 | 0.115 | 0.313 |
+
+The baselines cannot cross: they add empirical error quantiles, which are monotone in the level, to one point forecast.
+
+Solar B by delivery hour (`crossing_by_hour.csv`):
+
+| Hour | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Hours evaluated | 92 | 239 | 359 | 359 | 359 | 359 | 359 | 359 | 359 | 359 | 359 | 267 | 147 |
+| Crossing share | 0.750 | 0.540 | 0.370 | 0.304 | 0.337 | 0.131 | 0.343 | 0.237 | 0.223 | 0.220 | 0.368 | 0.247 | 0.476 |
+
+- Solar B by pair of levels (`crossing_by_level.csv`), all hours: highest 0.40/0.45 (0.121) and 0.30/0.35 (0.109), then 0.50/0.55 (0.061) and 0.90/0.95 (0.045); all other pairs 0.038 or less.
+- Highest cells by hour and pair (`crossing_hour_level.csv`, figure `crossing_solar_linear_qr_B.png`): hour 6, 0.25/0.30 (0.467) and 0.20/0.25 (0.457); hour 18, 0.30/0.35 (0.361); hour 6, 0.35/0.40 (0.304); hour 10, 0.30/0.35 (0.295).
+- Solar A short by hour: 0.565 at hour 6, 0.481 at 7, 0.401 at 18, 0.228 at 8, 0.184 at 17, 0.064 or less in hours 9 to 16.
+- Wind A short and B by hour: between 0.022 and 0.189.
+
+**Not verified:**
+
+- The reasons for the deviations and for the crossing. Nothing was tested to explain them.

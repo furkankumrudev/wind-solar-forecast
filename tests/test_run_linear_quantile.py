@@ -44,3 +44,16 @@ def test_fit_predict_sorted_quantiles_and_no_training_after_end() -> None:
     pd.testing.assert_frame_equal(q, rl.fit_predict(poisoned, "wind", "A", end, val)["q_norm"])
     with pytest.raises(ValueError):  # every row is marked weather_missing
         rl.fit_predict(t, "wind", "B", end, val)
+
+
+def test_short_track_uses_features_of_a_and_training_rows_of_b() -> None:
+    t = synthetic_table()
+    t["weather_missing"] = t.index < pd.Timestamp("2024-06-01", tz=TZ)
+    end = pd.Timestamp("2025-01-01", tz=TZ)
+    val = t.index[t.index >= end]
+    res = {k: rl.fit_predict(t, "wind", k, end, val) for k in rl.TRACKS}
+    rows = {k: r["summary"]["training_rows"] for k, r in res.items()}
+    assert rows["A_short"] == rows["B"] < rows["A"]
+    assert res["A_short"]["summary"]["features"] == res["A"]["summary"]["features"]
+    assert res["A_short"]["summary"]["training_start"] == res["B"]["summary"]["training_start"]
+    assert set(res["A_short"]["coef"]["feature"]) == set(res["A"]["coef"]["feature"])
