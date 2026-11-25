@@ -1,0 +1,9 @@
+case,track,source,window_days,pool_hours,reliability_mad,pinball_mwh,lowest_reliability_mad,candidates,candidate_variants
+wind,A,crossfit,60,1,0.00774447,593.741,0.0044275,5,"60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1"
+wind,A,warmup,60,1,0.00678786,595.071,0.00678786,7,"30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1"
+wind,B,crossfit,90,1,0.0134658,328.281,0.0104164,5,"30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1"
+wind,B,warmup,90,1,0.017258,326.677,0.0153814,6,"30 d, pool 0; 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1"
+solar,A,crossfit,180,1,0.0380361,497.52,0.0357831,2,"180 d, pool 0; 180 d, pool 1"
+solar,A,warmup,90,0,0.0415652,492.912,0.0415652,2,"60 d, pool 0; 90 d, pool 0"
+solar,B,crossfit,180,0,0.0298925,454.237,0.0256936,2,"180 d, pool 0; 180 d, pool 1"
+solar,B,warmup,180,1,0.0742481,407.149,0.0742481,3,"90 d, pool 1; 180 d, pool 0; 180 d, pool 1"

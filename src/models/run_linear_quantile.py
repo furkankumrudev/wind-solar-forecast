@@ -80,28 +80,49 @@ def rows_for(table: pd.DataFrame, cols: list[str], track: str) -> pd.Series:
 # ---------------------------------------------------------------- one track
 
 
-def fit_predict(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
-                val_hours: pd.DatetimeIndex) -> dict[str, object]:
-    feature_set, row_set = TRACKS[track]
-    cols, row_cols = columns(case, feature_set), columns(case, row_set)
-    ok = rows_for(table, row_cols, row_set)
-    train = table[ok & table["target_norm"].notna() & (table.index < train_end)]
-    val = table.reindex(val_hours)
-    val = val[rows_for(val, row_cols, row_set).fillna(False).astype(bool)]
-    if train.empty:
-        raise ValueError(f"{case} track {track}: no training rows before {train_end}")
+def track_rows(table: pd.DataFrame, case: str, track: str) -> pd.Series:
+    """Rows of `table` on which track `track` can be trained or can forecast."""
+    row_set = TRACKS[track][1]
+    return rows_for(table, columns(case, row_set), row_set).fillna(False).astype(bool)
+
+
+def fit_quantiles(train: pd.DataFrame, cols: list[str]
+                  ) -> tuple[dict[str, object], dict[float, np.ndarray], list[dict[str, object]]]:
+    """Standardization stats, coefficients per level and solver info (19 levels, D-34)."""
     stats = fit_stats(train, cols)
     X, names = design(train, stats)
-    Xv, _ = design(val, stats)
-    t0 = time.perf_counter()
+    stats["names"] = names
     coefs, info = {}, []
     for tau in bl.QUANTILES:
         r = qr.fit(X, train["target_norm"].to_numpy(), tau)
         coefs[tau] = r.coef
-        info.append({"case": case, "track": track, "tau": tau, "iterations": r.iterations,
-                     "converged": r.converged, "relative_gap": r.gap})
+        info.append({"tau": tau, "iterations": r.iterations, "converged": r.converged,
+                     "relative_gap": r.gap})
+    return stats, coefs, info
+
+
+def predict_raw(df: pd.DataFrame, stats: dict[str, object], coefs: dict[float, np.ndarray]
+                ) -> pd.DataFrame:
+    """Normalized quantiles before sorting, one column per level."""
+    X, _ = design(df, stats)
+    return pd.DataFrame({tau: X @ b for tau, b in coefs.items()}, index=df.index)
+
+
+def fit_predict(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
+                val_hours: pd.DatetimeIndex) -> dict[str, object]:
+    cols = columns(case, TRACKS[track][0])
+    ok = track_rows(table, case, track)
+    train = table[ok & table["target_norm"].notna() & (table.index < train_end)]
+    val = table.reindex(val_hours)
+    val = val[track_rows(val, case, track)]
+    if train.empty:
+        raise ValueError(f"{case} track {track}: no training rows before {train_end}")
+    t0 = time.perf_counter()
+    stats, coefs, solver = fit_quantiles(train, cols)
     fit_seconds = time.perf_counter() - t0
-    raw = pd.DataFrame({tau: Xv @ b for tau, b in coefs.items()}, index=val.index)
+    names = stats["names"]
+    info = [{"case": case, "track": track, **i} for i in solver]
+    raw = predict_raw(val, stats, coefs)
     crossing = (np.diff(raw.to_numpy(), axis=1) < 0).any(axis=1)
     q_norm = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=val.index, columns=raw.columns)
     return {"q_norm": q_norm, "q_raw": raw, "crossing_share": float(crossing.mean()),

@@ -852,3 +852,166 @@ Solar B by delivery hour (`crossing_by_hour.csv`):
 **Not verified:**
 
 - The reasons for the deviations and for the crossing. Nothing was tested to explain them.
+
+## 21. Quantile-level conformal calibration on the validation year (2026-11-25)
+
+No network. The test year 2026 was not read (D-38). Raw files unchanged. Code: `src/models/calibration.py` (cross-prediction folds, windows, shifts), `src/models/run_calibration.py` (`python -m src.models.run_calibration`, 295 s). Outputs: `reports/models/calibration/` (`metrics.csv`, `reliability.csv`, `monthly.csv`, `recommendation.csv`, `crossfit_info.csv`, `reliability_before_after.png`, `monthly_coverage.png`). Method: D-41, D-42.
+
+Implementation details chosen by Claude Code (not given in D-41 or D-42; **to confirm**):
+
+- The shift of level α is the empirical α quantile of the residuals with linear interpolation (numpy default), without a finite-sample correction such as ceil((n + 1) α) / n.
+- Residuals are y − q of the **sorted** uncalibrated quantiles, on the evaluated hours (solar: daytime hours of D-20) with a known target.
+- Pooling ±1 hour does not wrap at midnight (hour 0 pools hours 0 and 1).
+- A delivery hour with no residual in its window keeps its uncalibrated quantiles.
+- Track A also has residuals on the D-26 weather gap days of 2025 (A needs no weather); these days are still not evaluated. Track B has no forecast on them.
+- Window choice rule as implemented: among the cross-fit variants (window × pooling) of one model, the candidates are those whose reliability MAD is less than 0.005 above the lowest MAD; the candidate with the lowest pinball loss is recommended. The same rule is applied separately to the warm-up variants.
+
+### 21.1 Out-of-sample forecasts
+
+**Verified (script output, `crossfit_info.csv`):**
+
+| Case | Track | Blocks | First block | Last block | Training rows per block model | Hours forecast by blocks | Fixed model: training rows | Fixed model: hours forecast |
+|---|---|---|---|---|---|---|---|---|
+| wind | A long | 48 | 2021-01 | 2024-12 | 33,970 to 34,152 | 35,050 | 35,050 | 8,774 |
+| wind | B | 10 | 2024-03 | 2024-12 | 5,890 to 6,418 | 6,970 | 6,970 | 8,630 |
+| solar | A long | 45 | 2021-02 | 2024-10 | 14,786 to 15,017 | 15,374 | 15,364 | 4,597 |
+| solar | B | 8 | 2024-03 | 2024-10 | 2,197 to 2,515 | 2,775 | 2,775 | 4,525 |
+
+- All 115 models converged at all 19 levels.
+- Every training hour is forecast once, out of sample, by the model of its block. Wind A long, wind B and solar B: the hours forecast by the blocks equal the training rows. Solar A long: 15,374 hours forecast against 15,364 training rows; the blocks also forecast the track rows before the end of training whose target is missing (10 hours), which give no residual. The fixed model forecasts the hours from the end of training on: wind 2024-12-31 10:00 to 2025-12-31, solar 2024-11-01 to 2025-12-31.
+- The uncalibrated rows below are identical to sections 19 and 20 (same model, same hours).
+- One shift was recomputed by hand, independently of `shifts` (ad-hoc command, not saved in the repository): solar A long, delivery day 2025-08-15, hour 12, 30 days, own hour. Window 2025-06-01 to 2025-06-30 (origin in August, M-2 = June), 30 residuals, largest difference 0. Shift at 0.10 / 0.50 / 0.90 (normalized): 0.217 / 0.147 / 0.087. For comparison, the residual quantiles of the uncalibrated forecast in August 2025 at hour 12: 0.090 / −0.006 / −0.080.
+
+### 21.2 Results by variant (validation 2025, MWh unless noted)
+
+"Hours calibrated" = share of evaluated hours with at least one residual in the window (warm-up: also with a full window). Wind: 8,616 hours, solar: 3,976 hours, as in sections 19 and 20.
+
+
+**wind, A long**
+
+| Source | Window (days) | Pool (± hours) | MAE | Pinball | Cover. 80 | Width 80 | Cover. 90 | Width 90 | Reliability MAD | Hours calibrated | Min residuals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| none | – | – | 1,603 | 592.0 | 0.811 | 5,423 | 0.903 | 6,647 | 0.0125 | 0.000 | 0 |
+| crossfit | 30 | 0 | 1,628 | 604.1 | 0.740 | 4,773 | 0.846 | 5,958 | 0.0192 | 1.000 | 30 |
+| crossfit | 30 | 1 | 1,628 | 602.9 | 0.757 | 4,913 | 0.870 | 6,267 | 0.0140 | 1.000 | 60 |
+| crossfit | 60 | 0 | 1,617 | 594.5 | 0.769 | 5,013 | 0.869 | 6,254 | 0.0101 | 1.000 | 60 |
+| crossfit | 60 | 1 | 1,616 | 593.7 | 0.777 | 5,095 | 0.877 | 6,385 | 0.0077 | 1.000 | 120 |
+| crossfit | 90 | 0 | 1,627 | 596.7 | 0.775 | 5,122 | 0.876 | 6,434 | 0.0094 | 1.000 | 90 |
+| crossfit | 90 | 1 | 1,626 | 596.2 | 0.781 | 5,179 | 0.883 | 6,541 | 0.0085 | 1.000 | 180 |
+| crossfit | 180 | 0 | 1,629 | 602.0 | 0.778 | 5,250 | 0.879 | 6,560 | 0.0054 | 1.000 | 180 |
+| crossfit | 180 | 1 | 1,628 | 601.6 | 0.782 | 5,282 | 0.883 | 6,611 | 0.0044 | 1.000 | 360 |
+| warmup | 30 | 0 | 1,626 | 605.2 | 0.750 | 4,889 | 0.852 | 6,115 | 0.0156 | 0.914 | 0 |
+| warmup | 30 | 1 | 1,627 | 603.9 | 0.766 | 5,020 | 0.875 | 6,404 | 0.0111 | 0.914 | 0 |
+| warmup | 60 | 0 | 1,616 | 595.8 | 0.783 | 5,180 | 0.884 | 6,460 | 0.0073 | 0.830 | 0 |
+| warmup | 60 | 1 | 1,616 | 595.1 | 0.790 | 5,251 | 0.891 | 6,570 | 0.0068 | 0.830 | 0 |
+| warmup | 90 | 0 | 1,624 | 596.3 | 0.795 | 5,324 | 0.896 | 6,640 | 0.0092 | 0.747 | 0 |
+| warmup | 90 | 1 | 1,624 | 595.9 | 0.800 | 5,371 | 0.901 | 6,721 | 0.0095 | 0.747 | 0 |
+| warmup | 180 | 0 | 1,618 | 598.5 | 0.806 | 5,506 | 0.901 | 6,793 | 0.0093 | 0.496 | 0 |
+| warmup | 180 | 1 | 1,618 | 598.4 | 0.809 | 5,523 | 0.903 | 6,820 | 0.0097 | 0.496 | 0 |
+
+**wind, B**
+
+| Source | Window (days) | Pool (± hours) | MAE | Pinball | Cover. 80 | Width 80 | Cover. 90 | Width 90 | Reliability MAD | Hours calibrated | Min residuals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| none | – | – | 915 | 338.4 | 0.739 | 2,491 | 0.859 | 3,215 | 0.0659 | 0.000 | 0 |
+| crossfit | 30 | 0 | 889 | 331.9 | 0.749 | 2,587 | 0.852 | 3,247 | 0.0164 | 1.000 | 24 |
+| crossfit | 30 | 1 | 887 | 330.2 | 0.773 | 2,682 | 0.872 | 3,407 | 0.0106 | 1.000 | 48 |
+| crossfit | 60 | 0 | 886 | 329.6 | 0.771 | 2,678 | 0.873 | 3,374 | 0.0130 | 1.000 | 54 |
+| crossfit | 60 | 1 | 884 | 328.6 | 0.783 | 2,728 | 0.886 | 3,468 | 0.0104 | 1.000 | 108 |
+| crossfit | 90 | 0 | 885 | 329.0 | 0.783 | 2,708 | 0.880 | 3,441 | 0.0143 | 1.000 | 84 |
+| crossfit | 90 | 1 | 884 | 328.3 | 0.791 | 2,745 | 0.889 | 3,497 | 0.0135 | 1.000 | 168 |
+| crossfit | 180 | 0 | 890 | 328.7 | 0.788 | 2,712 | 0.888 | 3,472 | 0.0324 | 1.000 | 174 |
+| crossfit | 180 | 1 | 889 | 328.2 | 0.793 | 2,735 | 0.895 | 3,507 | 0.0323 | 1.000 | 348 |
+| warmup | 30 | 0 | 887 | 330.9 | 0.747 | 2,561 | 0.851 | 3,236 | 0.0201 | 0.914 | 0 |
+| warmup | 30 | 1 | 885 | 329.3 | 0.770 | 2,647 | 0.869 | 3,378 | 0.0154 | 0.914 | 0 |
+| warmup | 60 | 0 | 882 | 327.8 | 0.767 | 2,636 | 0.871 | 3,354 | 0.0186 | 0.830 | 0 |
+| warmup | 60 | 1 | 880 | 327.0 | 0.777 | 2,678 | 0.881 | 3,428 | 0.0167 | 0.830 | 0 |
+| warmup | 90 | 0 | 882 | 327.3 | 0.776 | 2,660 | 0.879 | 3,419 | 0.0181 | 0.747 | 0 |
+| warmup | 90 | 1 | 881 | 326.7 | 0.782 | 2,689 | 0.885 | 3,461 | 0.0173 | 0.747 | 0 |
+| warmup | 180 | 0 | 890 | 329.0 | 0.768 | 2,617 | 0.877 | 3,394 | 0.0298 | 0.496 | 0 |
+| warmup | 180 | 1 | 889 | 328.7 | 0.770 | 2,627 | 0.881 | 3,413 | 0.0298 | 0.496 | 0 |
+
+**solar, A long**
+
+| Source | Window (days) | Pool (± hours) | MAE | Pinball | Cover. 80 | Width 80 | Cover. 90 | Width 90 | Reliability MAD | Hours calibrated | Min residuals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| none | – | – | 1,259 | 466.8 | 0.762 | 3,961 | 0.883 | 5,145 | 0.1238 | 0.000 | 0 |
+| crossfit | 30 | 0 | 1,368 | 512.1 | 0.619 | 3,210 | 0.715 | 4,016 | 0.0628 | 0.938 | 0 |
+| crossfit | 30 | 1 | 1,349 | 501.4 | 0.621 | 3,292 | 0.730 | 4,172 | 0.0664 | 0.999 | 0 |
+| crossfit | 60 | 0 | 1,330 | 497.5 | 0.651 | 3,380 | 0.770 | 4,240 | 0.0505 | 0.938 | 0 |
+| crossfit | 60 | 1 | 1,315 | 489.1 | 0.652 | 3,405 | 0.766 | 4,330 | 0.0600 | 0.999 | 0 |
+| crossfit | 90 | 0 | 1,319 | 493.3 | 0.683 | 3,501 | 0.797 | 4,347 | 0.0451 | 0.946 | 0 |
+| crossfit | 90 | 1 | 1,304 | 488.0 | 0.672 | 3,514 | 0.783 | 4,422 | 0.0557 | 0.999 | 0 |
+| crossfit | 180 | 0 | 1,348 | 502.3 | 0.695 | 3,726 | 0.811 | 4,641 | 0.0358 | 0.969 | 0 |
+| crossfit | 180 | 1 | 1,341 | 497.5 | 0.701 | 3,763 | 0.826 | 4,717 | 0.0380 | 1.000 | 60 |
+| warmup | 30 | 0 | 1,340 | 501.5 | 0.640 | 3,308 | 0.731 | 4,153 | 0.0586 | 0.802 | 0 |
+| warmup | 30 | 1 | 1,319 | 491.2 | 0.644 | 3,387 | 0.745 | 4,304 | 0.0636 | 0.856 | 0 |
+| warmup | 60 | 0 | 1,315 | 495.7 | 0.669 | 3,550 | 0.795 | 4,515 | 0.0426 | 0.657 | 0 |
+| warmup | 60 | 1 | 1,309 | 489.3 | 0.682 | 3,622 | 0.805 | 4,630 | 0.0466 | 0.680 | 0 |
+| warmup | 90 | 0 | 1,316 | 492.9 | 0.695 | 3,617 | 0.817 | 4,551 | 0.0416 | 0.657 | 0 |
+| warmup | 90 | 1 | 1,307 | 489.0 | 0.695 | 3,652 | 0.816 | 4,650 | 0.0484 | 0.680 | 0 |
+| warmup | 180 | 0 | 1,409 | 523.1 | 0.694 | 3,847 | 0.827 | 4,891 | 0.0485 | 0.379 | 0 |
+| warmup | 180 | 1 | 1,401 | 518.9 | 0.701 | 3,873 | 0.841 | 4,950 | 0.0473 | 0.379 | 0 |
+
+**solar, B**
+
+| Source | Window (days) | Pool (± hours) | MAE | Pinball | Cover. 80 | Width 80 | Cover. 90 | Width 90 | Reliability MAD | Hours calibrated | Min residuals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| none | – | – | 1,041 | 399.1 | 0.713 | 2,823 | 0.812 | 3,475 | 0.0696 | 0.000 | 0 |
+| crossfit | 30 | 0 | 1,128 | 435.6 | 0.558 | 2,546 | 0.664 | 3,153 | 0.0735 | 0.938 | 0 |
+| crossfit | 30 | 1 | 1,140 | 434.6 | 0.573 | 2,625 | 0.698 | 3,313 | 0.0726 | 0.999 | 0 |
+| crossfit | 60 | 0 | 1,169 | 445.9 | 0.601 | 2,797 | 0.709 | 3,461 | 0.0683 | 0.938 | 0 |
+| crossfit | 60 | 1 | 1,190 | 450.0 | 0.592 | 2,823 | 0.725 | 3,565 | 0.0667 | 0.999 | 0 |
+| crossfit | 90 | 0 | 1,192 | 454.3 | 0.620 | 2,950 | 0.751 | 3,657 | 0.0609 | 0.946 | 0 |
+| crossfit | 90 | 1 | 1,212 | 460.6 | 0.610 | 2,988 | 0.759 | 3,760 | 0.0570 | 0.999 | 0 |
+| crossfit | 180 | 0 | 1,207 | 454.2 | 0.702 | 3,363 | 0.817 | 4,154 | 0.0299 | 0.969 | 0 |
+| crossfit | 180 | 1 | 1,209 | 456.3 | 0.707 | 3,457 | 0.832 | 4,279 | 0.0257 | 1.000 | 60 |
+| warmup | 30 | 0 | 1,119 | 436.4 | 0.547 | 2,504 | 0.650 | 3,110 | 0.0942 | 0.802 | 0 |
+| warmup | 30 | 1 | 1,131 | 435.4 | 0.562 | 2,576 | 0.684 | 3,249 | 0.0806 | 0.856 | 0 |
+| warmup | 60 | 0 | 1,110 | 426.0 | 0.597 | 2,650 | 0.706 | 3,286 | 0.0979 | 0.657 | 0 |
+| warmup | 60 | 1 | 1,113 | 422.8 | 0.604 | 2,688 | 0.736 | 3,376 | 0.0868 | 0.680 | 0 |
+| warmup | 90 | 0 | 1,145 | 433.0 | 0.616 | 2,733 | 0.741 | 3,391 | 0.0873 | 0.657 | 0 |
+| warmup | 90 | 1 | 1,147 | 432.2 | 0.618 | 2,762 | 0.753 | 3,459 | 0.0771 | 0.680 | 0 |
+| warmup | 180 | 0 | 1,084 | 409.0 | 0.706 | 2,836 | 0.807 | 3,525 | 0.0757 | 0.379 | 0 |
+| warmup | 180 | 1 | 1,080 | 407.1 | 0.708 | 2,853 | 0.816 | 3,544 | 0.0742 | 0.379 | 0 |
+
+- Solar, cross-fit, own hour: 0.031 to 0.062 of the evaluated hours have no residual in the window and stay uncalibrated; with pooling ±1 hour 0.000 to 0.001. In every solar variant each hour has either no residual or at least 20 (`share_hours_below_20_residuals` equals the uncalibrated share).
+- Wind B, cross-fit: the smallest window has 24 residuals for 30 days (the six D-26 days of 2025 have no forecast).
+
+### 21.3 Window choice rule (`recommendation.csv`)
+
+The rule gives a recommendation only; the choice stays with the student.
+
+| Case | Track | Source | Window (days) | Pool (± hours) | Reliability MAD | Lowest MAD of the source | Pinball | Candidates within 0.005 |
+|---|---|---|---|---|---|---|---|---|
+| wind | A long | crossfit | 60 | 1 | 0.0077 | 0.0044 | 593.7 | 60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
+| wind | A long | warmup | 60 | 1 | 0.0068 | 0.0068 | 595.1 | 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
+| wind | B | crossfit | 90 | 1 | 0.0135 | 0.0104 | 328.3 | 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1 |
+| wind | B | warmup | 90 | 1 | 0.0173 | 0.0154 | 326.7 | 30 d, pool 0; 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1 |
+| solar | A long | crossfit | 180 | 1 | 0.0380 | 0.0358 | 497.5 | 180 d, pool 0; 180 d, pool 1 |
+| solar | A long | warmup | 90 | 0 | 0.0416 | 0.0416 | 492.9 | 60 d, pool 0; 90 d, pool 0 |
+| solar | B | crossfit | 180 | 0 | 0.0299 | 0.0257 | 454.2 | 180 d, pool 0; 180 d, pool 1 |
+| solar | B | warmup | 180 | 1 | 0.0742 | 0.0742 | 407.1 | 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
+
+### 21.4 Monthly coverage of the 80 percent interval (`monthly.csv`)
+
+Uncalibrated, recommended cross-fit variant and warm-up with the same window and pooling (all variants in `monthly.csv`; figure `monthly_coverage.png`).
+
+| Case | Track | Variant | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wind | A long | none | 0.93 | 0.85 | 0.85 | 0.84 | 0.77 | 0.75 | 0.76 | 0.73 | 0.76 | 0.81 | 0.87 | 0.79 |
+| wind | A long | cross-fit 60 d, ±1 h | 0.90 | 0.72 | 0.73 | 0.76 | 0.71 | 0.79 | 0.74 | 0.79 | 0.78 | 0.78 | 0.83 | 0.78 |
+| wind | A long | warm-up 60 d, ±1 h | 0.93 | 0.85 | 0.74 | 0.76 | 0.71 | 0.79 | 0.74 | 0.79 | 0.78 | 0.78 | 0.83 | 0.78 |
+| wind | B | none | 0.81 | 0.75 | 0.83 | 0.65 | 0.75 | 0.72 | 0.76 | 0.69 | 0.70 | 0.75 | 0.80 | 0.64 |
+| wind | B | cross-fit 90 d, ±1 h | 0.85 | 0.80 | 0.85 | 0.70 | 0.79 | 0.81 | 0.82 | 0.77 | 0.75 | 0.78 | 0.86 | 0.70 |
+| wind | B | warm-up 90 d, ±1 h | 0.81 | 0.75 | 0.83 | 0.70 | 0.79 | 0.81 | 0.82 | 0.77 | 0.75 | 0.78 | 0.86 | 0.70 |
+| solar | A long | none | 0.84 | 0.85 | 0.57 | 0.72 | 0.73 | 0.46 | 0.81 | 0.93 | 0.83 | 0.72 | 0.96 | 0.89 |
+| solar | A long | cross-fit 180 d, ±1 h | 0.84 | 0.83 | 0.57 | 0.72 | 0.71 | 0.55 | 0.76 | 0.58 | 0.58 | 0.70 | 0.87 | 0.78 |
+| solar | A long | warm-up 180 d, ±1 h | 0.84 | 0.85 | 0.57 | 0.72 | 0.73 | 0.46 | 0.81 | 0.59 | 0.58 | 0.70 | 0.87 | 0.78 |
+| solar | B | none | 0.56 | 0.77 | 0.69 | 0.73 | 0.83 | 0.86 | 0.84 | 0.84 | 0.79 | 0.64 | 0.54 | 0.28 |
+| solar | B | cross-fit 180 d, own hour | 0.64 | 0.94 | 0.76 | 0.78 | 0.84 | 0.56 | 0.78 | 0.86 | 0.79 | 0.61 | 0.49 | 0.27 |
+| solar | B | warm-up 180 d, own hour | 0.56 | 0.77 | 0.69 | 0.73 | 0.83 | 0.86 | 0.84 | 0.84 | 0.79 | 0.61 | 0.49 | 0.27 |
+
+**Not verified:**
+
+- The reasons for the differences between variants and months. Nothing was tested to explain them.

@@ -1,0 +1,264 @@
+"""Quantile-level conformal calibration of the linear quantile regression on the validation
+year 2025 (D-41, D-42). No network.
+
+Usage:
+    python -m src.models.run_calibration
+
+Models: tracks A (long) and B of src/models/run_linear_quantile.py, wind and solar. The test
+year 2026 is not read (D-38). Out-of-sample forecasts (src/models/calibration.py): blocked
+cross-prediction for delivery hours before the end of training, the fixed model of
+run_linear_quantile for later hours (2025, and for solar also 2024-11 and 2024-12). Variants:
+    none:     uncalibrated (the forecasts of run_linear_quantile);
+    crossfit: windows of 30, 60, 90 and 180 days, own hour or hours h - 1 to h + 1 pooled;
+    warmup:   the same, with residuals of 2025 only and no shift until the window is full.
+All variants are evaluated on the hours of run_linear_quantile (same days and hours as the
+baselines). Window choice rule: lowest mean absolute reliability deviation; among the variants
+within 0.005 of the lowest, the lowest pinball loss. The rule gives a recommendation only.
+Outputs: reports/models/calibration/ (CSV and PNG).
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from src.data import eda
+from src.evaluation import reliability as rel
+from src.features import build_features as bf
+from src.models import baselines as bl
+from src.models import calibration as cm
+from src.models import run_baselines as rb
+from src.models import run_linear_quantile as rl
+
+OUT_DIR = Path("reports/models/calibration")
+CALIBRATED = ("A", "B")
+WINDOWS = (30, 60, 90, 180)
+POOLS = (0, 1)
+SOURCES = ("crossfit", "warmup")
+MARGIN = 0.005
+SMALL_WINDOW = 20  # reported only: share of hours with fewer residuals than this
+LABELS = {"A": "A long", "B": "B"}
+
+
+# ---------------------------------------------------------------- out-of-sample forecasts
+
+
+def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp
+                  ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Sorted normalized quantiles for every row of the track up to 2025-12-31 and one info
+    row per fitted model."""
+    cols = rl.columns(case, rl.TRACKS[track][0])
+    ok = rl.track_rows(table, case, track)
+    train = table[ok & table["target_norm"].notna() & (table.index < train_end)]
+    before = table[ok & (table.index < train_end)]
+    later = table[ok & (table.index >= train_end)]
+
+    def info(block: str, fit_rows: pd.DataFrame, pred: pd.DataFrame, solver: list) -> dict:
+        return {"case": case, "track": track, "block": block, "training_rows": len(fit_rows),
+                "training_first": str(fit_rows.index.min()),
+                "training_last": str(fit_rows.index.max()), "predicted_rows": len(pred),
+                "all_converged": all(s["converged"] for s in solver)}
+
+    stats, coefs, solver = rl.fit_quantiles(train, cols)
+    parts, rows = [rl.predict_raw(later, stats, coefs)], [info("fixed", train, later, solver)]
+    for start, end, mask in cm.block_folds(train.index):
+        fit_rows = train[mask]
+        pred = before[(before.index >= start) & (before.index < end)]
+        s, c, solver = rl.fit_quantiles(fit_rows, cols)
+        parts.append(rl.predict_raw(pred, s, c))
+        rows.append(info(start.strftime("%Y-%m"), fit_rows, pred, solver))
+    raw = pd.concat(parts).sort_index()
+    q = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=raw.index, columns=raw.columns)
+    return q, pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- evaluation
+
+
+def scores(y: pd.Series, cy: pd.Series, q_norm: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
+    q = q_norm.mul(cy, axis=0)
+    r = rel.reliability(y, q)
+    return {**rb.metrics(y, q[0.5], q, cy), "reliability_mad": rel.mean_abs_deviation(r)}, r
+
+
+def monthly(y: pd.Series, cy: pd.Series, q_norm: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for month, idx in y.groupby(y.index.month).groups.items():
+        m, _ = scores(y.loc[idx], cy.loc[idx], q_norm.loc[idx])
+        rows.append({"month": month, "hours": m["hours"], "coverage_80": m["coverage_80"],
+                     "coverage_90": m["coverage_90"], "reliability_mad": m["reliability_mad"],
+                     "pinball_mwh": m["pinball_mwh"]})
+    return pd.DataFrame(rows)
+
+
+def recommend(m: pd.DataFrame) -> pd.DataFrame:
+    """Window choice rule per case, track and source."""
+    rows = []
+    for (case, track, source), g in m[m["source"] != "none"].groupby(
+            ["case", "track", "source"], sort=False):
+        best = g["reliability_mad"].min()
+        cand = g[g["reliability_mad"] - best < MARGIN]
+        pick = cand.sort_values("pinball_mwh").iloc[0]
+        rows.append({"case": case, "track": track, "source": source,
+                     "window_days": int(pick["window_days"]), "pool_hours": int(pick["pool_hours"]),
+                     "reliability_mad": pick["reliability_mad"], "pinball_mwh": pick["pinball_mwh"],
+                     "lowest_reliability_mad": best, "candidates": len(cand),
+                     "candidate_variants": "; ".join(
+                         f"{int(w)} d, pool {int(p)}" for w, p in
+                         cand[["window_days", "pool_hours"]].to_numpy())})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- one case
+
+
+def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[str, pd.DataFrame]:
+    oos = {t: out_of_sample(table, case, t, base["train_end"]) for t in CALIBRATED}
+    common = base["ev"]
+    for q, _ in oos.values():
+        common = common.intersection(q.index)
+    y, cy = base["y"].reindex(common), base["cy"].reindex(common)
+    days = common.normalize().unique()
+    ends = cm.window_end(days, case)
+    usable = table["evaluate"] & table["target_norm"].notna()
+    metric_rows, rel_rows, month_rows = [], [], []
+    for track, (q, _) in oos.items():
+        keep = usable.reindex(q.index, fill_value=False).to_numpy()
+        res = q[keep].rsub(table["target_norm"].reindex(q.index)[keep], axis=0)
+        q_target = q.reindex(common)
+        variants = [("none", 0, 0)] + [(s, w, p) for s in SOURCES for w in WINDOWS for p in POOLS]
+        for source, window, pool in variants:
+            if source == "none":
+                qc, n = q_target, pd.Series(0, index=common)
+            else:
+                first = rb.VALIDATION[0] if source == "warmup" else None
+                sh, n = cm.shifts(res, days, ends, window, pool, first_day=first)
+                qc, n = cm.calibrate(q_target, sh), n.reindex(common)
+            key = {"case": case, "track": track, "source": source, "window_days": window,
+                   "pool_hours": pool}
+            m, r = scores(y, cy, qc)
+            metric_rows.append({**key, **m, "share_hours_calibrated": float((n > 0).mean()),
+                                "residuals_min": int(n.min()),
+                                "residuals_median": float(n.median()),
+                                f"share_hours_below_{SMALL_WINDOW}_residuals":
+                                    float((n < SMALL_WINDOW).mean())})
+            rel_rows.append(r.assign(**key))
+            month_rows.append(monthly(y, cy, qc).assign(**key))
+    info = pd.concat([i for _, i in oos.values()], ignore_index=True)
+    return {"metrics": pd.DataFrame(metric_rows), "reliability": pd.concat(rel_rows),
+            "monthly": pd.concat(month_rows), "crossfit_info": info}
+
+
+# ---------------------------------------------------------------- figures
+
+
+CURVES = ["uncalibrated", "calibrated, cross-fit (recommended window)",
+          "calibrated, warm-up (same window and pooling)"]
+
+
+def picked(frame: pd.DataFrame, rec: pd.DataFrame, case: str, track: str
+           ) -> tuple[str, list[pd.DataFrame]]:
+    """Uncalibrated, recommended cross-fit variant, warm-up with the same window and pooling,
+    and a tag naming the window."""
+    r = rec[(rec["case"] == case) & (rec["track"] == track) & (rec["source"] == "crossfit")].iloc[0]
+    g = frame[(frame["case"] == case) & (frame["track"] == track)]
+    same = (g["window_days"] == r["window_days"]) & (g["pool_hours"] == r["pool_hours"])
+    pool = "own hour" if r["pool_hours"] == 0 else f"hours ±{int(r['pool_hours'])}"
+    tag = f"{int(r['window_days'])} d, {pool}"
+    return tag, [g[g["source"] == "none"], g[(g["source"] == "crossfit") & same],
+                 g[(g["source"] == "warmup") & same]]
+
+
+PANELS = [(c, t) for c in bf.CASES for t in CALIBRATED]
+
+
+def reliability_plot(r: pd.DataFrame, rec: pd.DataFrame) -> None:
+    fig, axes = plt.subplots(2, len(PANELS), figsize=(16, 7.6), sharex=True)
+    for j, (case, track) in enumerate(PANELS):
+        top, bottom = axes[0, j], axes[1, j]
+        top.plot([0, 1], [0, 1], color=eda.INK_2, linewidth=1, linestyle="--")
+        bottom.axhline(0, color=eda.INK_2, linewidth=1, linestyle="--")
+        tag, curves = picked(r, rec, case, track)
+        for i, (label, s) in enumerate(zip(CURVES, curves, strict=True)):
+            top.plot(s["level"], s["observed_share_below"], color=eda.SERIES[i], linewidth=2,
+                     marker="o", markersize=3, label=label)
+            bottom.plot(s["level"], s["deviation"], color=eda.SERIES[i], linewidth=2,
+                        marker="o", markersize=3)
+        eda.style(top, f"{case}, {LABELS[track]} ({tag})", "",
+                  "Observed share below" if j == 0 else "")
+        top.set_xlim(0, 1)
+        top.set_ylim(0, 1)
+        eda.style(bottom, f"{case}, {LABELS[track]}: deviation", "Nominal level",
+                  "Observed share minus level" if j == 0 else "")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=9, ncol=3, loc="lower center")
+    fig.suptitle("Reliability before and after calibration, validation 2025 (dashed: ideal)",
+                 color=eda.INK, x=0.01, ha="left", fontsize=12)
+    eda.save(fig, "reliability_before_after.png", OUT_DIR, rect=(0, 0.04, 1, 1))
+
+
+def monthly_plot(mo: pd.DataFrame, rec: pd.DataFrame) -> None:
+    fig, axes = plt.subplots(2, len(PANELS), figsize=(16, 7.2), sharex=True)
+    for j, (case, track) in enumerate(PANELS):
+        for k, width in enumerate(bl.INTERVALS):
+            ax = axes[k, j]
+            ax.axhline(width / 100, color=eda.INK_2, linewidth=1, linestyle="--")
+            tag, curves = picked(mo, rec, case, track)
+            for i, (label, s) in enumerate(zip(CURVES, curves, strict=True)):
+                ax.plot(s["month"], s[f"coverage_{width}"], color=eda.SERIES[i], linewidth=2,
+                        marker="o", markersize=3, label=label)
+            eda.style(ax, f"{case}, {LABELS[track]}: {width}% interval",
+                      "Month of 2025" if k == 1 else "", "Coverage" if j == 0 else "")
+            ax.set_xticks(range(1, 13))
+            ax.set_ylim(0, 1)
+        axes[0, j].set_title(f"{case}, {LABELS[track]} ({tag}): 80% interval", color=eda.INK,
+                             loc="left", fontsize=10)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=9, ncol=3, loc="lower center")
+    fig.suptitle("Monthly interval coverage, validation 2025 (dashed: nominal)", color=eda.INK,
+                 x=0.01, ha="left", fontsize=12)
+    eda.save(fig, "monthly_coverage.png", OUT_DIR, rect=(0, 0.04, 1, 1))
+
+
+# ---------------------------------------------------------------- main
+
+
+def main() -> int:
+    t0 = time.perf_counter()
+    master, runs, gap_days = bf.load_inputs()
+    out: dict[str, list[pd.DataFrame]] = {}
+    for case in bf.CASES:
+        table = bf.build(master, case, runs, gap_days)
+        base = rb.baseline_forecasts(master, case, gap_days)
+        for key, t in run_case(table, base, case).items():
+            out.setdefault(key, []).append(t)
+    tables = {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
+    tables["recommendation"] = recommend(tables["metrics"])
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    for key, t in tables.items():
+        t.to_csv(OUT_DIR / f"{key}.csv", index=False, float_format="%.6g")
+    reliability_plot(tables["reliability"], tables["recommendation"])
+    monthly_plot(tables["monthly"], tables["recommendation"])
+    with pd.option_context("display.width", 260, "display.max_columns", 30,
+                           "display.max_rows", 200):
+        cols = ["case", "track", "source", "window_days", "pool_hours", "hours", "mae_mwh",
+                "pinball_mwh", "coverage_80", "width_80_mwh", "coverage_90", "width_90_mwh",
+                "reliability_mad", "share_hours_calibrated", "residuals_min"]
+        print(tables["metrics"][cols].to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        print(tables["recommendation"].to_string(index=False))
+        info = tables["crossfit_info"]
+        print(info.groupby(["case", "track"]).agg(models=("block", "size"),
+                                                  converged=("all_converged", "all")))
+    print(f"total seconds: {time.perf_counter() - t0:.1f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
