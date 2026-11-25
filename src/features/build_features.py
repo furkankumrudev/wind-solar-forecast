@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import fetch_weather as fw
-from src.data.audit_kgup_eak import daytime_mask
+from src.data.audit_kgup_eak import DAYTIME_SHARE, daytime_mask
 from src.data.build_master import OUT_PATH as MASTER_PATH
 from src.data.probe_weather import LOCATIONS
 from src.data.weather_alignment import load_runs, shifted_delivery
@@ -186,7 +186,10 @@ def weather_features(runs: pd.DataFrame, case: str, hours: pd.DatetimeIndex) -> 
 
 
 def build(master: pd.DataFrame, case: str, runs: pd.DataFrame, gap_days: set[str],
-          first: str = FIRST_DAY, last: str = LAST_DAY) -> pd.DataFrame:
+          first: str = FIRST_DAY, last: str = LAST_DAY,
+          daytime_share: float = DAYTIME_SHARE) -> pd.DataFrame:
+    """Feature table of `case`. `daytime_share`: threshold of the solar daytime rule (D-20;
+    other values only for the sensitivity analysis)."""
     spec = CASES[case]
     days, hours = delivery_index(first, last)
     y_raw, x_raw = master[str(spec["target"])], master[str(spec["lag"])]
@@ -194,7 +197,8 @@ def build(master: pd.DataFrame, case: str, runs: pd.DataFrame, gap_days: set[str
     cap_x = cap.capacity(x_raw, days, cap.rt_cutoff(days))
     cy = cap.per_hour(cap_y, hours)
     if spec["daytime"]:
-        evaluate = daytime_mask(master["sun_rt"]).reindex(hours, fill_value=False)
+        evaluate = daytime_mask(master["sun_rt"], daytime_share).reindex(hours,
+                                                                         fill_value=False)
     else:
         evaluate = pd.Series(True, index=hours)
     weather = weather_features(runs, case, hours)
@@ -211,13 +215,16 @@ def build(master: pd.DataFrame, case: str, runs: pd.DataFrame, gap_days: set[str
     return table
 
 
-def load_inputs(raw_dir: Path = fw.OUT_DIR) -> tuple[pd.DataFrame, pd.DataFrame, set[str]]:
-    """Master table before 2026 and main-run weather up to 2025-12 (D-38)."""
+def load_inputs(raw_dir: Path = fw.OUT_DIR, run: str = MAIN_RUN
+                ) -> tuple[pd.DataFrame, pd.DataFrame, set[str]]:
+    """Master table before 2026 and the weather of `run` up to 2025-12 (D-38), with the gap
+    days of that run. `run` is the main run D-2 12 UTC; d1_00z only for the sensitivity
+    analysis (D-24)."""
     master = pd.read_parquet(MASTER_PATH)
     master = master[master.index < pd.Timestamp("2026-01-01", tz=fw.TZ)]
     gaps = fw.load_known_gaps(fw.KNOWN_GAPS_PATH)
-    runs = load_runs(raw_dir, MAIN_RUN, gaps, until=LAST_WEATHER_MONTH)
-    return master, runs, fw.known_gap_days(gaps, MAIN_RUN, permanent_only=False)
+    runs = load_runs(raw_dir, run, gaps, until=LAST_WEATHER_MONTH)
+    return master, runs, fw.known_gap_days(gaps, run, permanent_only=False)
 
 
 def main() -> int:

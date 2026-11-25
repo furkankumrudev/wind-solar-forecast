@@ -1,0 +1,13 @@
+analysis,family,case,track,abs_diff_tl,abs_diff_ci_low
+tau_window,lightgbm,wind,B,205.412,5.38943e-09
+tau_window,lightgbm,wind,A,17.357,3.12367e-08
+tau_window,lightgbm,solar,B,12.3883,2.89869e-08
+tau_window,lightgbm,solar,A,201.682,1.21891e-09
+tau_window,linear,wind,B,493,9.76971e-09
+tau_window,linear,wind,A,10.9806,4.62514e-08
+tau_window,linear,solar,B,337.94,3.96529e-07
+tau_window,linear,solar,A,166.373,2.3153e-08
+daytime_share,lightgbm,solar,B,12.3883,2.89869e-08
+daytime_share,lightgbm,solar,A,201.682,1.21891e-09
+daytime_share,linear,solar,B,337.94,3.96529e-07
+daytime_share,linear,solar,A,166.373,2.3153e-08

@@ -30,7 +30,7 @@ import pandas as pd
 
 from src.data import eda
 from src.data import fetch_weather as fw
-from src.data.audit_kgup_eak import daytime_mask
+from src.data.audit_kgup_eak import DAYTIME_SHARE, daytime_mask
 from src.data.build_master import OUT_PATH as MASTER_PATH
 from src.data.fetch_epias import TZ
 from src.features import capacity as cap
@@ -92,14 +92,16 @@ def metrics(y: pd.Series, point: pd.Series, q: pd.DataFrame, scale: pd.Series
 # ---------------------------------------------------------------- one case
 
 
-def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str]
-                       ) -> dict[str, object]:
+def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str],
+                       daytime_share: float = DAYTIME_SHARE) -> dict[str, object]:
     """Normalized point forecasts of the four baselines for 2020 to 2025, their training error
-    quantiles, the target and capacity, and the common evaluation hours `ev` of 2025."""
+    quantiles, the target and capacity, and the common evaluation hours `ev` of 2025.
+    `daytime_share`: threshold of the solar daytime rule (D-20; sensitivity only)."""
     spec = CASES[name]
     target_cutoff: Callable[[pd.DatetimeIndex], pd.DatetimeIndex] = spec["target_cutoff"]
     y_raw, x_raw = master[spec["target"]], master[spec["lag"]]
-    mask = daytime_mask(master["sun_rt"]) if spec["daytime"] else pd.Series(True, master.index)
+    mask = (daytime_mask(master["sun_rt"], daytime_share) if spec["daytime"]
+            else pd.Series(True, master.index))
 
     days = pd.date_range(TRAIN_START, VALIDATION[1], freq="D")
     hours = bl.delivery_hours(days)

@@ -35,6 +35,9 @@ python -m src.models.run_lightgbm
 python -m src.models.run_calibration --family linear
 python -m src.models.run_calibration --family lightgbm
 python -m src.decision.simulate
+python -m src.evaluation.crossing_depth
+python -m src.models.run_solar_seasonal
+python -m src.decision.sensitivity
 ```
 
 Downloads are saved as monthly raw files and checked by row count (`reports/data_audit/fetch_log.csv`). Results (tables and figures) are written to `reports/`, which is in the repository. Until the end of the project, the model scripts read data up to 2025 only; the test year 2026 is used once at the end (`docs/DECISIONS.md`, D-38).
@@ -52,7 +55,7 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 
 ## Status
 
-Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration and decision simulation are done. Not done yet: the test year 2026, the solar daytime sensitivity check, the dashboard and the report.
+Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Not done yet: the test year 2026, the dashboard and the report.
 
 ## Attribution
 

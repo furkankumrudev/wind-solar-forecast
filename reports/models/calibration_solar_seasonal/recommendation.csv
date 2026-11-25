@@ -1,0 +1,5 @@
+family,track,pinball_uncalibrated,best_rolling,pinball_best_rolling,best_seasonal_pool,pinball_best_seasonal,best_union,pinball_best_union,best_new_variant,best_new_window_days,best_new_pool_hours,pinball_best_new,best_new_minus_uncalibrated,best_new_reliability_mad,best_new_coverage_80,best_new_coverage_90,best_new_share_hours_calibrated,recommendation
+linear,A,466.817,"90 d, pool 1",488.047,0,415.214,"30 d, pool 0",420.964,seasonal,0,0,415.214,-51.6034,0.0577809,0.822435,0.910463,1,"seasonal 0 d, pool 0"
+linear,B,399.07,"30 d, pool 1",434.618,0,336.201,"30 d, pool 0",336.711,seasonal,0,0,336.201,-62.8686,0.0390898,0.834507,0.898642,0.932093,"seasonal 0 d, pool 0"
+lightgbm,A,482.32,"60 d, pool 1",480.109,0,429.248,"30 d, pool 0",427.753,union,30,0,427.753,-54.5669,0.0475882,0.80835,0.910714,1,"union 30 d, pool 0"
+lightgbm,B,358.017,"60 d, pool 1",369.178,0,328.883,"30 d, pool 0",338.385,seasonal,0,0,328.883,-29.1339,0.0326697,0.828974,0.900654,0.932093,"seasonal 0 d, pool 0"

@@ -1418,3 +1418,288 @@ Common hours: wind 8,616, solar 3,976. Reduction = 1 − cost of B / cost of A l
 
 - Why the LightGBM quantiles cross before sorting in 88 to 100 percent of the hours. Nothing was tested to explain it.
 - The reasons for the differences between families, tracks, arms and months. Nothing was tested to explain them.
+
+
+## 24. Crossing size, seasonal calibration for solar and sensitivity analyses (2026-11-26)
+
+Validation year 2025 only. The test year 2026 was not read (D-38); raw files unchanged; no network call except `git push`. Code: `src/evaluation/crossing_depth.py`, `src/models/run_solar_seasonal.py`, `src/decision/sensitivity.py`; `src/models/calibration.py` (`shifts_intervals`, `seasonal_interval`; `shifts` now calls `shifts_intervals`, results unchanged: the rolling variants recomputed here differ from `metrics.csv` by at most 0.0005 MWh, which is the rounding of the CSV); parameters with unchanged defaults: `daytime_share` in `build_features.build` and `run_baselines.baseline_forecasts`, `run` in `build_features.load_inputs`, `window` in `costs.estimate_tau`. Outputs: `reports/models/crossing/`, `reports/models/calibration_solar_seasonal/`, `reports/decision/solar_seasonal/`, `reports/decision/sensitivity/`. The main results in `reports/decision/` and the forecasts in `data/interim/calibration/` are not changed.
+
+Implementation details chosen by Claude Code (**to confirm**):
+
+- Crossing: depth of an adjacent pair = q(lower) − q(upper) where positive; "all levels" = per hour the largest q(i) − q(j) over all pairs i < j. MWh = normalized depth × target capacity of the day. Hours: the common hours of the forecast comparison (wind 8,616, solar 3,976). The LightGBM models are refit with the setting and trees of `chosen_params.csv` (deterministic; crossing shares and sorted pinball losses equal `reports/models/lightgbm/comparison.csv`).
+- Seasonal window (a): the day one calendar year before D, plus or minus 45 days (91 days, both ends included), cut at the end of the M-2 window (the cut never applies in 2025). Union (b): (a) together with the rolling window of 30, 60, 90 or 180 days ending at the M-2 cutoff, a residual counted once. Each variant with own hour (pool 0) and hours h − 1 to h + 1 (pool 1). Residuals: the same out-of-sample residuals as `run_calibration` (2021 to 2024-10 cross-predicted with monthly blocks, from 2024-11 the fixed model). Track B residuals start on 2024-03-16, so for days of early 2025 the seasonal window holds few or no residuals; hours without residuals stay uncalibrated (D-41).
+- Choice for solar: the best new variant is the lowest pinball loss among (a) and (b); the recommendation is the lowest pinball loss among all calibrated variants (rolling, (a), (b)), or "uncalibrated" if none is lower than the uncalibrated model.
+- Sensitivity: only one setting changes at a time; each model keeps the calibration window and pooling of the main run (`recommendation.csv` of `run_calibration`; for solar these are the rolling windows, not the result of 24.2); LightGBM keeps the setting and trees of `chosen_params.csv` (no new tuning); linear models are refit. Weather run D-1 00 UTC: track B only, gap days of that run removed (6 days in the gap list, 5 of them in 2025), evaluation hours = baseline hours with these gap days removed. Daytime threshold: the threshold changes the training rows, the calibration residuals and the evaluated hours; the capacity indicator does not depend on it. Result = tau_cal against median_uncal, paired bootstrap as in D-46.
+- Check: the main settings computed by `sensitivity.py` (τ window 30 days, daytime threshold 10 percent) equal `reports/decision/bootstrap.csv`: largest absolute difference 493 TL in the total difference (rounding of the CSV to 6 significant digits), 4.0e-07 in the lower interval end (`reports/decision/sensitivity/checks.csv`).
+
+### 24.1 Crossing size before sorting (`reports/models/crossing/`)
+
+All levels (largest inversion per hour):
+
+| Case | Model | Hours | Crossing share | Mean depth if crossing (norm) | Mean depth if crossing (MWh) | Mean depth all hours (MWh) | Max depth (norm) | Max depth (MWh) |
+|---|---|---|---|---|---|---|---|---|
+| wind | linear QR, A long | 8,616 | 0.008 | 0.0114 | 106.8 | 0.9 | 0.0278 | 267 |
+| wind | linear QR, A short | 8,616 | 0.077 | 0.0063 | 58.4 | 4.5 | 0.0408 | 373 |
+| wind | linear QR, B | 8,616 | 0.093 | 0.0032 | 30.3 | 2.8 | 0.0309 | 282 |
+| wind | LightGBM, A long | 8,616 | 0.880 | 0.0401 | 375.3 | 330.1 | 0.2349 | 2,247 |
+| wind | LightGBM, B | 8,616 | 0.999 | 0.0318 | 297.4 | 297.2 | 0.1214 | 1,167 |
+| solar | linear QR, A long | 3,976 | 0.017 | 0.0024 | 34.1 | 0.6 | 0.0123 | 177 |
+| solar | linear QR, A short | 3,976 | 0.115 | 0.0032 | 47.8 | 5.5 | 0.0447 | 643 |
+| solar | linear QR, B | 3,976 | 0.313 | 0.0044 | 64.0 | 20.0 | 0.0497 | 715 |
+| solar | LightGBM, A long | 3,976 | 0.992 | 0.0230 | 317.8 | 315.4 | 0.1621 | 1,923 |
+| solar | LightGBM, B | 3,976 | 1.000 | 0.0421 | 580.5 | 580.5 | 0.1561 | 2,274 |
+
+Three adjacent pairs with the largest mean depth over all hours per model (all pairs in `depth_by_pair.csv`):
+
+| Case | Model | Pair | Crossing share | Mean depth if crossing (norm) | Mean depth if crossing (MWh) | Max depth (norm) | Max depth (MWh) |
+|---|---|---|---|---|---|---|---|
+| wind | linear QR, A long | 0.05 / 0.10 | 0.007 | 0.0126 | 118.5 | 0.0278 | 267 |
+| wind | linear QR, A long | 0.20 / 0.25 | 0.003 | 0.0045 | 41.2 | 0.0081 | 75 |
+| wind | linear QR, A long | 0.90 / 0.95 | 0.001 | 0.0058 | 53.4 | 0.0149 | 136 |
+| wind | linear QR, A short | 0.15 / 0.20 | 0.036 | 0.0051 | 47.1 | 0.0162 | 147 |
+| wind | linear QR, A short | 0.90 / 0.95 | 0.007 | 0.0160 | 146.1 | 0.0408 | 373 |
+| wind | linear QR, A short | 0.60 / 0.65 | 0.012 | 0.0057 | 52.5 | 0.0203 | 188 |
+| wind | linear QR, B | 0.90 / 0.95 | 0.006 | 0.0098 | 89.8 | 0.0309 | 282 |
+| wind | linear QR, B | 0.05 / 0.10 | 0.012 | 0.0035 | 33.2 | 0.0178 | 170 |
+| wind | linear QR, B | 0.30 / 0.35 | 0.013 | 0.0031 | 29.9 | 0.0174 | 167 |
+| wind | LightGBM, A long | 0.50 / 0.55 | 0.300 | 0.0483 | 452.0 | 0.2228 | 2,036 |
+| wind | LightGBM, A long | 0.55 / 0.60 | 0.340 | 0.0372 | 348.6 | 0.1519 | 1,461 |
+| wind | LightGBM, A long | 0.65 / 0.70 | 0.141 | 0.0310 | 290.1 | 0.1494 | 1,366 |
+| wind | LightGBM, B | 0.30 / 0.35 | 0.530 | 0.0183 | 171.1 | 0.1023 | 984 |
+| wind | LightGBM, B | 0.50 / 0.55 | 0.400 | 0.0179 | 168.0 | 0.0864 | 826 |
+| wind | LightGBM, B | 0.45 / 0.50 | 0.384 | 0.0151 | 141.3 | 0.0809 | 753 |
+| solar | linear QR, A long | 0.10 / 0.15 | 0.005 | 0.0039 | 56.4 | 0.0076 | 110 |
+| solar | linear QR, A long | 0.05 / 0.10 | 0.007 | 0.0019 | 25.2 | 0.0049 | 71 |
+| solar | linear QR, A long | 0.20 / 0.25 | 0.004 | 0.0013 | 17.8 | 0.0051 | 68 |
+| solar | linear QR, A short | 0.25 / 0.30 | 0.026 | 0.0024 | 34.6 | 0.0071 | 102 |
+| solar | linear QR, A short | 0.05 / 0.10 | 0.007 | 0.0093 | 121.4 | 0.0290 | 344 |
+| solar | linear QR, A short | 0.60 / 0.65 | 0.030 | 0.0015 | 22.0 | 0.0075 | 100 |
+| solar | linear QR, B | 0.40 / 0.45 | 0.121 | 0.0040 | 59.0 | 0.0185 | 293 |
+| solar | linear QR, B | 0.30 / 0.35 | 0.109 | 0.0025 | 38.4 | 0.0128 | 211 |
+| solar | linear QR, B | 0.50 / 0.55 | 0.061 | 0.0034 | 48.7 | 0.0211 | 329 |
+| solar | LightGBM, A long | 0.40 / 0.45 | 0.316 | 0.0146 | 196.4 | 0.1221 | 1,454 |
+| solar | LightGBM, A long | 0.15 / 0.20 | 0.279 | 0.0128 | 179.2 | 0.0857 | 1,410 |
+| solar | LightGBM, A long | 0.50 / 0.55 | 0.313 | 0.0111 | 156.4 | 0.1008 | 1,358 |
+| solar | LightGBM, B | 0.70 / 0.75 | 0.487 | 0.0193 | 271.2 | 0.0983 | 1,222 |
+| solar | LightGBM, B | 0.05 / 0.10 | 0.393 | 0.0221 | 298.0 | 0.1271 | 1,507 |
+| solar | LightGBM, B | 0.35 / 0.40 | 0.401 | 0.0185 | 256.2 | 0.1118 | 1,841 |
+
+Pinball loss (mean over hours and 19 levels) of the raw and the sorted quantiles (per level in `pinball_sort_effect.csv`):
+
+| Case | Model | Pinball raw (MWh) | Pinball sorted (MWh) | Sorted − raw (MWh) | Sorted − raw (norm) | Levels where sorted > raw |
+|---|---|---|---|---|---|---|
+| wind | linear QR, A long | 592.04 | 592.03 | -0.004 | -4.29e-07 | 4 of 19 |
+| wind | linear QR, A short | 600.01 | 599.99 | -0.022 | -2.34e-06 | 8 of 19 |
+| wind | linear QR, B | 338.46 | 338.45 | -0.014 | -1.44e-06 | 6 of 19 |
+| wind | LightGBM, A long | 600.58 | 598.67 | -1.908 | -2.04e-04 | 8 of 19 |
+| wind | LightGBM, B | 329.64 | 326.03 | -3.610 | -3.86e-04 | 1 of 19 |
+| solar | linear QR, A long | 466.83 | 466.82 | -0.009 | -5.95e-07 | 6 of 19 |
+| solar | linear QR, A short | 508.22 | 508.02 | -0.198 | -1.34e-05 | 4 of 19 |
+| solar | linear QR, B | 399.45 | 399.07 | -0.382 | -2.60e-05 | 5 of 19 |
+| solar | LightGBM, A long | 485.14 | 482.32 | -2.817 | -2.03e-04 | 3 of 19 |
+| solar | LightGBM, B | 368.10 | 358.02 | -10.084 | -7.25e-04 | 0 of 19 |
+
+### 24.2 Seasonal calibration for solar (`reports/models/calibration_solar_seasonal/`, `reports/decision/solar_seasonal/`)
+
+Monthly median of the normalized out-of-sample residuals y − q(0.5) (`residual_months.csv`, figure `residual_median_by_month.png`; 2024: cross-prediction up to October, fixed model in November and December; 2025: fixed model):
+
+| Family | Track | Year | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| linear QR | A long | 2024 | -0.067 | +0.050 | +0.039 | +0.092 | +0.016 | +0.082 | +0.016 | -0.008 | -0.009 | +0.034 | -0.013 | -0.057 |
+| linear QR | A long | 2025 | +0.058 | +0.050 | +0.092 | +0.042 | +0.069 | +0.115 | +0.038 | -0.000 | +0.004 | +0.018 | +0.001 | -0.019 |
+| linear QR | B | 2024 | – | – | -0.027 | +0.024 | -0.021 | +0.027 | -0.004 | -0.021 | +0.001 | +0.037 | -0.099 | -0.156 |
+| linear QR | B | 2025 | -0.072 | -0.057 | +0.013 | -0.012 | +0.020 | +0.048 | +0.003 | -0.023 | -0.014 | -0.011 | -0.068 | -0.139 |
+| LightGBM | A long | 2024 | -0.042 | +0.022 | +0.036 | +0.090 | +0.019 | +0.100 | +0.004 | -0.010 | -0.006 | +0.017 | +0.009 | -0.031 |
+| LightGBM | A long | 2025 | +0.073 | +0.028 | +0.121 | +0.032 | +0.068 | +0.092 | +0.041 | +0.011 | +0.019 | +0.004 | +0.021 | -0.005 |
+| LightGBM | B | 2024 | – | – | -0.011 | +0.031 | -0.029 | +0.043 | -0.039 | -0.028 | -0.017 | +0.068 | -0.045 | -0.070 |
+| LightGBM | B | 2025 | +0.004 | -0.004 | +0.032 | +0.014 | +0.026 | +0.010 | -0.005 | -0.005 | -0.004 | -0.007 | -0.035 | -0.044 |
+
+Share of hours below the median forecast (0.50 if the median is unbiased):
+
+| Family | Track | Year | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| linear QR | A long | 2024 | 0.71 | 0.39 | 0.40 | 0.24 | 0.45 | 0.12 | 0.33 | 0.61 | 0.56 | 0.28 | 0.55 | 0.74 |
+| linear QR | A long | 2025 | 0.30 | 0.39 | 0.28 | 0.33 | 0.24 | 0.04 | 0.16 | 0.51 | 0.46 | 0.42 | 0.49 | 0.57 |
+| linear QR | B | 2024 | – | – | 0.57 | 0.41 | 0.60 | 0.33 | 0.54 | 0.63 | 0.48 | 0.21 | 0.77 | 0.95 |
+| linear QR | B | 2025 | 0.68 | 0.68 | 0.47 | 0.54 | 0.38 | 0.16 | 0.47 | 0.69 | 0.63 | 0.59 | 0.77 | 0.89 |
+| LightGBM | A long | 2024 | 0.65 | 0.43 | 0.40 | 0.25 | 0.42 | 0.10 | 0.44 | 0.60 | 0.54 | 0.37 | 0.47 | 0.65 |
+| LightGBM | A long | 2025 | 0.25 | 0.41 | 0.28 | 0.38 | 0.25 | 0.03 | 0.17 | 0.37 | 0.33 | 0.48 | 0.41 | 0.52 |
+| LightGBM | B | 2024 | – | – | 0.53 | 0.36 | 0.67 | 0.26 | 0.77 | 0.73 | 0.57 | 0.21 | 0.69 | 0.88 |
+| LightGBM | B | 2025 | 0.47 | 0.52 | 0.38 | 0.45 | 0.33 | 0.40 | 0.56 | 0.58 | 0.54 | 0.54 | 0.72 | 0.74 |
+
+All variants, solar daytime hours of 2025 (3,976 hours), pinball loss in MWh (`metrics.csv`):
+
+| Family | Track | Variant | Rolling window (days) | Pool (± hours) | Pinball | Reliability MAD | Cover. 80 | Cover. 90 | Share of hours calibrated | Min residuals |
+|---|---|---|---|---|---|---|---|---|---|---|
+| linear QR | A long | none | – | – | 466.8 | 0.1238 | 0.762 | 0.883 | 0.000 | 0 |
+| linear QR | A long | rolling | 30 | 0 | 512.1 | 0.0628 | 0.619 | 0.715 | 0.938 | 0 |
+| linear QR | A long | rolling | 30 | 1 | 501.4 | 0.0664 | 0.621 | 0.730 | 0.999 | 0 |
+| linear QR | A long | rolling | 60 | 0 | 497.5 | 0.0505 | 0.651 | 0.770 | 0.938 | 0 |
+| linear QR | A long | rolling | 60 | 1 | 489.1 | 0.0600 | 0.652 | 0.766 | 0.999 | 0 |
+| linear QR | A long | rolling | 90 | 0 | 493.3 | 0.0451 | 0.683 | 0.797 | 0.946 | 0 |
+| linear QR | A long | rolling | 90 | 1 | 488.0 | 0.0557 | 0.672 | 0.783 | 0.999 | 0 |
+| linear QR | A long | rolling | 180 | 0 | 502.3 | 0.0358 | 0.695 | 0.811 | 0.969 | 0 |
+| linear QR | A long | rolling | 180 | 1 | 497.5 | 0.0380 | 0.701 | 0.826 | 1.000 | 60 |
+| linear QR | A long | seasonal | – | 0 | 415.2 | 0.0578 | 0.822 | 0.910 | 1.000 | 46 |
+| linear QR | A long | seasonal | – | 1 | 417.6 | 0.0571 | 0.835 | 0.921 | 1.000 | 137 |
+| linear QR | A long | union | 30 | 0 | 421.0 | 0.0416 | 0.817 | 0.903 | 1.000 | 46 |
+| linear QR | A long | union | 30 | 1 | 422.6 | 0.0394 | 0.832 | 0.914 | 1.000 | 137 |
+| linear QR | A long | union | 60 | 0 | 424.1 | 0.0259 | 0.814 | 0.902 | 1.000 | 46 |
+| linear QR | A long | union | 60 | 1 | 425.3 | 0.0245 | 0.827 | 0.912 | 1.000 | 137 |
+| linear QR | A long | union | 90 | 0 | 429.9 | 0.0164 | 0.812 | 0.896 | 1.000 | 46 |
+| linear QR | A long | union | 90 | 1 | 430.9 | 0.0156 | 0.824 | 0.909 | 1.000 | 137 |
+| linear QR | A long | union | 180 | 0 | 449.6 | 0.0147 | 0.794 | 0.894 | 1.000 | 46 |
+| linear QR | A long | union | 180 | 1 | 449.8 | 0.0136 | 0.802 | 0.901 | 1.000 | 197 |
+| linear QR | B | none | – | – | 399.1 | 0.0696 | 0.713 | 0.812 | 0.000 | 0 |
+| linear QR | B | rolling | 30 | 0 | 435.6 | 0.0735 | 0.558 | 0.664 | 0.938 | 0 |
+| linear QR | B | rolling | 30 | 1 | 434.6 | 0.0726 | 0.573 | 0.698 | 0.999 | 0 |
+| linear QR | B | rolling | 60 | 0 | 445.9 | 0.0683 | 0.601 | 0.709 | 0.938 | 0 |
+| linear QR | B | rolling | 60 | 1 | 450.0 | 0.0667 | 0.592 | 0.725 | 0.999 | 0 |
+| linear QR | B | rolling | 90 | 0 | 454.3 | 0.0609 | 0.620 | 0.751 | 0.946 | 0 |
+| linear QR | B | rolling | 90 | 1 | 460.6 | 0.0570 | 0.610 | 0.759 | 0.999 | 0 |
+| linear QR | B | rolling | 180 | 0 | 454.2 | 0.0299 | 0.702 | 0.817 | 0.969 | 0 |
+| linear QR | B | rolling | 180 | 1 | 456.3 | 0.0257 | 0.707 | 0.832 | 1.000 | 60 |
+| linear QR | B | seasonal | – | 0 | 336.2 | 0.0391 | 0.835 | 0.899 | 0.932 | 0 |
+| linear QR | B | seasonal | – | 1 | 337.4 | 0.0402 | 0.846 | 0.910 | 0.932 | 0 |
+| linear QR | B | union | 30 | 0 | 336.7 | 0.0182 | 0.846 | 0.919 | 1.000 | 2 |
+| linear QR | B | union | 30 | 1 | 338.4 | 0.0237 | 0.867 | 0.930 | 1.000 | 34 |
+| linear QR | B | union | 60 | 0 | 354.4 | 0.0233 | 0.836 | 0.915 | 1.000 | 3 |
+| linear QR | B | union | 60 | 1 | 358.0 | 0.0223 | 0.847 | 0.926 | 1.000 | 66 |
+| linear QR | B | union | 90 | 0 | 369.6 | 0.0286 | 0.826 | 0.913 | 1.000 | 32 |
+| linear QR | B | union | 90 | 1 | 373.2 | 0.0254 | 0.837 | 0.922 | 1.000 | 108 |
+| linear QR | B | union | 180 | 0 | 392.5 | 0.0281 | 0.818 | 0.920 | 1.000 | 46 |
+| linear QR | B | union | 180 | 1 | 395.6 | 0.0255 | 0.824 | 0.926 | 1.000 | 197 |
+| LightGBM | A long | none | – | – | 482.3 | 0.1403 | 0.697 | 0.797 | 0.000 | 0 |
+| LightGBM | A long | rolling | 30 | 0 | 496.6 | 0.0514 | 0.651 | 0.750 | 0.938 | 0 |
+| LightGBM | A long | rolling | 30 | 1 | 489.7 | 0.0428 | 0.683 | 0.783 | 0.999 | 0 |
+| LightGBM | A long | rolling | 60 | 0 | 487.1 | 0.0451 | 0.673 | 0.782 | 0.938 | 0 |
+| LightGBM | A long | rolling | 60 | 1 | 480.1 | 0.0378 | 0.710 | 0.812 | 0.999 | 0 |
+| LightGBM | A long | rolling | 90 | 0 | 493.5 | 0.0390 | 0.703 | 0.806 | 0.946 | 0 |
+| LightGBM | A long | rolling | 90 | 1 | 486.9 | 0.0345 | 0.726 | 0.834 | 0.999 | 0 |
+| LightGBM | A long | rolling | 180 | 0 | 497.1 | 0.0255 | 0.722 | 0.839 | 0.969 | 0 |
+| LightGBM | A long | rolling | 180 | 1 | 493.0 | 0.0202 | 0.740 | 0.856 | 1.000 | 60 |
+| LightGBM | A long | seasonal | – | 0 | 429.2 | 0.0670 | 0.805 | 0.914 | 1.000 | 46 |
+| LightGBM | A long | seasonal | – | 1 | 429.9 | 0.0666 | 0.819 | 0.923 | 1.000 | 137 |
+| LightGBM | A long | union | 30 | 0 | 427.8 | 0.0476 | 0.808 | 0.911 | 1.000 | 46 |
+| LightGBM | A long | union | 30 | 1 | 428.5 | 0.0475 | 0.818 | 0.920 | 1.000 | 137 |
+| LightGBM | A long | union | 60 | 0 | 428.7 | 0.0326 | 0.815 | 0.905 | 1.000 | 46 |
+| LightGBM | A long | union | 60 | 1 | 429.5 | 0.0325 | 0.826 | 0.913 | 1.000 | 137 |
+| LightGBM | A long | union | 90 | 0 | 436.2 | 0.0251 | 0.813 | 0.905 | 1.000 | 46 |
+| LightGBM | A long | union | 90 | 1 | 436.6 | 0.0244 | 0.823 | 0.912 | 1.000 | 137 |
+| LightGBM | A long | union | 180 | 0 | 452.0 | 0.0273 | 0.807 | 0.899 | 1.000 | 46 |
+| LightGBM | A long | union | 180 | 1 | 452.2 | 0.0269 | 0.814 | 0.903 | 1.000 | 197 |
+| LightGBM | B | none | – | – | 358.0 | 0.0290 | 0.725 | 0.814 | 0.000 | 0 |
+| LightGBM | B | rolling | 30 | 0 | 380.2 | 0.0419 | 0.682 | 0.768 | 0.938 | 0 |
+| LightGBM | B | rolling | 30 | 1 | 370.8 | 0.0365 | 0.719 | 0.817 | 0.999 | 0 |
+| LightGBM | B | rolling | 60 | 0 | 379.0 | 0.0494 | 0.702 | 0.798 | 0.938 | 0 |
+| LightGBM | B | rolling | 60 | 1 | 369.2 | 0.0451 | 0.739 | 0.844 | 0.999 | 0 |
+| LightGBM | B | rolling | 90 | 0 | 380.0 | 0.0447 | 0.728 | 0.805 | 0.946 | 0 |
+| LightGBM | B | rolling | 90 | 1 | 371.5 | 0.0443 | 0.759 | 0.849 | 0.999 | 0 |
+| LightGBM | B | rolling | 180 | 0 | 378.4 | 0.0235 | 0.752 | 0.827 | 0.969 | 0 |
+| LightGBM | B | rolling | 180 | 1 | 372.9 | 0.0244 | 0.788 | 0.866 | 1.000 | 60 |
+| LightGBM | B | seasonal | – | 0 | 328.9 | 0.0327 | 0.829 | 0.901 | 0.932 | 0 |
+| LightGBM | B | seasonal | – | 1 | 335.2 | 0.0361 | 0.843 | 0.914 | 0.932 | 0 |
+| LightGBM | B | union | 30 | 0 | 338.4 | 0.0334 | 0.823 | 0.902 | 1.000 | 2 |
+| LightGBM | B | union | 30 | 1 | 341.8 | 0.0365 | 0.842 | 0.920 | 1.000 | 34 |
+| LightGBM | B | union | 60 | 0 | 338.5 | 0.0228 | 0.830 | 0.910 | 1.000 | 3 |
+| LightGBM | B | union | 60 | 1 | 341.1 | 0.0264 | 0.847 | 0.926 | 1.000 | 66 |
+| LightGBM | B | union | 90 | 0 | 342.7 | 0.0203 | 0.822 | 0.903 | 1.000 | 32 |
+| LightGBM | B | union | 90 | 1 | 345.0 | 0.0238 | 0.836 | 0.917 | 1.000 | 108 |
+| LightGBM | B | union | 180 | 0 | 352.8 | 0.0162 | 0.812 | 0.897 | 1.000 | 46 |
+| LightGBM | B | union | 180 | 1 | 355.1 | 0.0199 | 0.824 | 0.909 | 1.000 | 197 |
+
+Choice (`recommendation.csv`):
+
+| Family | Track | Pinball uncalibrated | Best rolling | Pinball | Best seasonal (a) | Pinball | Best union (b) | Pinball | Best new − uncalibrated | Recommendation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| linear QR | A long | 466.8 | 90 d, pool 1 | 488.0 | pool 0 | 415.2 | 30 d, pool 0 | 421.0 | -51.6 | seasonal 0 d, pool 0 |
+| linear QR | B | 399.1 | 30 d, pool 1 | 434.6 | pool 0 | 336.2 | 30 d, pool 0 | 336.7 | -62.9 | seasonal 0 d, pool 0 |
+| LightGBM | A long | 482.3 | 60 d, pool 1 | 480.1 | pool 0 | 429.2 | 30 d, pool 0 | 427.8 | -54.6 | union 30 d, pool 0 |
+| LightGBM | B | 358.0 | 60 d, pool 1 | 369.2 | pool 0 | 328.9 | 30 d, pool 0 | 338.4 | -29.1 | seasonal 0 d, pool 0 |
+
+Decision simulation for solar with the best new variant as calibrated distribution (D-46; τ window 30 days; 3,976 hours, 359 days). Cost identity: largest absolute difference 1.1e-08 TL.
+
+| Family | Track (calibration) | Arm | Cost (M TL) | Reduction vs median_uncal | 95% interval, 1-day blocks | 95% interval, 7-day blocks | Hours bid set to 0 |
+|---|---|---|---|---|---|---|---|
+| linear QR | A long (seasonal, pool 0) | median_uncal | 2,506.4 | +0.0000 | – | – | 21 |
+| linear QR | A long (seasonal, pool 0) | tau_uncal | 2,339.9 | +0.0664 | +0.0122 to +0.1188 | -0.0189 to +0.1445 | 17 |
+| linear QR | A long (seasonal, pool 0) | tau_cal | 2,231.7 | +0.1096 | +0.0327 to +0.1839 | -0.0110 to +0.2191 | 7 |
+| linear QR | A long (seasonal, pool 0) | oracle_cal | 513.5 | +0.7951 | +0.7677 to +0.8217 | +0.7552 to +0.8302 | 23 |
+| linear QR | A long (seasonal, pool 0) | median_cal | 2,349.7 | +0.0625 | +0.0175 to +0.1052 | -0.0023 to +0.1261 | 7 |
+| linear QR | B (seasonal, pool 0) | median_uncal | 1,769.2 | +0.0000 | – | – | 0 |
+| linear QR | B (seasonal, pool 0) | tau_uncal | 1,789.8 | -0.0117 | -0.0669 to +0.0460 | -0.0908 to +0.0706 | 0 |
+| linear QR | B (seasonal, pool 0) | tau_cal | 1,703.8 | +0.0369 | -0.0486 to +0.1192 | -0.0879 to +0.1602 | 0 |
+| linear QR | B (seasonal, pool 0) | oracle_cal | 441.5 | +0.7504 | +0.7217 to +0.7775 | +0.7080 to +0.7848 | 0 |
+| linear QR | B (seasonal, pool 0) | median_cal | 1,631.6 | +0.0777 | +0.0258 to +0.1265 | +0.0087 to +0.1537 | 0 |
+| LightGBM | A long (union + 30 d, pool 0) | median_uncal | 2,532.6 | +0.0000 | – | – | 0 |
+| LightGBM | A long (union + 30 d, pool 0) | tau_uncal | 2,354.8 | +0.0702 | +0.0186 to +0.1192 | -0.0037 to +0.1351 | 0 |
+| LightGBM | A long (union + 30 d, pool 0) | tau_cal | 2,207.0 | +0.1286 | +0.0392 to +0.2079 | -0.0046 to +0.2450 | 0 |
+| LightGBM | A long (union + 30 d, pool 0) | oracle_cal | 539.4 | +0.7870 | +0.7523 to +0.8147 | +0.7389 to +0.8266 | 0 |
+| LightGBM | A long (union + 30 d, pool 0) | median_cal | 2,274.5 | +0.1019 | +0.0511 to +0.1503 | +0.0264 to +0.1662 | 0 |
+| LightGBM | B (seasonal, pool 0) | median_uncal | 1,697.3 | +0.0000 | – | – | 0 |
+| LightGBM | B (seasonal, pool 0) | tau_uncal | 1,721.9 | -0.0145 | -0.0559 to +0.0254 | -0.0749 to +0.0393 | 0 |
+| LightGBM | B (seasonal, pool 0) | tau_cal | 1,731.4 | -0.0201 | -0.0987 to +0.0635 | -0.1521 to +0.1043 | 0 |
+| LightGBM | B (seasonal, pool 0) | oracle_cal | 461.6 | +0.7280 | +0.6988 to +0.7579 | +0.6851 to +0.7626 | 1 |
+| LightGBM | B (seasonal, pool 0) | median_cal | 1,657.4 | +0.0235 | -0.0196 to +0.0683 | -0.0435 to +0.0895 | 0 |
+
+tau_cal against tau_uncal (reduction, 95% interval with 1-day blocks; 7-day blocks): linear QR A long +0.0462 (−0.0034 to +0.0952; −0.0287 to +0.1217), linear QR B +0.0481 (−0.0047 to +0.0984; −0.0209 to +0.1276), LightGBM A long +0.0628 (+0.0029 to +0.1187; −0.0269 to +0.1461), LightGBM B −0.0055 (−0.0535 to +0.0500; −0.0867 to +0.0805).
+
+### 24.3 Sensitivity analyses (`reports/decision/sensitivity/sensitivity.csv`)
+
+tau_cal against median_uncal. Reduction = 1 − cost of tau_cal / cost of median_uncal; difference = tau_cal − median_uncal. 95% paired bootstrap intervals over delivery days, 1000 resamples. Solar uses the rolling calibration windows of the main run (24.2 not applied here).
+
+| Analysis | Setting | Family | Case | Track | Hours | Cost median_uncal (M TL) | Cost tau_cal (M TL) | Difference (M TL) | 95% interval (M TL), 1-day blocks | Reduction | 95% interval, 1-day blocks | 95% interval, 7-day blocks |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tau_window | 7 days | LightGBM | wind | B | 8,616 | 2,703.3 | 2,819.3 | +116.0 | -40.9 to +266.2 | -0.0429 | -0.1028 to +0.0149 | -0.1015 to +0.0108 |
+| tau_window | 14 days | LightGBM | wind | B | 8,616 | 2,703.3 | 2,556.3 | -147.1 | -288.1 to -3.5 | +0.0544 | +0.0014 to +0.1004 | +0.0033 to +0.1050 |
+| tau_window | 30 days (main) | LightGBM | wind | B | 8,616 | 2,703.3 | 2,522.4 | -180.9 | -296.9 to -52.9 | +0.0669 | +0.0210 to +0.1043 | +0.0221 to +0.1128 |
+| tau_window | 60 days | LightGBM | wind | B | 8,616 | 2,703.3 | 2,508.5 | -194.8 | -312.7 to -70.3 | +0.0721 | +0.0268 to +0.1097 | +0.0225 to +0.1195 |
+| tau_window | 7 days | LightGBM | wind | A long | 8,616 | 4,149.5 | 4,553.5 | +404.0 | +167.7 to +652.8 | -0.0974 | -0.1671 to -0.0387 | -0.1636 to -0.0349 |
+| tau_window | 14 days | LightGBM | wind | A long | 8,616 | 4,149.5 | 4,198.1 | +48.6 | -133.0 to +243.5 | -0.0117 | -0.0636 to +0.0299 | -0.0625 to +0.0428 |
+| tau_window | 30 days (main) | LightGBM | wind | A long | 8,616 | 4,149.5 | 4,133.8 | -15.7 | -183.8 to +167.9 | +0.0038 | -0.0428 to +0.0429 | -0.0378 to +0.0493 |
+| tau_window | 60 days | LightGBM | wind | A long | 8,616 | 4,149.5 | 4,085.8 | -63.7 | -209.4 to +94.5 | +0.0154 | -0.0240 to +0.0485 | -0.0246 to +0.0613 |
+| tau_window | 7 days | linear QR | wind | B | 8,616 | 2,825.2 | 2,903.4 | +78.2 | -53.4 to +212.3 | -0.0277 | -0.0809 to +0.0184 | -0.0812 to +0.0247 |
+| tau_window | 14 days | linear QR | wind | B | 8,616 | 2,825.2 | 2,719.6 | -105.6 | -240.0 to +26.0 | +0.0374 | -0.0097 to +0.0812 | -0.0122 to +0.0837 |
+| tau_window | 30 days (main) | linear QR | wind | B | 8,616 | 2,825.2 | 2,670.7 | -154.5 | -263.2 to -40.8 | +0.0547 | +0.0145 to +0.0889 | +0.0138 to +0.0939 |
+| tau_window | 60 days | linear QR | wind | B | 8,616 | 2,825.2 | 2,648.8 | -176.3 | -284.1 to -66.7 | +0.0624 | +0.0243 to +0.0968 | +0.0180 to +0.1026 |
+| tau_window | 7 days | linear QR | wind | A long | 8,616 | 4,108.7 | 4,500.8 | +392.1 | +174.5 to +619.0 | -0.0954 | -0.1563 to -0.0402 | -0.1563 to -0.0304 |
+| tau_window | 14 days | linear QR | wind | A long | 8,616 | 4,108.7 | 4,155.0 | +46.3 | -148.5 to +241.8 | -0.0113 | -0.0601 to +0.0344 | -0.0646 to +0.0476 |
+| tau_window | 30 days (main) | linear QR | wind | A long | 8,616 | 4,108.7 | 4,084.1 | -24.6 | -189.6 to +152.1 | +0.0060 | -0.0393 to +0.0441 | -0.0372 to +0.0527 |
+| tau_window | 60 days | linear QR | wind | A long | 8,616 | 4,108.7 | 4,052.1 | -56.6 | -192.8 to +93.5 | +0.0138 | -0.0239 to +0.0456 | -0.0259 to +0.0577 |
+| tau_window | 7 days | LightGBM | solar | B | 3,976 | 1,697.3 | 1,905.1 | +207.8 | +51.3 to +385.4 | -0.1224 | -0.2340 to -0.0296 | -0.2811 to +0.0072 |
+| tau_window | 14 days | LightGBM | solar | B | 3,976 | 1,697.3 | 1,811.0 | +113.8 | +1.2 to +238.4 | -0.0670 | -0.1431 to -0.0006 | -0.1711 to +0.0149 |
+| tau_window | 30 days (main) | LightGBM | solar | B | 3,976 | 1,697.3 | 1,769.0 | +71.7 | -10.4 to +151.0 | -0.0423 | -0.0953 to +0.0062 | -0.1201 to +0.0277 |
+| tau_window | 60 days | LightGBM | solar | B | 3,976 | 1,697.3 | 1,707.5 | +10.2 | -67.1 to +81.5 | -0.0060 | -0.0511 to +0.0374 | -0.0781 to +0.0581 |
+| tau_window | 7 days | LightGBM | solar | A long | 3,976 | 2,532.6 | 2,517.1 | -15.5 | -271.2 to +233.3 | +0.0061 | -0.0956 to +0.1028 | -0.1681 to +0.1596 |
+| tau_window | 14 days | LightGBM | solar | A long | 3,976 | 2,532.6 | 2,367.7 | -164.9 | -366.9 to +30.5 | +0.0651 | -0.0135 to +0.1380 | -0.0566 to +0.1703 |
+| tau_window | 30 days (main) | LightGBM | solar | A long | 3,976 | 2,532.6 | 2,329.8 | -202.7 | -407.0 to -19.2 | +0.0800 | +0.0078 to +0.1501 | -0.0351 to +0.1739 |
+| tau_window | 60 days | LightGBM | solar | A long | 3,976 | 2,532.6 | 2,228.7 | -303.9 | -524.2 to -107.0 | +0.1200 | +0.0445 to +0.1923 | +0.0027 to +0.2138 |
+| tau_window | 7 days | linear QR | solar | B | 3,976 | 1,769.2 | 2,123.9 | +354.7 | +185.3 to +549.2 | -0.2005 | -0.3176 to -0.1037 | -0.3526 to -0.0727 |
+| tau_window | 14 days | linear QR | solar | B | 3,976 | 1,769.2 | 2,024.6 | +255.4 | +120.6 to +395.4 | -0.1444 | -0.2235 to -0.0649 | -0.2373 to -0.0570 |
+| tau_window | 30 days (main) | linear QR | solar | B | 3,976 | 1,769.2 | 1,984.4 | +215.2 | +107.1 to +321.8 | -0.1216 | -0.1823 to -0.0587 | -0.2053 to -0.0437 |
+| tau_window | 60 days | linear QR | solar | B | 3,976 | 1,769.2 | 1,956.0 | +186.9 | +92.6 to +281.0 | -0.1056 | -0.1609 to -0.0501 | -0.1785 to -0.0459 |
+| tau_window | 7 days | linear QR | solar | A long | 3,976 | 2,506.4 | 2,532.9 | +26.5 | -211.0 to +265.5 | -0.0106 | -0.1089 to +0.0835 | -0.1679 to +0.1196 |
+| tau_window | 14 days | linear QR | solar | A long | 3,976 | 2,506.4 | 2,393.6 | -112.7 | -317.0 to +84.3 | +0.0450 | -0.0353 to +0.1197 | -0.0774 to +0.1526 |
+| tau_window | 30 days (main) | linear QR | solar | A long | 3,976 | 2,506.4 | 2,361.4 | -144.9 | -334.7 to +34.5 | +0.0578 | -0.0131 to +0.1292 | -0.0596 to +0.1584 |
+| tau_window | 60 days | linear QR | solar | A long | 3,976 | 2,506.4 | 2,287.8 | -218.5 | -408.7 to -45.9 | +0.0872 | +0.0184 to +0.1537 | -0.0226 to +0.1759 |
+| weather_run | D-1 00 UTC | LightGBM | wind | B | 8,640 | 2,659.5 | 2,470.4 | -189.1 | -304.3 to -67.5 | +0.0711 | +0.0267 to +0.1087 | +0.0284 to +0.1113 |
+| weather_run | D-1 00 UTC | linear QR | wind | B | 8,640 | 2,696.2 | 2,562.3 | -133.9 | -241.7 to -23.1 | +0.0496 | +0.0092 to +0.0858 | +0.0061 to +0.0848 |
+| weather_run | D-1 00 UTC | LightGBM | solar | B | 3,988 | 1,712.6 | 1,760.2 | +47.6 | -44.7 to +136.9 | -0.0278 | -0.0824 to +0.0251 | -0.1173 to +0.0529 |
+| weather_run | D-1 00 UTC | linear QR | solar | B | 3,988 | 1,740.2 | 1,951.8 | +211.6 | +100.1 to +323.9 | -0.1216 | -0.1883 to -0.0562 | -0.2097 to -0.0350 |
+| daytime_share | 5% | LightGBM | solar | B | 4,122 | 1,710.5 | 1,760.4 | +49.8 | -36.5 to +132.9 | -0.0291 | -0.0807 to +0.0207 | -0.1113 to +0.0430 |
+| daytime_share | 10% (main) | LightGBM | solar | B | 3,976 | 1,697.3 | 1,769.0 | +71.7 | -10.4 to +151.0 | -0.0423 | -0.0953 to +0.0062 | -0.1201 to +0.0277 |
+| daytime_share | 20% | LightGBM | solar | B | 3,676 | 1,682.8 | 1,809.3 | +126.4 | +41.3 to +209.8 | -0.0751 | -0.1273 to -0.0235 | -0.1568 to -0.0009 |
+| daytime_share | 5% | LightGBM | solar | A long | 4,122 | 2,547.4 | 2,323.3 | -224.1 | -428.3 to -36.1 | +0.0880 | +0.0155 to +0.1566 | -0.0239 to +0.1804 |
+| daytime_share | 10% (main) | LightGBM | solar | A long | 3,976 | 2,532.6 | 2,329.8 | -202.7 | -407.0 to -19.2 | +0.0800 | +0.0078 to +0.1501 | -0.0351 to +0.1739 |
+| daytime_share | 20% | LightGBM | solar | A long | 3,676 | 2,482.1 | 2,292.0 | -190.1 | -399.9 to +5.1 | +0.0766 | -0.0022 to +0.1496 | -0.0400 to +0.1754 |
+| daytime_share | 5% | linear QR | solar | B | 4,122 | 1,790.7 | 2,010.7 | +220.0 | +112.8 to +328.0 | -0.1229 | -0.1841 to -0.0626 | -0.2080 to -0.0462 |
+| daytime_share | 10% (main) | linear QR | solar | B | 3,976 | 1,769.2 | 1,984.4 | +215.2 | +107.1 to +321.8 | -0.1216 | -0.1823 to -0.0587 | -0.2053 to -0.0437 |
+| daytime_share | 20% | linear QR | solar | B | 3,676 | 1,735.1 | 1,983.0 | +248.0 | +120.6 to +373.5 | -0.1429 | -0.2168 to -0.0687 | -0.2427 to -0.0506 |
+| daytime_share | 5% | linear QR | solar | A long | 4,122 | 2,495.3 | 2,379.0 | -116.3 | -306.3 to +59.1 | +0.0466 | -0.0253 to +0.1165 | -0.0673 to +0.1456 |
+| daytime_share | 10% (main) | linear QR | solar | A long | 3,976 | 2,506.4 | 2,361.4 | -144.9 | -334.7 to +34.5 | +0.0578 | -0.0131 to +0.1292 | -0.0596 to +0.1584 |
+| daytime_share | 20% | linear QR | solar | A long | 3,676 | 2,502.6 | 2,343.2 | -159.4 | -359.4 to +27.8 | +0.0637 | -0.0108 to +0.1366 | -0.0611 to +0.1712 |
+
+**Not verified:**
+
+- Why the seasonal windows give a lower pinball loss than the rolling windows for solar. Nothing was tested to explain it beyond the monthly residual medians above.
+- The cause of the crossing size of LightGBM. Nothing was tested to explain it.

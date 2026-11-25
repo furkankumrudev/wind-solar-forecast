@@ -75,11 +75,12 @@ def window_means(s: pd.Series, hours: pd.DatetimeIndex, window: int = TAU_WINDOW
     return pd.Series(stacked.to_numpy(), index=idx).reindex(hours)
 
 
-def estimate_tau(c_short: pd.Series, c_surplus: pd.Series, hours: pd.DatetimeIndex
-                 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    """tau known at the origin: from the 30-day means of the costs up to D-2 (D-46)."""
-    m_short = window_means(c_short, hours)
-    m_surplus = window_means(c_surplus, hours)
+def estimate_tau(c_short: pd.Series, c_surplus: pd.Series, hours: pd.DatetimeIndex,
+                 window: int = TAU_WINDOW_DAYS) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    """tau known at the origin: from the `window`-day means of the costs up to D-2 (D-46; 30
+    days, other lengths only for the sensitivity analysis)."""
+    m_short = window_means(c_short, hours, window)
+    m_surplus = window_means(c_surplus, hours, window)
     tau, flag = tau_from_costs(m_surplus, m_short)
     return tau, flag, pd.DataFrame({"mean_c_short": m_short, "mean_c_surplus": m_surplus})
 

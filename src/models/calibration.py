@@ -98,17 +98,40 @@ def shifts(res: pd.DataFrame, days: pd.DatetimeIndex, ends: pd.DatetimeIndex, wi
     first_day: warm-up variant; residuals before it are dropped and no shift is made while
         the window starts before it.
     Hours without any residual in the window get NaN (no shift)."""
-    days = days.normalize()
-    if days.has_duplicates or len(ends) != len(days):
-        raise ValueError("days must be unique and aligned with ends")
-    levels = np.asarray(res.columns, dtype=float)
-    res = res.dropna()
     if first_day is not None:
         res = res[res.index >= first_day]
-    res_day, res_hour, res_arr = day_numbers(res.index), res.index.hour.to_numpy(), res.to_numpy()
-    end_num = day_numbers(ends)
+    end_num = day_numbers(ends.normalize()) if len(ends) else np.array([], dtype=np.int64)
     start_num = end_num - (window - 1)
-    first_num = None if first_day is None else day_numbers(pd.DatetimeIndex([first_day]))[0]
+    skip = None
+    if first_day is not None:
+        skip = start_num < day_numbers(pd.DatetimeIndex([first_day]))[0]
+    return shifts_intervals(res, days, [(start_num, end_num)], pool, skip)
+
+
+def seasonal_interval(days: pd.DatetimeIndex, ends: pd.DatetimeIndex, half_width: int = 45
+                      ) -> tuple[np.ndarray, np.ndarray]:
+    """Day numbers [start, end] of the same season one year earlier: the day one calendar year
+    before D, plus or minus `half_width` days, cut at the last usable day `ends`."""
+    days = days.normalize()
+    centre = day_numbers(pd.DatetimeIndex([d - pd.DateOffset(years=1) for d in days]))
+    end = np.minimum(centre + half_width, day_numbers(ends.normalize()))
+    return centre - half_width, end
+
+
+def shifts_intervals(res: pd.DataFrame, days: pd.DatetimeIndex,
+                     intervals: list[tuple[np.ndarray, np.ndarray]], pool: int = 0,
+                     skip: np.ndarray | None = None) -> tuple[pd.DataFrame, pd.Series]:
+    """Shift per level for every delivery hour of `days` from the residuals of the days in the
+    union of `intervals` (per interval: arrays of first and last day number, inclusive, one
+    value per day of `days`; a day in two intervals counts once). Days with `skip` True get no
+    shift. Same outputs as `shifts`."""
+    days = days.normalize()
+    if days.has_duplicates or any(len(a) != len(days) or len(b) != len(days)
+                                  for a, b in intervals):
+        raise ValueError("days must be unique and aligned with the intervals")
+    levels = np.asarray(res.columns, dtype=float)
+    res = res.dropna()
+    res_day, res_hour, res_arr = day_numbers(res.index), res.index.hour.to_numpy(), res.to_numpy()
     hours = bl.delivery_hours(days)
     out = np.full((len(hours), len(levels)), np.nan)
     counts = np.zeros(len(hours), dtype=int)
@@ -117,14 +140,20 @@ def shifts(res: pd.DataFrame, days: pd.DatetimeIndex, ends: pd.DatetimeIndex, wi
         order = np.argsort(res_day[keep], kind="stable")
         d, arr = res_day[keep][order], res_arr[keep][order]
         for i in range(len(days)):
-            if first_num is not None and start_num[i] < first_num:
+            if skip is not None and skip[i]:
                 continue
-            lo = np.searchsorted(d, start_num[i], side="left")
-            hi = np.searchsorted(d, end_num[i], side="right")
+            parts = []
+            for start, end in intervals:
+                lo = np.searchsorted(d, start[i], side="left")
+                hi = np.searchsorted(d, end[i], side="right")
+                if hi > lo:
+                    parts.append(np.arange(lo, hi))
             row = i * 24 + h
-            counts[row] = hi - lo
-            if hi > lo:
-                out[row] = column_quantiles(arr[lo:hi], levels)
+            if not parts:
+                continue
+            idx = parts[0] if len(parts) == 1 else np.unique(np.concatenate(parts))
+            counts[row] = len(idx)
+            out[row] = column_quantiles(arr[idx], levels)
     return (pd.DataFrame(out, index=hours, columns=res.columns),
             pd.Series(counts, index=hours, name="residuals"))
 

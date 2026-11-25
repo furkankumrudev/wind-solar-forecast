@@ -1,0 +1,5 @@
+family,case,track,cal_variant,cal_window_days,cal_pool_hours,hours_cost_sum_zero,max_abs_diff_identity_median_uncal,max_abs_cost_where_sum_zero_median_uncal,max_abs_diff_identity_tau_uncal,max_abs_cost_where_sum_zero_tau_uncal,max_abs_diff_identity_tau_cal,max_abs_cost_where_sum_zero_tau_cal,max_abs_diff_identity_oracle_cal,max_abs_cost_where_sum_zero_oracle_cal,max_abs_diff_identity_median_cal,max_abs_cost_where_sum_zero_median_cal
+linear,solar,A,seasonal,0,0,42,9.86256e-09,0,1.01863e-08,0,1.00117e-08,0,1.02445e-08,0,1.02664e-08,0
+linear,solar,B,seasonal,0,0,42,1.03464e-08,0,9.8953e-09,0,1.01136e-08,0,9.93896e-09,0,1.06302e-08,0
+lightgbm,solar,A,union,30,0,42,1.05065e-08,0,1.06211e-08,0,9.56948e-09,0,1.02009e-08,0,9.54606e-09,0
+lightgbm,solar,B,seasonal,0,0,42,1.09189e-08,0,1.02154e-08,0,9.88075e-09,0,1.00954e-08,0,9.05402e-09,0

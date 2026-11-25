@@ -113,3 +113,36 @@ def test_cross_prediction_ignores_block_and_buffer_targets() -> None:
     assert (np.diff(q.to_numpy(), axis=1) >= 0).all()
     assert list(info["block"]) == ["fixed"] + [f"2024-0{m}" for m in range(1, 6)]
     assert q.index.equals(t.index)  # every row forecast once: blocks before `end`, fixed after
+
+
+def test_single_interval_equals_rolling_window_and_union_counts_days_once() -> None:
+    res = residuals("2023-06-01")
+    days = pd.date_range("2025-03-01", "2025-03-20", freq="D", tz=TZ)
+    ends = cm.window_end(days, "solar")
+    end = cm.day_numbers(ends)
+    a, na = cm.shifts(res, days, ends, 60, pool=1)
+    b, nb = cm.shifts_intervals(res, days, [(end - 59, end)], pool=1)
+    pd.testing.assert_frame_equal(a, b)
+    pd.testing.assert_series_equal(na, nb)
+    c, nc = cm.shifts_intervals(res, days, [(end - 59, end), (end - 29, end)], pool=1)
+    pd.testing.assert_frame_equal(a, c)  # overlapping intervals: every residual once
+    pd.testing.assert_series_equal(na, nc)
+
+
+def test_seasonal_interval_is_previous_year_and_never_after_window_end() -> None:
+    days = pd.DatetimeIndex(pd.to_datetime(["2025-03-01", "2025-07-15"]).tz_localize(TZ))
+    ends = cm.window_end(days, "solar")
+    start, end = cm.seasonal_interval(days, ends, 45)
+    as_day = (lambda n: str(np.datetime64(int(n), "D")))
+    assert [as_day(s) for s in start] == ["2024-01-16", "2024-05-31"]
+    assert [as_day(e) for e in end] == ["2024-04-15", "2024-08-29"]
+    late = cm.window_end(days, "wind") - pd.Timedelta(days=330)  # an end inside the season
+    _, cut = cm.seasonal_interval(days, late, 45)
+    assert (cut == cm.day_numbers(late)).all()
+    res = residuals("2023-06-01")
+    sh, n = cm.shifts_intervals(res, days, [(start, end)], pool=0)
+    poisoned = res.copy()
+    poisoned[poisoned.index >= pd.Timestamp("2024-08-30", tz=TZ)] = 1e9
+    sh2, _ = cm.shifts_intervals(poisoned, days, [(start, end)], pool=0)
+    pd.testing.assert_frame_equal(sh, sh2)
+    assert (n == 91).all()

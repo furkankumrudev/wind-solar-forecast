@@ -108,3 +108,20 @@ def test_block_bootstrap_blocks_and_paired_differences() -> None:
     r7 = ds.paired_bootstrap(a + 1, a, 7)
     assert r7["blocks"] == 2 and r7["diff_tl"] == 10
     assert r7["diff_tl_ci_low"] <= 10 <= r7["diff_tl_ci_high"]
+
+
+def test_tau_window_length_is_a_parameter() -> None:
+    idx = pd.date_range("2024-11-01", "2025-03-31 23:00", freq="h", tz=TZ)
+    rng = np.random.default_rng(5)
+    c_short = pd.Series(rng.uniform(1, 100, len(idx)), index=idx)
+    c_surplus = pd.Series(rng.uniform(1, 100, len(idx)), index=idx)
+    day = pd.Timestamp("2025-02-15", tz=TZ)
+    hours = bl.delivery_hours(pd.DatetimeIndex([day]))
+    tau, _, means = dc.estimate_tau(c_short, c_surplus, hours, window=7)
+    sel = (idx.hour == 5) & (idx >= day - pd.Timedelta(days=8)) & (idx < day - pd.Timedelta(days=1))
+    assert sel.sum() == 7
+    assert np.isclose(means["mean_c_short"].iloc[5], c_short[sel].mean())
+    expect = c_surplus[sel].mean() / (c_surplus[sel].mean() + c_short[sel].mean())
+    assert np.isclose(tau.iloc[5], expect)
+    default, _, _ = dc.estimate_tau(c_short, c_surplus, hours)
+    pd.testing.assert_series_equal(default, dc.estimate_tau(c_short, c_surplus, hours, 30)[0])

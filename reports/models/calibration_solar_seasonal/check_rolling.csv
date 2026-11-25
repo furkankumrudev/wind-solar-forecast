@@ -1,0 +1,3 @@
+family,variants_compared,max_abs_diff_pinball_mwh
+lightgbm,18,0.000496065
+linear,18,0.000449026
