@@ -12,9 +12,11 @@ run_linear_quantile for later hours (2025, and for solar also 2024-11 and 2024-1
     crossfit: windows of 30, 60, 90 and 180 days, own hour or hours h - 1 to h + 1 pooled;
     warmup:   the same, with residuals of 2025 only and no shift until the window is full.
 All variants are evaluated on the hours of run_linear_quantile (same days and hours as the
-baselines). Window choice rule: lowest mean absolute reliability deviation; among the variants
-within 0.005 of the lowest, the lowest pinball loss. The rule gives a recommendation only.
-Outputs: reports/models/calibration/ (CSV and PNG).
+baselines). Window choice rule (D-41, 2026-11-25): per model and source, the variant with the
+lowest pinball loss (mean over hours and the 19 levels); the reliability deviation is reported
+as a diagnostic. Outputs: reports/models/calibration/ (CSV and PNG) and, for the decision
+simulation, the uncalibrated forecasts and those of the chosen cross-fit variant in
+data/interim/calibration/ (not committed).
 """
 
 from __future__ import annotations
@@ -38,11 +40,11 @@ from src.models import run_baselines as rb
 from src.models import run_linear_quantile as rl
 
 OUT_DIR = Path("reports/models/calibration")
+FORECAST_DIR = Path("data/interim/calibration")
 CALIBRATED = ("A", "B")
 WINDOWS = (30, 60, 90, 180)
 POOLS = (0, 1)
 SOURCES = ("crossfit", "warmup")
-MARGIN = 0.005
 SMALL_WINDOW = 20  # reported only: share of hours with fewer residuals than this
 LABELS = {"A": "A long", "B": "B"}
 
@@ -99,27 +101,46 @@ def monthly(y: pd.Series, cy: pd.Series, q_norm: pd.DataFrame) -> pd.DataFrame:
 
 
 def recommend(m: pd.DataFrame) -> pd.DataFrame:
-    """Window choice rule per case, track and source."""
+    """Window choice rule per case, track and source: lowest pinball loss (D-41)."""
     rows = []
     for (case, track, source), g in m[m["source"] != "none"].groupby(
             ["case", "track", "source"], sort=False):
-        best = g["reliability_mad"].min()
-        cand = g[g["reliability_mad"] - best < MARGIN]
-        pick = cand.sort_values("pinball_mwh").iloc[0]
+        pick = g.sort_values("pinball_mwh").iloc[0]
+        none = m[(m["case"] == case) & (m["track"] == track) & (m["source"] == "none")].iloc[0]
         rows.append({"case": case, "track": track, "source": source,
                      "window_days": int(pick["window_days"]), "pool_hours": int(pick["pool_hours"]),
-                     "reliability_mad": pick["reliability_mad"], "pinball_mwh": pick["pinball_mwh"],
-                     "lowest_reliability_mad": best, "candidates": len(cand),
-                     "candidate_variants": "; ".join(
-                         f"{int(w)} d, pool {int(p)}" for w, p in
-                         cand[["window_days", "pool_hours"]].to_numpy())})
+                     "pinball_mwh": pick["pinball_mwh"],
+                     "pinball_uncalibrated_mwh": none["pinball_mwh"],
+                     "pinball_change_mwh": pick["pinball_mwh"] - none["pinball_mwh"],
+                     "improves_pinball": bool(pick["pinball_mwh"] < none["pinball_mwh"]),
+                     "reliability_mad": pick["reliability_mad"],
+                     "reliability_mad_uncalibrated": none["reliability_mad"],
+                     "coverage_80": pick["coverage_80"], "coverage_90": pick["coverage_90"]})
     return pd.DataFrame(rows)
+
+
+def save_forecasts(fc: dict[tuple, pd.DataFrame], ctx: dict[str, pd.Series], rec: pd.DataFrame
+                   ) -> None:
+    """Uncalibrated and chosen cross-fit quantiles in MWh with the target, per case and track."""
+    FORECAST_DIR.mkdir(parents=True, exist_ok=True)
+    for _, r in rec[rec["source"] == "crossfit"].iterrows():
+        y, cy = ctx[r["case"]]
+        key = (r["case"], r["track"])
+        uncal = fc[(*key, "none", 0, 0)].mul(cy, axis=0)
+        cal = fc[(*key, "crossfit", r["window_days"], r["pool_hours"])].mul(cy, axis=0)
+        out = pd.concat([y.rename("y_mwh"), cy.rename("capacity_target"),
+                         uncal.add_prefix("uncal_"), cal.add_prefix("cal_")], axis=1)
+        out.columns = [str(c) for c in out.columns]
+        out["cal_window_days"] = int(r["window_days"])
+        out["cal_pool_hours"] = int(r["pool_hours"])
+        out.to_parquet(FORECAST_DIR / f"{r['case']}_{r['track']}.parquet")
 
 
 # ---------------------------------------------------------------- one case
 
 
-def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[str, pd.DataFrame]:
+def run_case(table: pd.DataFrame, base: dict[str, object], case: str
+             ) -> tuple[dict[str, pd.DataFrame], dict[tuple, pd.DataFrame], tuple]:
     oos = {t: out_of_sample(table, case, t, base["train_end"]) for t in CALIBRATED}
     common = base["ev"]
     for q, _ in oos.values():
@@ -128,7 +149,7 @@ def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[st
     days = common.normalize().unique()
     ends = cm.window_end(days, case)
     usable = table["evaluate"] & table["target_norm"].notna()
-    metric_rows, rel_rows, month_rows = [], [], []
+    metric_rows, rel_rows, month_rows, kept = [], [], [], {}
     for track, (q, _) in oos.items():
         keep = usable.reindex(q.index, fill_value=False).to_numpy()
         res = q[keep].rsub(table["target_norm"].reindex(q.index)[keep], axis=0)
@@ -143,6 +164,8 @@ def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[st
                 qc, n = cm.calibrate(q_target, sh), n.reindex(common)
             key = {"case": case, "track": track, "source": source, "window_days": window,
                    "pool_hours": pool}
+            if source != "warmup":
+                kept[(case, track, source, window, pool)] = qc
             m, r = scores(y, cy, qc)
             metric_rows.append({**key, **m, "share_hours_calibrated": float((n > 0).mean()),
                                 "residuals_min": int(n.min()),
@@ -152,14 +175,14 @@ def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[st
             rel_rows.append(r.assign(**key))
             month_rows.append(monthly(y, cy, qc).assign(**key))
     info = pd.concat([i for _, i in oos.values()], ignore_index=True)
-    return {"metrics": pd.DataFrame(metric_rows), "reliability": pd.concat(rel_rows),
-            "monthly": pd.concat(month_rows), "crossfit_info": info}
+    return ({"metrics": pd.DataFrame(metric_rows), "reliability": pd.concat(rel_rows),
+             "monthly": pd.concat(month_rows), "crossfit_info": info}, kept, (y, cy))
 
 
 # ---------------------------------------------------------------- figures
 
 
-CURVES = ["uncalibrated", "calibrated, cross-fit (recommended window)",
+CURVES = ["uncalibrated", "calibrated, cross-fit (chosen window)",
           "calibrated, warm-up (same window and pooling)"]
 
 
@@ -234,13 +257,18 @@ def main() -> int:
     t0 = time.perf_counter()
     master, runs, gap_days = bf.load_inputs()
     out: dict[str, list[pd.DataFrame]] = {}
+    forecasts: dict[tuple, pd.DataFrame] = {}
+    ctx: dict[str, tuple] = {}
     for case in bf.CASES:
         table = bf.build(master, case, runs, gap_days)
         base = rb.baseline_forecasts(master, case, gap_days)
-        for key, t in run_case(table, base, case).items():
+        result, kept, ctx[case] = run_case(table, base, case)
+        forecasts.update(kept)
+        for key, t in result.items():
             out.setdefault(key, []).append(t)
     tables = {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
     tables["recommendation"] = recommend(tables["metrics"])
+    save_forecasts(forecasts, ctx, tables["recommendation"])
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for key, t in tables.items():
         t.to_csv(OUT_DIR / f"{key}.csv", index=False, float_format="%.6g")

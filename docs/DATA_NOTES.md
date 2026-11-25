@@ -857,7 +857,7 @@ Solar B by delivery hour (`crossing_by_hour.csv`):
 
 No network. The test year 2026 was not read (D-38). Raw files unchanged. Code: `src/models/calibration.py` (cross-prediction folds, windows, shifts), `src/models/run_calibration.py` (`python -m src.models.run_calibration`, 295 s). Outputs: `reports/models/calibration/` (`metrics.csv`, `reliability.csv`, `monthly.csv`, `recommendation.csv`, `crossfit_info.csv`, `reliability_before_after.png`, `monthly_coverage.png`). Method: D-41, D-42.
 
-Implementation details chosen by Claude Code (not given in D-41 or D-42; **to confirm**):
+Implementation details chosen by Claude Code (not given in D-41 or D-42; the first five **confirmed by the student on 2026-11-25**; the window choice rule was replaced on the same day, see 21.3):
 
 - The shift of level α is the empirical α quantile of the residuals with linear interpolation (numpy default), without a finite-sample correction such as ceil((n + 1) α) / n.
 - Residuals are y − q of the **sorted** uncalibrated quantiles, on the evaluated hours (solar: daytime hours of D-20) with a known target.
@@ -978,24 +978,26 @@ Implementation details chosen by Claude Code (not given in D-41 or D-42; **to co
 - Solar, cross-fit, own hour: 0.031 to 0.062 of the evaluated hours have no residual in the window and stay uncalibrated; with pooling ±1 hour 0.000 to 0.001. In every solar variant each hour has either no residual or at least 20 (`share_hours_below_20_residuals` equals the uncalibrated share).
 - Wind B, cross-fit: the smallest window has 24 residuals for 30 days (the six D-26 days of 2025 have no forecast).
 
-### 21.3 Window choice rule (`recommendation.csv`)
+### 21.3 Window choice (`recommendation.csv`)
 
-The rule gives a recommendation only; the choice stays with the student.
+Rule since 2026-11-25 (D-41): per model and source, the variant with the lowest pinball loss (mean over hours and the 19 levels); the reliability deviation is a diagnostic. The earlier rule of this section (lowest reliability deviation, then pinball within 0.005) recommended for cross-fit: wind A long 60 d ±1 h, wind B 90 d ±1 h, solar A long 180 d ±1 h, solar B 180 d own hour.
 
-| Case | Track | Source | Window (days) | Pool (± hours) | Reliability MAD | Lowest MAD of the source | Pinball | Candidates within 0.005 |
-|---|---|---|---|---|---|---|---|---|
-| wind | A long | crossfit | 60 | 1 | 0.0077 | 0.0044 | 593.7 | 60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
-| wind | A long | warmup | 60 | 1 | 0.0068 | 0.0068 | 595.1 | 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
-| wind | B | crossfit | 90 | 1 | 0.0135 | 0.0104 | 328.3 | 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1 |
-| wind | B | warmup | 90 | 1 | 0.0173 | 0.0154 | 326.7 | 30 d, pool 0; 30 d, pool 1; 60 d, pool 0; 60 d, pool 1; 90 d, pool 0; 90 d, pool 1 |
-| solar | A long | crossfit | 180 | 1 | 0.0380 | 0.0358 | 497.5 | 180 d, pool 0; 180 d, pool 1 |
-| solar | A long | warmup | 90 | 0 | 0.0416 | 0.0416 | 492.9 | 60 d, pool 0; 90 d, pool 0 |
-| solar | B | crossfit | 180 | 0 | 0.0299 | 0.0257 | 454.2 | 180 d, pool 0; 180 d, pool 1 |
-| solar | B | warmup | 180 | 1 | 0.0742 | 0.0742 | 407.1 | 90 d, pool 1; 180 d, pool 0; 180 d, pool 1 |
+| Case | Track | Source | Window (days) | Pool (± hours) | Pinball | Pinball uncalibrated | Change | Improves pinball | Reliability MAD | MAD uncalibrated | Cover. 80 | Cover. 90 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wind | A long | crossfit | 60 | 1 | 593.7 | 592.0 | +1.7 | no | 0.0077 | 0.0125 | 0.777 | 0.877 |
+| wind | A long | warmup | 60 | 1 | 595.1 | 592.0 | +3.0 | no | 0.0068 | 0.0125 | 0.790 | 0.891 |
+| wind | B | crossfit | 180 | 1 | 328.2 | 338.4 | -10.2 | yes | 0.0323 | 0.0659 | 0.793 | 0.895 |
+| wind | B | warmup | 90 | 1 | 326.7 | 338.4 | -11.8 | yes | 0.0173 | 0.0659 | 0.782 | 0.885 |
+| solar | A long | crossfit | 90 | 1 | 488.0 | 466.8 | +21.2 | no | 0.0557 | 0.1238 | 0.672 | 0.783 |
+| solar | A long | warmup | 90 | 1 | 489.0 | 466.8 | +22.2 | no | 0.0484 | 0.1238 | 0.695 | 0.816 |
+| solar | B | crossfit | 30 | 1 | 434.6 | 399.1 | +35.5 | no | 0.0726 | 0.0696 | 0.573 | 0.698 |
+| solar | B | warmup | 180 | 1 | 407.1 | 399.1 | +8.1 | no | 0.0742 | 0.0696 | 0.708 | 0.816 |
+
+The decision simulation (section 22) uses the cross-fit rows.
 
 ### 21.4 Monthly coverage of the 80 percent interval (`monthly.csv`)
 
-Uncalibrated, recommended cross-fit variant and warm-up with the same window and pooling (all variants in `monthly.csv`; figure `monthly_coverage.png`).
+Uncalibrated, chosen cross-fit variant and warm-up with the same window and pooling (all variants in `monthly.csv`; figure `monthly_coverage.png`).
 
 | Case | Track | Variant | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1003,15 +1005,144 @@ Uncalibrated, recommended cross-fit variant and warm-up with the same window and
 | wind | A long | cross-fit 60 d, ±1 h | 0.90 | 0.72 | 0.73 | 0.76 | 0.71 | 0.79 | 0.74 | 0.79 | 0.78 | 0.78 | 0.83 | 0.78 |
 | wind | A long | warm-up 60 d, ±1 h | 0.93 | 0.85 | 0.74 | 0.76 | 0.71 | 0.79 | 0.74 | 0.79 | 0.78 | 0.78 | 0.83 | 0.78 |
 | wind | B | none | 0.81 | 0.75 | 0.83 | 0.65 | 0.75 | 0.72 | 0.76 | 0.69 | 0.70 | 0.75 | 0.80 | 0.64 |
-| wind | B | cross-fit 90 d, ±1 h | 0.85 | 0.80 | 0.85 | 0.70 | 0.79 | 0.81 | 0.82 | 0.77 | 0.75 | 0.78 | 0.86 | 0.70 |
-| wind | B | warm-up 90 d, ±1 h | 0.81 | 0.75 | 0.83 | 0.70 | 0.79 | 0.81 | 0.82 | 0.77 | 0.75 | 0.78 | 0.86 | 0.70 |
+| wind | B | cross-fit 180 d, ±1 h | 0.84 | 0.80 | 0.87 | 0.72 | 0.79 | 0.78 | 0.80 | 0.78 | 0.81 | 0.79 | 0.85 | 0.70 |
+| wind | B | warm-up 180 d, ±1 h | 0.81 | 0.75 | 0.83 | 0.65 | 0.75 | 0.72 | 0.80 | 0.78 | 0.81 | 0.79 | 0.85 | 0.70 |
 | solar | A long | none | 0.84 | 0.85 | 0.57 | 0.72 | 0.73 | 0.46 | 0.81 | 0.93 | 0.83 | 0.72 | 0.96 | 0.89 |
-| solar | A long | cross-fit 180 d, ±1 h | 0.84 | 0.83 | 0.57 | 0.72 | 0.71 | 0.55 | 0.76 | 0.58 | 0.58 | 0.70 | 0.87 | 0.78 |
-| solar | A long | warm-up 180 d, ±1 h | 0.84 | 0.85 | 0.57 | 0.72 | 0.73 | 0.46 | 0.81 | 0.59 | 0.58 | 0.70 | 0.87 | 0.78 |
+| solar | A long | cross-fit 90 d, ±1 h | 0.85 | 0.84 | 0.45 | 0.58 | 0.58 | 0.69 | 0.80 | 0.50 | 0.54 | 0.69 | 0.81 | 0.81 |
+| solar | A long | warm-up 90 d, ±1 h | 0.84 | 0.85 | 0.57 | 0.72 | 0.59 | 0.69 | 0.80 | 0.50 | 0.54 | 0.69 | 0.81 | 0.81 |
 | solar | B | none | 0.56 | 0.77 | 0.69 | 0.73 | 0.83 | 0.86 | 0.84 | 0.84 | 0.79 | 0.64 | 0.54 | 0.28 |
-| solar | B | cross-fit 180 d, own hour | 0.64 | 0.94 | 0.76 | 0.78 | 0.84 | 0.56 | 0.78 | 0.86 | 0.79 | 0.61 | 0.49 | 0.27 |
-| solar | B | warm-up 180 d, own hour | 0.56 | 0.77 | 0.69 | 0.73 | 0.83 | 0.86 | 0.84 | 0.84 | 0.79 | 0.61 | 0.49 | 0.27 |
+| solar | B | cross-fit 30 d, ±1 h | 0.92 | 0.59 | 0.44 | 0.52 | 0.68 | 0.81 | 0.60 | 0.22 | 0.72 | 0.36 | 0.49 | 0.46 |
+| solar | B | warm-up 30 d, ±1 h | 0.56 | 0.77 | 0.45 | 0.52 | 0.68 | 0.81 | 0.60 | 0.22 | 0.72 | 0.36 | 0.49 | 0.46 |
 
 **Not verified:**
 
 - The reasons for the differences between variants and months. Nothing was tested to explain them.
+
+## 22. Decision simulation on the validation year (2026-11-25)
+
+No network. The test year 2026 was not read: prices are read from 2024-11-01 (for the τ window of early 2025) to 2025-12-31 (D-38). Raw files unchanged. Setup: D-46 (cost, τ, arms), D-43 (bid at τ), D-45 (these are **validation results**). Code: `src/decision/costs.py`, `src/decision/simulate.py` (`python -m src.decision.simulate`, after `python -m src.models.run_calibration`, which writes the forecasts to `data/interim/calibration/`, not committed). Outputs: `reports/decision/` (`totals.csv`, `bootstrap.csv`, `monthly.csv`, `system_status.csv`, `checks.csv`, `tau_by_hour.csv`, `tau_summary.csv`, `cost_reduction.png`, `monthly_reduction.png`, `tau_distribution.png`).
+
+Implementation details chosen by Claude Code (**to confirm**):
+
+- Oracle τ in the hours where c_short and c_surplus are both ≤ 0: 0.5 (the same rule as for the estimated τ, D-46). In 2025 these are the 42 hours where PTF and all imbalance prices are 0, so the cost is 0 for any bid.
+- EUR: daily rate = median of PTF / PTF_EUR over the hours of the day with PTF_EUR ≥ 1 (PTF_EUR has two decimals; with all hours the ratio spread up to 26 percent within a day). Cost in EUR = hourly cost / daily rate.
+- Bids below zero are not clipped; their number is reported.
+- Bootstrap: percentile intervals; 1000 resamples of the 359 delivery days, seed 20251125, the same resampled days for every arm of a model.
+
+### 22.1 Checks (`checks.csv`)
+
+**Verified (script output):**
+
+- Identity cost = (c_short + c_surplus) · pinball_τ(y − b): largest absolute difference over all arms and models 1.1e-08 TL, in the hours where c_short + c_surplus ≠ 0. In the 42 hours with c_short + c_surplus = 0 the cost is 0 in every arm.
+- Hours with zero or negative prices among the evaluated hours (no price is negative in 2025):
+
+| Case | Hours | PTF ≤ 0 | SMF ≤ 0 | p_pos ≤ 0 | p_neg ≤ 0 | c_short ≤ 0 | c_surplus ≤ 0 |
+|---|---|---|---|---|---|---|---|
+| wind | 8,616 | 42 | 365 | 365 | 42 | 42 | 42 |
+| solar | 3,976 | 42 | 362 | 362 | 42 | 42 | 42 |
+
+- Estimated τ: missing in 0 hours; clipped by the rule of D-46 (a 30-day mean ≤ 0) in 0 hours; outside 0.05 to 0.95 in 0.000 of the hours, so no bid at the estimated τ was clipped.
+- Oracle τ: both costs ≤ 0 in 42 hours (τ = 0.5); outside 0.05 to 0.95 (clipped to the end level for the bid) in 0.176 of the wind hours and 0.300 of the solar hours.
+- EUR rate: largest relative spread of PTF / PTF_EUR within a day (hours with PTF_EUR ≥ 1): 0.0049; days without a rate: 0.
+
+### 22.2 Totals by arm (`totals.csv`)
+
+Cost in million TL and million EUR. Reduction = 1 − cost of the arm / cost of median_uncal. The window of the calibrated arms is the cross-fit choice of 21.3.
+
+| Case | Track (window) | Arm | Cost (M TL) | Cost (M EUR) | TL per MWh | Share of PTF revenue | Difference vs median_uncal (M TL) | Reduction | Share of hours τ clipped | Hours bid < 0 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| wind | A long (60 d, ±1 h) | median_uncal | 4,108.7 | 93.13 | 108.0 | 0.0419 | +0.0 | +0.0000 | 0.000 | 0 |
+| wind | A long (60 d, ±1 h) | tau_uncal | 4,105.9 | 92.64 | 108.0 | 0.0419 | -2.8 | +0.0007 | 0.000 | 0 |
+| wind | A long (60 d, ±1 h) | tau_cal | 4,084.1 | 92.20 | 107.4 | 0.0417 | -24.6 | +0.0060 | 0.000 | 0 |
+| wind | A long (60 d, ±1 h) | oracle_cal | 1,845.9 | 41.58 | 48.5 | 0.0188 | -2,262.8 | +0.5507 | 0.176 | 2 |
+| wind | A long (60 d, ±1 h) | median_cal | 4,184.4 | 94.98 | 110.0 | 0.0427 | +75.7 | -0.0184 | 0.000 | 0 |
+| wind | B (180 d, ±1 h) | median_uncal | 2,826.2 | 63.81 | 74.3 | 0.0288 | +0.0 | +0.0000 | 0.000 | 10 |
+| wind | B (180 d, ±1 h) | tau_uncal | 2,739.0 | 61.92 | 72.0 | 0.0280 | -87.1 | +0.0308 | 0.000 | 8 |
+| wind | B (180 d, ±1 h) | tau_cal | 2,670.7 | 60.57 | 70.2 | 0.0273 | -155.4 | +0.0550 | 0.000 | 5 |
+| wind | B (180 d, ±1 h) | oracle_cal | 1,049.1 | 23.64 | 27.6 | 0.0107 | -1,777.1 | +0.6288 | 0.176 | 49 |
+| wind | B (180 d, ±1 h) | median_cal | 2,706.6 | 61.43 | 71.2 | 0.0276 | -119.5 | +0.0423 | 0.000 | 4 |
+| solar | A long (90 d, ±1 h) | median_uncal | 2,507.6 | 58.67 | 73.2 | 0.0353 | +0.0 | +0.0000 | 0.000 | 21 |
+| solar | A long (90 d, ±1 h) | tau_uncal | 2,341.4 | 53.93 | 68.4 | 0.0330 | -166.2 | +0.0663 | 0.000 | 17 |
+| solar | A long (90 d, ±1 h) | tau_cal | 2,362.4 | 54.28 | 69.0 | 0.0333 | -145.2 | +0.0579 | 0.000 | 8 |
+| solar | A long (90 d, ±1 h) | oracle_cal | 739.8 | 16.85 | 21.6 | 0.0104 | -1,767.8 | +0.7050 | 0.300 | 26 |
+| solar | A long (90 d, ±1 h) | median_cal | 2,545.8 | 59.30 | 74.3 | 0.0359 | +38.2 | -0.0152 | 0.000 | 11 |
+| solar | B (30 d, ±1 h) | median_uncal | 1,769.2 | 40.68 | 51.7 | 0.0249 | +0.0 | +0.0000 | 0.000 | 0 |
+| solar | B (30 d, ±1 h) | tau_uncal | 1,789.8 | 41.03 | 52.3 | 0.0252 | +20.7 | -0.0117 | 0.000 | 0 |
+| solar | B (30 d, ±1 h) | tau_cal | 1,985.7 | 45.67 | 58.0 | 0.0280 | +216.6 | -0.1224 | 0.000 | 8 |
+| solar | B (30 d, ±1 h) | oracle_cal | 692.0 | 15.75 | 20.2 | 0.0098 | -1,077.2 | +0.6088 | 0.300 | 11 |
+| solar | B (30 d, ±1 h) | median_cal | 2,222.1 | 51.81 | 64.9 | 0.0313 | +452.9 | -0.2560 | 0.000 | 9 |
+
+### 22.3 Paired bootstrap over delivery days (`bootstrap.csv`)
+
+| Case | Track | Arm | Against | Difference (M TL) | 95% interval (M TL) | Reduction | 95% interval |
+|---|---|---|---|---|---|---|---|
+| wind | A long | tau_uncal | median_uncal | -2.8 | -187.1 to +184.2 | +0.0007 | -0.0475 to +0.0425 |
+| wind | A long | tau_cal | median_uncal | -24.6 | -189.6 to +152.1 | +0.0060 | -0.0393 to +0.0441 |
+| wind | A long | oracle_cal | median_uncal | -2,262.8 | -2,715.3 to -1,848.2 | +0.5507 | +0.5020 to +0.5908 |
+| wind | A long | median_cal | median_uncal | +75.7 | -31.6 to +186.3 | -0.0184 | -0.0450 to +0.0084 |
+| wind | A long | tau_cal | tau_uncal | -21.8 | -125.9 to +82.3 | +0.0053 | -0.0200 to +0.0302 |
+| wind | B | tau_uncal | median_uncal | -87.1 | -166.6 to -7.3 | +0.0308 | +0.0026 to +0.0568 |
+| wind | B | tau_cal | median_uncal | -155.4 | -263.2 to -41.6 | +0.0550 | +0.0149 to +0.0890 |
+| wind | B | oracle_cal | median_uncal | -1,777.1 | -2,037.5 to -1,499.2 | +0.6288 | +0.5926 to +0.6570 |
+| wind | B | median_cal | median_uncal | -119.5 | -177.4 to -58.2 | +0.0423 | +0.0218 to +0.0610 |
+| wind | B | tau_cal | tau_uncal | -68.3 | -121.5 to -11.9 | +0.0249 | +0.0046 to +0.0427 |
+| solar | A long | tau_uncal | median_uncal | -166.2 | -313.8 to -29.4 | +0.0663 | +0.0120 to +0.1187 |
+| solar | A long | tau_cal | median_uncal | -145.2 | -334.9 to +34.4 | +0.0579 | -0.0129 to +0.1292 |
+| solar | A long | oracle_cal | median_uncal | -1,767.8 | -2,038.8 to -1,517.4 | +0.7050 | +0.6701 to +0.7363 |
+| solar | A long | median_cal | median_uncal | +38.2 | -107.7 to +169.5 | -0.0152 | -0.0692 to +0.0375 |
+| solar | A long | tau_cal | tau_uncal | +21.0 | -125.4 to +151.3 | -0.0090 | -0.0661 to +0.0518 |
+| solar | B | tau_uncal | median_uncal | +20.7 | -80.3 to +117.0 | -0.0117 | -0.0669 to +0.0460 |
+| solar | B | tau_cal | median_uncal | +216.6 | +107.8 to +322.6 | -0.1224 | -0.1829 to -0.0601 |
+| solar | B | oracle_cal | median_uncal | -1,077.2 | -1,241.0 to -929.9 | +0.6088 | +0.5696 to +0.6491 |
+| solar | B | median_cal | median_uncal | +452.9 | +298.7 to +606.0 | -0.2560 | -0.3425 to -0.1694 |
+| solar | B | tau_cal | tau_uncal | +195.9 | +54.7 to +336.7 | -0.1094 | -0.1943 to -0.0305 |
+
+### 22.4 Monthly reduction against median_uncal (`monthly.csv`)
+
+| Case | Track | Arm | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wind | A long | tau_uncal | +0.09 | +0.02 | +0.07 | -0.01 | +0.03 | -0.02 | -0.11 | -0.00 | +0.01 | -0.03 | -0.12 | +0.00 |
+| wind | A long | tau_cal | +0.11 | +0.01 | +0.04 | -0.03 | +0.03 | +0.01 | -0.03 | +0.13 | -0.02 | -0.05 | -0.08 | -0.06 |
+| wind | A long | oracle_cal | +0.62 | +0.35 | +0.68 | +0.59 | +0.63 | +0.52 | +0.39 | +0.65 | +0.43 | +0.53 | +0.55 | +0.50 |
+| wind | B | tau_uncal | +0.07 | -0.02 | -0.01 | -0.02 | +0.03 | +0.06 | -0.10 | +0.02 | +0.14 | +0.09 | +0.11 | +0.00 |
+| wind | B | tau_cal | +0.07 | -0.00 | -0.05 | -0.02 | +0.02 | +0.04 | -0.13 | +0.07 | +0.21 | +0.16 | +0.11 | +0.11 |
+| wind | B | oracle_cal | +0.67 | +0.52 | +0.67 | +0.66 | +0.68 | +0.66 | +0.45 | +0.65 | +0.61 | +0.69 | +0.58 | +0.59 |
+| solar | A long | tau_uncal | +0.31 | +0.29 | +0.17 | -0.01 | +0.05 | -0.02 | -0.45 | -0.24 | +0.03 | -0.01 | +0.00 | -0.07 |
+| solar | A long | tau_cal | +0.35 | +0.30 | +0.13 | -0.01 | +0.06 | +0.27 | -0.01 | -0.89 | -0.98 | +0.11 | +0.03 | -0.05 |
+| solar | A long | oracle_cal | +0.83 | +0.79 | +0.74 | +0.74 | +0.75 | +0.72 | +0.48 | +0.02 | +0.23 | +0.66 | +0.80 | +0.72 |
+| solar | B | tau_uncal | +0.11 | -0.15 | +0.07 | -0.04 | -0.03 | -0.06 | +0.02 | +0.12 | -0.02 | +0.01 | -0.16 | -0.00 |
+| solar | B | tau_cal | +0.14 | -0.30 | -0.20 | -0.15 | -0.08 | -0.25 | -0.35 | -0.72 | +0.05 | -0.11 | -0.02 | +0.05 |
+| solar | B | oracle_cal | +0.81 | +0.50 | +0.62 | +0.66 | +0.68 | +0.63 | +0.22 | -0.13 | +0.67 | +0.62 | +0.67 | +0.62 |
+
+### 22.5 Reduction against median_uncal by system status (`system_status.csv`)
+
+| Case | Track | System status | Hours | tau_uncal | tau_cal | oracle_cal | median_cal |
+|---|---|---|---|---|---|---|---|
+| wind | A long | balanced | 203 | -0.1345 | -0.0988 | +0.0189 | +0.0189 |
+| wind | A long | energy_deficit | 5,567 | -0.2819 | -0.2288 | +0.3152 | -0.0235 |
+| wind | A long | energy_surplus | 2,846 | +0.1710 | +0.1475 | +0.6961 | -0.0157 |
+| wind | B | balanced | 203 | -0.0487 | -0.0776 | +0.0031 | +0.0031 |
+| wind | B | energy_deficit | 5,567 | -0.1624 | -0.2616 | +0.3756 | -0.0450 |
+| wind | B | energy_surplus | 2,846 | +0.1272 | +0.2128 | +0.7587 | +0.0858 |
+| solar | A long | balanced | 34 | +0.0726 | -0.0526 | -0.0658 | -0.0658 |
+| solar | A long | energy_deficit | 2,402 | -0.2235 | -0.7491 | +0.3792 | -0.5720 |
+| solar | A long | energy_surplus | 1,540 | +0.1801 | +0.3750 | +0.8338 | +0.2035 |
+| solar | B | balanced | 34 | -0.1096 | -0.1318 | -0.2881 | -0.2881 |
+| solar | B | energy_deficit | 2,402 | -0.2212 | -0.0199 | +0.6163 | +0.0554 |
+| solar | B | energy_surplus | 1,540 | +0.2327 | -0.2418 | +0.6017 | -0.6190 |
+
+### 22.6 Distribution of τ (`tau_summary.csv`, `tau_by_hour.csv`, `tau_distribution.png`)
+
+| Case | τ | Mean | 5% | 25% | Median | 75% | 95% |
+|---|---|---|---|---|---|---|---|
+| wind | tau_hat | 0.567 | 0.311 | 0.484 | 0.578 | 0.667 | 0.776 |
+| wind | tau_oracle | 0.500 | 0.052 | 0.202 | 0.500 | 0.884 | 0.965 |
+| solar | tau_hat | 0.557 | 0.283 | 0.444 | 0.571 | 0.683 | 0.788 |
+| solar | tau_oracle | 0.512 | 0.034 | 0.161 | 0.500 | 0.936 | 0.971 |
+
+- Wind hours, mean estimated τ by delivery hour: 0.482 (hour 15) to 0.699 (hour 0); mean oracle τ: 0.452 to 0.568.
+
+**Not verified:**
+
+- The publication time of the imbalance prices. The τ window ending on D-2 is a cautious assumption (D-46).
+- The reasons for the differences between arms, models and months. Nothing was tested to explain them.
