@@ -4,7 +4,7 @@ Course project (Mathematical Engineering, Multidisciplinary Design Project).
 
 **Research question:** Do calibrated probabilistic forecast intervals reduce the imbalance cost of day-ahead bidding compared with a single point forecast?
 
-Main case: hourly wind generation in Türkiye. Second case: solar generation (daytime hours only). Data: EPIAS Transparency Platform (generation, day-ahead price, imbalance prices).
+Main case: hourly wind generation in Türkiye. Second case: solar generation (daytime hours only). Data: EPIAS Transparency Platform (generation, day-ahead price, imbalance prices) and Open-Meteo weather forecasts (ECMWF IFS single runs). Models: simple baselines, linear quantile regression and LightGBM quantile models, with and without weather forecasts, quantile-level conformal calibration, and a decision simulation of the imbalance cost of day-ahead bids.
 
 This is a course project and a retrospective analysis. It is not a real trading system and gives no investment advice.
 
@@ -14,13 +14,46 @@ This is a course project and a retrospective analysis. It is not a real trading 
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env   # then fill in EPTR_USERNAME and EPTR_PASSWORD
+copy .env.example .env   # then fill in EPTR_USERNAME and EPTR_PASSWORD (EPIAS account)
 ```
+
+`.env` holds the EPIAS credentials and is never committed. The weather API needs no key.
+
+## Data
+
+The `data/` folder is **not** in this repository (raw downloads, intermediate files and the hourly master table are ignored by git). All data are rebuilt with the scripts, in this order:
+
+```
+python -m src.data.fetch_epias --services gen mcp imb lep cons uevm --start 2020-01 --end 2026-09
+python -m src.data.fetch_epias --services kgup eak --start 2020-01 --end 2026-09
+python -m src.data.fetch_weather --start 2024-03 --end 2026-09
+python -m src.data.build_master
+python -m src.features.build_features
+python -m src.models.run_baselines
+python -m src.models.run_linear_quantile
+python -m src.models.run_lightgbm
+python -m src.models.run_calibration --family linear
+python -m src.models.run_calibration --family lightgbm
+python -m src.decision.simulate
+```
+
+Downloads are saved as monthly raw files and checked by row count (`reports/data_audit/fetch_log.csv`). Results (tables and figures) are written to `reports/`, which is in the repository. Until the end of the project, the model scripts read data up to 2025 only; the test year 2026 is used once at the end (`docs/DECISIONS.md`, D-38).
 
 ## Layout
 
-See `docs/PLAN.md` for the plan, `docs/DECISIONS.md` for decisions and `docs/DATA_NOTES.md` for data notes.
+- `src/data/`: download, audits, master table, weather alignment.
+- `src/features/`: information set at the forecast origin, capacity normalization, feature table.
+- `src/models/`: baselines, linear quantile regression, LightGBM, calibration.
+- `src/decision/`: imbalance cost and decision simulation.
+- `src/evaluation/`: reliability and crossing of quantiles.
+- `tests/`: `pytest` tests (data checks, leakage, quantile order, decision functions).
+- `reports/`: tables and figures produced by the scripts.
+- `docs/`: `PLAN.md` (plan), `FORECAST_SETUP.md` (what is forecast, when and with which information), `DECISIONS.md` (decisions), `DATA_NOTES.md` (data notes and results), `AI_USAGE.md` (use of AI tools).
 
 ## Status
 
-Stage 1 (data) not started.
+Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration and decision simulation are done. Not done yet: the test year 2026, the solar daytime sensitivity check, the dashboard and the report.
+
+## Attribution
+
+Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the underlying forecasts are ECMWF IFS runs. Changes made: forecasts were shifted in time to match the generation hours, averaged over locations and transformed (for example the cube of the wind speed); see `docs/DATA_NOTES.md` sections 13 to 17. Generation and price data from the EPIAS Transparency Platform.
