@@ -1,10 +1,11 @@
-"""Quantile-level conformal calibration of the linear quantile regression on the validation
-year 2025 (D-41, D-42). No network.
+"""Quantile-level conformal calibration on the validation year 2025 (D-41, D-42). No network.
 
 Usage:
-    python -m src.models.run_calibration
+    python -m src.models.run_calibration [--family linear|lightgbm] [--block-months N]
 
-Models: tracks A (long) and B of src/models/run_linear_quantile.py, wind and solar. The test
+Models: tracks A (long) and B, wind and solar, of the linear quantile regression
+(src/models/run_linear_quantile.py, monthly blocks) or of LightGBM (src/models/run_lightgbm.py,
+settings and trees from reports/models/lightgbm/chosen_params.csv, D-47). The test
 year 2026 is not read (D-38). Out-of-sample forecasts (src/models/calibration.py): blocked
 cross-prediction for delivery hours before the end of training, the fixed model of
 run_linear_quantile for later hours (2025, and for solar also 2024-11 and 2024-12). Variants:
@@ -14,13 +15,15 @@ run_linear_quantile for later hours (2025, and for solar also 2024-11 and 2024-1
 All variants are evaluated on the hours of run_linear_quantile (same days and hours as the
 baselines). Window choice rule (D-41, 2026-11-25): per model and source, the variant with the
 lowest pinball loss (mean over hours and the 19 levels); the reliability deviation is reported
-as a diagnostic. Outputs: reports/models/calibration/ (CSV and PNG) and, for the decision
-simulation, the uncalibrated forecasts and those of the chosen cross-fit variant in
-data/interim/calibration/ (not committed).
+as a diagnostic. Outputs: reports/models/calibration/ (linear) or
+reports/models/calibration_lightgbm/ (CSV and PNG) and, for the decision simulation, the
+uncalibrated forecasts and those of the chosen cross-fit variant in
+data/interim/calibration/<family>_<case>_<track>.parquet (not committed).
 """
 
 from __future__ import annotations
 
+import argparse
 import time
 from pathlib import Path
 
@@ -36,10 +39,15 @@ from src.evaluation import reliability as rel
 from src.features import build_features as bf
 from src.models import baselines as bl
 from src.models import calibration as cm
+from src.models import lightgbm_quantile as lq
 from src.models import run_baselines as rb
+from src.models import run_lightgbm as rg
 from src.models import run_linear_quantile as rl
 
-OUT_DIR = Path("reports/models/calibration")
+OUT_DIRS = {"linear": Path("reports/models/calibration"),
+            "lightgbm": Path("reports/models/calibration_lightgbm")}
+OUT_DIR = OUT_DIRS["linear"]
+FAMILY_LABELS = {"linear": "linear quantile regression", "lightgbm": "LightGBM"}
 FORECAST_DIR = Path("data/interim/calibration")
 CALIBRATED = ("A", "B")
 WINDOWS = (30, 60, 90, 180)
@@ -52,30 +60,54 @@ LABELS = {"A": "A long", "B": "B"}
 # ---------------------------------------------------------------- out-of-sample forecasts
 
 
-def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp
+def fit_model(family: str, train: pd.DataFrame, case: str, track: str
+              ) -> tuple[object, bool]:
+    """A fitted model of the family and whether every level converged."""
+    if family == "linear":
+        stats, coefs, solver = rl.fit_quantiles(train, rl.columns(case, rl.TRACKS[track][0]))
+        return (stats, coefs), all(s["converged"] for s in solver)
+    if family == "lightgbm":
+        params, trees = rg.load_params(case, track)
+        return lq.fit_quantiles(train, rl.columns(case, track), params, trees), True
+    raise ValueError(f"unknown family {family}")
+
+
+def predict_model(family: str, model: object, df: pd.DataFrame, case: str, track: str
+                  ) -> pd.DataFrame:
+    if family == "linear":
+        return rl.predict_raw(df, *model)
+    return lq.predict_raw(df, model, rl.columns(case, track))
+
+
+def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
+                  family: str = "linear", block_months: int = 1
                   ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Sorted normalized quantiles for every row of the track up to 2025-12-31 and one info
     row per fitted model."""
-    cols = rl.columns(case, rl.TRACKS[track][0])
     ok = rl.track_rows(table, case, track)
     train = table[ok & table["target_norm"].notna() & (table.index < train_end)]
     before = table[ok & (table.index < train_end)]
     later = table[ok & (table.index >= train_end)]
 
-    def info(block: str, fit_rows: pd.DataFrame, pred: pd.DataFrame, solver: list) -> dict:
-        return {"case": case, "track": track, "block": block, "training_rows": len(fit_rows),
+    def info(block: str, fit_rows: pd.DataFrame, pred: pd.DataFrame, converged: bool,
+             seconds: float) -> dict:
+        return {"case": case, "track": track, "family": family, "block": block,
+                "block_months": block_months, "training_rows": len(fit_rows),
                 "training_first": str(fit_rows.index.min()),
                 "training_last": str(fit_rows.index.max()), "predicted_rows": len(pred),
-                "all_converged": all(s["converged"] for s in solver)}
+                "all_converged": converged, "fit_seconds": round(seconds, 2)}
 
-    stats, coefs, solver = rl.fit_quantiles(train, cols)
-    parts, rows = [rl.predict_raw(later, stats, coefs)], [info("fixed", train, later, solver)]
-    for start, end, mask in cm.block_folds(train.index):
+    t0 = time.perf_counter()
+    model, conv = fit_model(family, train, case, track)
+    parts = [predict_model(family, model, later, case, track)]
+    rows = [info("fixed", train, later, conv, time.perf_counter() - t0)]
+    for start, end, mask in cm.block_folds(train.index, months=block_months):
+        t0 = time.perf_counter()
         fit_rows = train[mask]
         pred = before[(before.index >= start) & (before.index < end)]
-        s, c, solver = rl.fit_quantiles(fit_rows, cols)
-        parts.append(rl.predict_raw(pred, s, c))
-        rows.append(info(start.strftime("%Y-%m"), fit_rows, pred, solver))
+        model, conv = fit_model(family, fit_rows, case, track)
+        parts.append(predict_model(family, model, pred, case, track))
+        rows.append(info(start.strftime("%Y-%m"), fit_rows, pred, conv, time.perf_counter() - t0))
     raw = pd.concat(parts).sort_index()
     q = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=raw.index, columns=raw.columns)
     return q, pd.DataFrame(rows)
@@ -119,8 +151,8 @@ def recommend(m: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def save_forecasts(fc: dict[tuple, pd.DataFrame], ctx: dict[str, pd.Series], rec: pd.DataFrame
-                   ) -> None:
+def save_forecasts(fc: dict[tuple, pd.DataFrame], ctx: dict[str, pd.Series], rec: pd.DataFrame,
+                   family: str = "linear") -> None:
     """Uncalibrated and chosen cross-fit quantiles in MWh with the target, per case and track."""
     FORECAST_DIR.mkdir(parents=True, exist_ok=True)
     for _, r in rec[rec["source"] == "crossfit"].iterrows():
@@ -133,15 +165,17 @@ def save_forecasts(fc: dict[tuple, pd.DataFrame], ctx: dict[str, pd.Series], rec
         out.columns = [str(c) for c in out.columns]
         out["cal_window_days"] = int(r["window_days"])
         out["cal_pool_hours"] = int(r["pool_hours"])
-        out.to_parquet(FORECAST_DIR / f"{r['case']}_{r['track']}.parquet")
+        out.to_parquet(FORECAST_DIR / f"{family}_{r['case']}_{r['track']}.parquet")
 
 
 # ---------------------------------------------------------------- one case
 
 
-def run_case(table: pd.DataFrame, base: dict[str, object], case: str
+def run_case(table: pd.DataFrame, base: dict[str, object], case: str, family: str = "linear",
+             block_months: int = 1
              ) -> tuple[dict[str, pd.DataFrame], dict[tuple, pd.DataFrame], tuple]:
-    oos = {t: out_of_sample(table, case, t, base["train_end"]) for t in CALIBRATED}
+    oos = {t: out_of_sample(table, case, t, base["train_end"], family, block_months)
+           for t in CALIBRATED}
     common = base["ev"]
     for q, _ in oos.values():
         common = common.intersection(q.index)
@@ -202,7 +236,8 @@ def picked(frame: pd.DataFrame, rec: pd.DataFrame, case: str, track: str
 PANELS = [(c, t) for c in bf.CASES for t in CALIBRATED]
 
 
-def reliability_plot(r: pd.DataFrame, rec: pd.DataFrame) -> None:
+def reliability_plot(r: pd.DataFrame, rec: pd.DataFrame, out_dir: Path = OUT_DIR,
+                     family: str = "linear") -> None:
     fig, axes = plt.subplots(2, len(PANELS), figsize=(16, 7.6), sharex=True)
     for j, (case, track) in enumerate(PANELS):
         top, bottom = axes[0, j], axes[1, j]
@@ -222,12 +257,14 @@ def reliability_plot(r: pd.DataFrame, rec: pd.DataFrame) -> None:
                   "Observed share minus level" if j == 0 else "")
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, fontsize=9, ncol=3, loc="lower center")
-    fig.suptitle("Reliability before and after calibration, validation 2025 (dashed: ideal)",
+    fig.suptitle(f"Reliability before and after calibration, {FAMILY_LABELS[family]}, "
+                 "validation 2025 (dashed: ideal)",
                  color=eda.INK, x=0.01, ha="left", fontsize=12)
-    eda.save(fig, "reliability_before_after.png", OUT_DIR, rect=(0, 0.04, 1, 1))
+    eda.save(fig, "reliability_before_after.png", out_dir, rect=(0, 0.04, 1, 1))
 
 
-def monthly_plot(mo: pd.DataFrame, rec: pd.DataFrame) -> None:
+def monthly_plot(mo: pd.DataFrame, rec: pd.DataFrame, out_dir: Path = OUT_DIR,
+                 family: str = "linear") -> None:
     fig, axes = plt.subplots(2, len(PANELS), figsize=(16, 7.2), sharex=True)
     for j, (case, track) in enumerate(PANELS):
         for k, width in enumerate(bl.INTERVALS):
@@ -245,15 +282,21 @@ def monthly_plot(mo: pd.DataFrame, rec: pd.DataFrame) -> None:
                              loc="left", fontsize=10)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, fontsize=9, ncol=3, loc="lower center")
-    fig.suptitle("Monthly interval coverage, validation 2025 (dashed: nominal)", color=eda.INK,
+    fig.suptitle(f"Monthly interval coverage, {FAMILY_LABELS[family]}, validation 2025 "
+                 "(dashed: nominal)", color=eda.INK,
                  x=0.01, ha="left", fontsize=12)
-    eda.save(fig, "monthly_coverage.png", OUT_DIR, rect=(0, 0.04, 1, 1))
+    eda.save(fig, "monthly_coverage.png", out_dir, rect=(0, 0.04, 1, 1))
 
 
 # ---------------------------------------------------------------- main
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--family", choices=sorted(OUT_DIRS), default="linear")
+    parser.add_argument("--block-months", type=int, default=1, choices=(1, 3))
+    args = parser.parse_args()
+    out_dir = OUT_DIRS[args.family]
     t0 = time.perf_counter()
     master, runs, gap_days = bf.load_inputs()
     out: dict[str, list[pd.DataFrame]] = {}
@@ -262,18 +305,18 @@ def main() -> int:
     for case in bf.CASES:
         table = bf.build(master, case, runs, gap_days)
         base = rb.baseline_forecasts(master, case, gap_days)
-        result, kept, ctx[case] = run_case(table, base, case)
+        result, kept, ctx[case] = run_case(table, base, case, args.family, args.block_months)
         forecasts.update(kept)
         for key, t in result.items():
             out.setdefault(key, []).append(t)
     tables = {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
     tables["recommendation"] = recommend(tables["metrics"])
-    save_forecasts(forecasts, ctx, tables["recommendation"])
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    save_forecasts(forecasts, ctx, tables["recommendation"], args.family)
+    out_dir.mkdir(parents=True, exist_ok=True)
     for key, t in tables.items():
-        t.to_csv(OUT_DIR / f"{key}.csv", index=False, float_format="%.6g")
-    reliability_plot(tables["reliability"], tables["recommendation"])
-    monthly_plot(tables["monthly"], tables["recommendation"])
+        t.to_csv(out_dir / f"{key}.csv", index=False, float_format="%.6g")
+    reliability_plot(tables["reliability"], tables["recommendation"], out_dir, args.family)
+    monthly_plot(tables["monthly"], tables["recommendation"], out_dir, args.family)
     with pd.option_context("display.width", 260, "display.max_columns", 30,
                            "display.max_rows", 200):
         cols = ["case", "track", "source", "window_days", "pool_hours", "hours", "mae_mwh",

@@ -76,3 +76,35 @@ def test_quantile_at_interpolates_and_clips() -> None:
     bid, clipped = dc.quantile_at(q, tau)
     assert np.allclose(bid, [0.0, 90.0, 95.0, 0.0, 180.0])
     assert list(clipped) == [False, False, False, True, True]
+
+
+def test_bids_below_zero_are_set_to_zero_and_counted() -> None:
+    from src.decision import simulate as ds
+    ptf, p_pos, p_neg = prices(48, seed=3)
+    idx = ptf.index
+    p = pd.DataFrame({"ptf": ptf, "imb_price_pos": p_pos, "imb_price_neg": p_neg, "rate": 40.0,
+                      "system_status": "balanced"})
+    p["c_short"], p["c_surplus"] = dc.unit_costs(ptf, p_pos, p_neg)
+    q = pd.DataFrame(np.tile(np.linspace(-50, 130, len(LEVELS)), (48, 1)), index=idx,
+                     columns=LEVELS)  # low levels below zero
+    y = pd.Series(20.0, index=idx)
+    h, checks = ds.simulate(y, {"uncal": q, "cal": q}, p, pd.Series(0.05, index=idx))
+    assert (h["bid_tau_uncal"] == 0).all() and h["bid_negative_tau_uncal"].all()
+    assert not h["bid_negative_median_uncal"].any()
+    raw = dc.imbalance_cost(y, pd.Series(-50.0, index=idx), ptf, p_pos, p_neg)
+    assert np.allclose(h["cost_unclipped_tau_uncal"], raw)
+    t = ds.totals(h).set_index("arm")
+    assert t.loc["tau_uncal", "hours_bid_set_to_zero"] == 48
+    assert max(v for k, v in checks.items() if "identity" in k) < 1e-6
+
+
+def test_block_bootstrap_blocks_and_paired_differences() -> None:
+    from src.decision import simulate as ds
+    days = pd.date_range("2025-01-01", periods=10, freq="D", tz=TZ)
+    assert list(ds.block_ids(days, 7)) == [0] * 7 + [1] * 3
+    a = pd.Series(np.arange(10, dtype=float) + 5, index=days)
+    r = ds.paired_bootstrap(a, a, 1)
+    assert r["diff_tl"] == 0 and r["diff_tl_ci_low"] == 0 and r["diff_tl_ci_high"] == 0
+    r7 = ds.paired_bootstrap(a + 1, a, 7)
+    assert r7["blocks"] == 2 and r7["diff_tl"] == 10
+    assert r7["diff_tl_ci_low"] <= 10 <= r7["diff_tl_ci_high"]

@@ -7,8 +7,9 @@ the forecast origin of the target day (D-42):
     wind:  whole days up to D-2;
     solar: days up to the last day of month M-2 when the origin lies in month M (uevm, D-33).
 Residuals are out of sample (D-41): delivery hours before the end of training come from
-blocked cross-prediction (monthly blocks; each block is forecast by a model trained without the
-block and a buffer of 7 days on each side), later hours from the fixed model. Warm-up variant:
+blocked cross-prediction (monthly blocks, or quarters where a model family is slow; each block
+is forecast by a model trained without the block and a buffer of 7 days on each side), later
+hours from the fixed model. Warm-up variant:
 only residuals of days from `first_day` on, and no shift until the whole window lies after it.
 The quantile of the residuals is the empirical quantile with linear interpolation (numpy
 default), without a finite-sample correction.
@@ -30,11 +31,16 @@ BUFFER_DAYS = 7
 # ---------------------------------------------------------------- blocked cross-prediction
 
 
-def monthly_blocks(index: pd.DatetimeIndex) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
-    """[start, end) of every calendar month that holds a timestamp of `index`."""
+def monthly_blocks(index: pd.DatetimeIndex, months: int = 1
+                   ) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """[start, end) of every calendar block of `months` months (1: months, 3: quarters) that
+    holds a timestamp of `index`."""
     days = index.normalize()
-    starts = (days - pd.to_timedelta(days.day - 1, unit="D")).unique().sort_values()
-    return [(s, s + pd.DateOffset(months=1)) for s in starts]
+    first = days - pd.to_timedelta(days.day - 1, unit="D")
+    shift = pd.to_numeric((first.month - 1) % months)
+    starts = pd.DatetimeIndex([f - pd.DateOffset(months=int(k)) for f, k in zip(
+        first, shift, strict=True)]).unique().sort_values()
+    return [(s, s + pd.DateOffset(months=months)) for s in starts]
 
 
 def block_training_mask(index: pd.DatetimeIndex, start: pd.Timestamp, end: pd.Timestamp,
@@ -46,9 +52,9 @@ def block_training_mask(index: pd.DatetimeIndex, start: pd.Timestamp, end: pd.Ti
     return ~((index >= lo) & (index < hi))
 
 
-def block_folds(train_index: pd.DatetimeIndex, buffer_days: int = BUFFER_DAYS
+def block_folds(train_index: pd.DatetimeIndex, buffer_days: int = BUFFER_DAYS, months: int = 1
                 ) -> Iterator[tuple[pd.Timestamp, pd.Timestamp, np.ndarray]]:
-    for start, end in monthly_blocks(train_index):
+    for start, end in monthly_blocks(train_index, months):
         yield start, end, block_training_mask(train_index, start, end, buffer_days)
 
 

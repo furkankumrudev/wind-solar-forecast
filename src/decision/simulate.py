@@ -1,23 +1,27 @@
 """Decision simulation on the validation year 2025 (D-43, D-45, D-46). No network.
 
 Usage:
-    python -m src.models.run_calibration   # writes the forecasts read here
+    python -m src.models.run_calibration --family linear     # writes the forecasts read here
+    python -m src.models.run_calibration --family lightgbm --block-months N
     python -m src.decision.simulate
 
-Models: wind and solar, tracks A long and B (linear quantile regression). Forecasts in MWh from
-data/interim/calibration/ (uncalibrated, and calibrated with the cross-fit window chosen by
-the rule of D-41). Prices from the master table, read from 2024-11-01 (for the tau window of
-early 2025) to 2025-12-31; the test year 2026 is not read (D-38). Arms per hour:
+Models: linear quantile regression and LightGBM (D-47), wind and solar, tracks A long and B.
+Forecasts in MWh from data/interim/calibration/<family>_<case>_<track>.parquet (uncalibrated,
+and calibrated with the cross-fit window chosen by the rule of D-41). Prices from the master
+table, read from 2024-11-01 (for the tau window of early 2025) to 2025-12-31; the test year
+2026 is not read (D-38). Arms per hour:
     median_uncal: median of the uncalibrated distribution;
     tau_uncal:    uncalibrated quantile at the estimated tau;
     tau_cal:      calibrated quantile at the estimated tau;
     oracle_cal:   calibrated quantile at the tau of the realized costs of the hour (upper bound);
     median_cal:   median of the calibrated distribution (additional information).
-Estimated tau: 30-day means of c_short and c_surplus at the same hour, window ending on D-2.
-Costs (src/decision/costs.py) in TL, and in EUR with the daily rate ptf / ptf_eur. Differences
-against median_uncal (and tau_cal against tau_uncal) with a paired bootstrap over delivery days
-(1000 resamples, fixed seed). Results are validation results (D-45).
-Outputs: reports/decision/ (CSV and PNG).
+Bids below zero are set to zero in every arm (D-46); the cost without this clipping is also
+reported. Estimated tau: 30-day means of c_short and c_surplus at the same hour, window ending
+on D-2. Costs (src/decision/costs.py) in TL, and in EUR with the daily rate ptf / ptf_eur.
+Differences against median_uncal (and tau_cal against tau_uncal), and between tracks A long and
+B of a family in the same arm, with a paired block bootstrap: blocks of 1 day (main) and of 7
+consecutive evaluated days (sensitivity), 1000 resamples, fixed seed. Results are validation
+results (D-45). Outputs: reports/decision/ (CSV and PNG).
 """
 
 from __future__ import annotations
@@ -41,13 +45,17 @@ from src.models.run_calibration import FORECAST_DIR
 OUT_DIR = Path("reports/decision")
 PRICE_START = pd.Timestamp("2024-11-01", tz=TZ)
 TEST_START = pd.Timestamp("2026-01-01", tz=TZ)
-MODELS = [("wind", "A"), ("wind", "B"), ("solar", "A"), ("solar", "B")]
+FAMILIES = ("linear", "lightgbm")
+FAMILY_LABELS = {"linear": "linear QR", "lightgbm": "LightGBM"}
+CASE_TRACKS = [("wind", "A"), ("wind", "B"), ("solar", "A"), ("solar", "B")]
+MODELS = [(f, c, t) for f in FAMILIES for c, t in CASE_TRACKS]
 LABELS = {"A": "A long", "B": "B"}
 ARMS = {"median_uncal": ("uncal", "median"), "tau_uncal": ("uncal", "tau_hat"),
         "tau_cal": ("cal", "tau_hat"), "oracle_cal": ("cal", "tau_oracle"),
         "median_cal": ("cal", "median")}
 REFERENCE = "median_uncal"
 PAIRS = [(a, REFERENCE) for a in ARMS if a != REFERENCE] + [("tau_cal", "tau_uncal")]
+BLOCK_DAYS = (1, 7)  # 1: main, 7: sensitivity
 BOOTSTRAP = 1000
 SEED = 20251125
 
@@ -73,8 +81,9 @@ def eur_rate(p: pd.DataFrame) -> tuple[pd.Series, float]:
     return pd.Series(g.median().reindex(p.index.normalize()).to_numpy(), index=p.index), spread
 
 
-def load_forecasts(case: str, track: str) -> tuple[pd.Series, pd.DataFrame, pd.DataFrame, dict]:
-    f = pd.read_parquet(FORECAST_DIR / f"{case}_{track}.parquet")
+def load_forecasts(family: str, case: str, track: str
+                   ) -> tuple[pd.Series, pd.DataFrame, pd.DataFrame, dict]:
+    f = pd.read_parquet(FORECAST_DIR / f"{family}_{case}_{track}.parquet")
     levels = list(bl.QUANTILES)
     q = {k: f[[f"{k}_{lv}" for lv in levels]].set_axis(levels, axis=1) for k in ("uncal", "cal")}
     meta = {"window_days": int(f["cal_window_days"].iloc[0]),
@@ -87,7 +96,8 @@ def load_forecasts(case: str, track: str) -> tuple[pd.Series, pd.DataFrame, pd.D
 
 def simulate(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat: pd.Series
              ) -> tuple[pd.DataFrame, dict[str, float]]:
-    """Hourly bids and costs of every arm, and the checks of the cost identity."""
+    """Hourly bids (clipped at zero) and costs of every arm, the cost without clipping, and the
+    checks of the cost identity."""
     p = p.reindex(y.index)
     tau_oracle, oracle_flag = dc.tau_from_costs(p["c_surplus"], p["c_short"])
     taus = {"median": pd.Series(0.5, index=y.index), "tau_hat": tau_hat.reindex(y.index),
@@ -99,10 +109,14 @@ def simulate(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat:
     defined = total != 0
     exact = (p["c_surplus"] / total).where(defined)
     checks = {"hours_cost_sum_zero": int((~defined).sum())}
+    prices = (p["ptf"], p["imb_price_pos"], p["imb_price_neg"])
     for arm, (dist, level) in ARMS.items():
-        bid, clipped = dc.quantile_at(q[dist], taus[level])
-        cost = dc.imbalance_cost(y, bid, p["ptf"], p["imb_price_pos"], p["imb_price_neg"])
+        raw, clipped = dc.quantile_at(q[dist], taus[level])
+        bid = raw.clip(lower=0)
+        cost = dc.imbalance_cost(y, bid, *prices)
         h[f"bid_{arm}"], h[f"clipped_{arm}"], h[f"cost_{arm}"] = bid, clipped, cost
+        h[f"bid_negative_{arm}"] = raw < 0
+        h[f"cost_unclipped_{arm}"] = dc.imbalance_cost(y, raw, *prices)
         via_pinball = total * dc.pinball(y - bid, exact)
         checks[f"max_abs_diff_identity_{arm}"] = float((cost - via_pinball)[defined].abs().max())
         checks[f"max_abs_cost_where_sum_zero_{arm}"] = float(cost[~defined].abs().max()) \
@@ -114,8 +128,9 @@ def totals(h: pd.DataFrame) -> pd.DataFrame:
     rows = []
     revenue_ptf = float((h["ptf"] * h["y_mwh"]).sum())
     ref = h[f"cost_{REFERENCE}"].sum()
+    ref_raw = h[f"cost_unclipped_{REFERENCE}"].sum()
     for arm in ARMS:
-        c = h[f"cost_{arm}"]
+        c, raw = h[f"cost_{arm}"], h[f"cost_unclipped_{arm}"]
         rows.append({"arm": arm, "hours": len(h), "total_cost_tl": c.sum(),
                      "total_cost_eur": (c / h["rate"]).sum(),
                      "cost_per_mwh_tl": c.sum() / h["y_mwh"].sum(),
@@ -123,26 +138,62 @@ def totals(h: pd.DataFrame) -> pd.DataFrame:
                      "diff_vs_median_uncal_tl": c.sum() - ref,
                      "reduction_vs_median_uncal": 1 - c.sum() / ref,
                      "share_hours_tau_clipped": float(h[f"clipped_{arm}"].mean()),
-                     "hours_negative_bid": int((h[f"bid_{arm}"] < 0).sum())})
+                     "hours_bid_set_to_zero": int(h[f"bid_negative_{arm}"].sum()),
+                     "total_cost_tl_without_zero_clip": raw.sum(),
+                     "reduction_vs_median_uncal_without_zero_clip": 1 - raw.sum() / ref_raw})
     return pd.DataFrame(rows)
 
 
-def bootstrap(h: pd.DataFrame, n: int = BOOTSTRAP, seed: int = SEED) -> pd.DataFrame:
-    """Paired bootstrap over delivery days: the same resampled days for every arm."""
-    daily = h[[f"cost_{a}" for a in ARMS]].groupby(h.index.normalize()).sum()
-    daily.columns = list(ARMS)
-    idx = np.random.default_rng(seed).integers(0, len(daily), (n, len(daily)))
+def block_ids(days: pd.DatetimeIndex, block_days: int) -> np.ndarray:
+    """Consecutive evaluated days in blocks of `block_days` (the last block may be shorter)."""
+    return np.arange(len(days)) // block_days
+
+
+def paired_bootstrap(a: pd.Series, b: pd.Series, block_days: int, n: int = BOOTSTRAP,
+                     seed: int = SEED) -> dict[str, float]:
+    """Difference a - b and reduction 1 - a / b of the totals of two daily cost series on the
+    same days, with percentile intervals from resampled blocks of days."""
+    ids = block_ids(a.index, block_days)
+    sa = a.groupby(ids).sum().to_numpy()
+    sb = b.groupby(ids).sum().to_numpy()
+    idx = np.random.default_rng(seed).integers(0, len(sa), (n, len(sa)))
+    ta, tb = sa[idx].sum(axis=1), sb[idx].sum(axis=1)
+    diff, red = ta - tb, 1 - ta / tb
+    return {"block_days": block_days, "blocks": len(sa), "days": len(a), "resamples": n,
+            "diff_tl": a.sum() - b.sum(), "diff_tl_ci_low": np.percentile(diff, 2.5),
+            "diff_tl_ci_high": np.percentile(diff, 97.5), "reduction": 1 - a.sum() / b.sum(),
+            "reduction_ci_low": np.percentile(red, 2.5),
+            "reduction_ci_high": np.percentile(red, 97.5)}
+
+
+def daily_costs(h: pd.DataFrame) -> pd.DataFrame:
+    d = h[[f"cost_{a}" for a in ARMS]].groupby(h.index.normalize()).sum()
+    d.columns = list(ARMS)
+    return d
+
+
+def bootstrap(h: pd.DataFrame) -> pd.DataFrame:
+    """Paired bootstrap of the arm pairs: the same resampled blocks for every arm."""
+    daily = daily_costs(h)
+    return pd.DataFrame([{"arm": a, "against": b, **paired_bootstrap(daily[a], daily[b], k)}
+                         for k in BLOCK_DAYS for a, b in PAIRS])
+
+
+def model_comparison(hours: dict[tuple, pd.DataFrame]) -> pd.DataFrame:
+    """Track B against track A long of the same family and case, arm by arm, on common hours:
+    difference B - A and reduction 1 - B / A."""
     rows = []
-    for a, b in PAIRS:
-        ta, tb = daily[a].to_numpy()[idx].sum(axis=1), daily[b].to_numpy()[idx].sum(axis=1)
-        diff, red = ta - tb, 1 - ta / tb
-        rows.append({"arm": a, "against": b, "days": len(daily), "resamples": n,
-                     "diff_tl": daily[a].sum() - daily[b].sum(),
-                     "diff_tl_ci_low": np.percentile(diff, 2.5),
-                     "diff_tl_ci_high": np.percentile(diff, 97.5),
-                     "reduction": 1 - daily[a].sum() / daily[b].sum(),
-                     "reduction_ci_low": np.percentile(red, 2.5),
-                     "reduction_ci_high": np.percentile(red, 97.5)})
+    for family in FAMILIES:
+        for case in ("wind", "solar"):
+            ha, hb = hours[(family, case, "A")], hours[(family, case, "B")]
+            common = ha.index.intersection(hb.index)
+            da, db = daily_costs(ha.loc[common]), daily_costs(hb.loc[common])
+            for arm in ARMS:
+                for k in BLOCK_DAYS:
+                    rows.append({"family": family, "case": case, "arm": arm,
+                                 "hours": len(common), "cost_A_tl": da[arm].sum(),
+                                 "cost_B_tl": db[arm].sum(),
+                                 **paired_bootstrap(db[arm], da[arm], k)})
     return pd.DataFrame(rows)
 
 
@@ -172,43 +223,76 @@ def price_counts(h: pd.DataFrame, p: pd.DataFrame) -> dict[str, int]:
 
 def reduction_plot(b: pd.DataFrame) -> None:
     arms = [a for a in ARMS if a != REFERENCE]
-    fig, axes = plt.subplots(1, len(MODELS), figsize=(16, 3.8), sharex=True)
-    for ax, (case, track) in zip(axes, MODELS, strict=True):
-        g = b[(b["case"] == case) & (b["track"] == track) & (b["against"] == REFERENCE)]
-        g = g.set_index("arm").loc[arms[::-1]]
-        y = np.arange(len(g))
-        err = np.vstack([g["reduction"] - g["reduction_ci_low"],
-                         g["reduction_ci_high"] - g["reduction"]]) * 100
-        ax.barh(y, g["reduction"] * 100, color=eda.SERIES[0], height=0.5)
-        ax.errorbar(g["reduction"] * 100, y, xerr=err, fmt="none", ecolor=eda.INK, capsize=3,
-                    linewidth=1)
-        ax.axvline(0, color=eda.INK_2, linewidth=1)
-        ax.set_yticks(y, g.index)
-        eda.style(ax, f"{case}, {LABELS[track]}", "Cost reduction vs median_uncal (%)", "")
+    fig, axes = plt.subplots(len(FAMILIES), len(CASE_TRACKS), figsize=(16, 7), sharex=True)
+    for i, family in enumerate(FAMILIES):
+        for j, (case, track) in enumerate(CASE_TRACKS):
+            ax = axes[i, j]
+            g = b[(b["family"] == family) & (b["case"] == case) & (b["track"] == track)
+                  & (b["against"] == REFERENCE) & (b["block_days"] == 1)]
+            g = g.set_index("arm").loc[arms[::-1]]
+            y = np.arange(len(g))
+            err = np.vstack([g["reduction"] - g["reduction_ci_low"],
+                             g["reduction_ci_high"] - g["reduction"]]) * 100
+            ax.barh(y, g["reduction"] * 100, color=eda.SERIES[i], height=0.5)
+            ax.errorbar(g["reduction"] * 100, y, xerr=err, fmt="none", ecolor=eda.INK,
+                        capsize=3, linewidth=1)
+            ax.axvline(0, color=eda.INK_2, linewidth=1)
+            ax.set_yticks(y, g.index)
+            eda.style(ax, f"{FAMILY_LABELS[family]}: {case}, {LABELS[track]}",
+                      "Cost reduction vs median_uncal (%)" if i == len(FAMILIES) - 1 else "", "")
     fig.suptitle("Imbalance cost reduction against the uncalibrated median bid, validation 2025 "
-                 "(bars: 95% paired bootstrap interval over days)", color=eda.INK, x=0.01,
-                 ha="left", fontsize=11)
+                 "(bars: 95% paired bootstrap interval, blocks of 1 day)", color=eda.INK,
+                 x=0.01, ha="left", fontsize=11)
     eda.save(fig, "cost_reduction.png", OUT_DIR)
 
 
 def monthly_plot(mo: pd.DataFrame) -> None:
     arms = ["tau_uncal", "tau_cal", "oracle_cal"]
-    fig, axes = plt.subplots(1, len(MODELS), figsize=(16, 4), sharey=True)
-    for ax, (case, track) in zip(axes, MODELS, strict=True):
-        g = mo[(mo["case"] == case) & (mo["track"] == track)]
-        for i, arm in enumerate(arms):
-            s = g[g["arm"] == arm]
-            ax.plot(s["month"], s["reduction_vs_median_uncal"] * 100, color=eda.SERIES[i],
-                    linewidth=2, marker="o", markersize=3, label=arm)
-        ax.axhline(0, color=eda.INK_2, linewidth=1)
-        ax.set_xticks(range(1, 13))
-        eda.style(ax, f"{case}, {LABELS[track]}", "Month of 2025",
-                  "Reduction vs median_uncal (%)" if ax is axes[0] else "")
-    handles, labels = axes[0].get_legend_handles_labels()
+    fig, axes = plt.subplots(len(FAMILIES), len(CASE_TRACKS), figsize=(16, 7.4), sharey=True,
+                             sharex=True)
+    for i, family in enumerate(FAMILIES):
+        for j, (case, track) in enumerate(CASE_TRACKS):
+            ax = axes[i, j]
+            g = mo[(mo["family"] == family) & (mo["case"] == case) & (mo["track"] == track)]
+            for k, arm in enumerate(arms):
+                s = g[g["arm"] == arm]
+                ax.plot(s["month"], s["reduction_vs_median_uncal"] * 100, color=eda.SERIES[k],
+                        linewidth=2, marker="o", markersize=3, label=arm)
+            ax.axhline(0, color=eda.INK_2, linewidth=1)
+            ax.set_xticks(range(1, 13))
+            eda.style(ax, f"{FAMILY_LABELS[family]}: {case}, {LABELS[track]}",
+                      "Month of 2025" if i == len(FAMILIES) - 1 else "",
+                      "Reduction vs median_uncal (%)" if j == 0 else "")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, fontsize=9, ncol=3, loc="lower center")
     fig.suptitle("Monthly imbalance cost reduction against the uncalibrated median bid, "
                  "validation 2025", color=eda.INK, x=0.01, ha="left", fontsize=11)
-    eda.save(fig, "monthly_reduction.png", OUT_DIR, rect=(0, 0.06, 1, 1))
+    eda.save(fig, "monthly_reduction.png", OUT_DIR, rect=(0, 0.04, 1, 1))
+
+
+def model_plot(mc: pd.DataFrame) -> None:
+    arms = list(ARMS)
+    fig, axes = plt.subplots(len(FAMILIES), 2, figsize=(12, 6.6), sharex=True)
+    for i, family in enumerate(FAMILIES):
+        for j, case in enumerate(("wind", "solar")):
+            ax = axes[i, j]
+            g = mc[(mc["family"] == family) & (mc["case"] == case) & (mc["block_days"] == 1)]
+            g = g.set_index("arm").loc[arms[::-1]]
+            y = np.arange(len(g))
+            err = np.vstack([g["reduction"] - g["reduction_ci_low"],
+                             g["reduction_ci_high"] - g["reduction"]]) * 100
+            ax.barh(y, g["reduction"] * 100, color=eda.SERIES[i], height=0.5)
+            ax.errorbar(g["reduction"] * 100, y, xerr=err, fmt="none", ecolor=eda.INK,
+                        capsize=3, linewidth=1)
+            ax.axvline(0, color=eda.INK_2, linewidth=1)
+            ax.set_yticks(y, g.index)
+            eda.style(ax, f"{FAMILY_LABELS[family]}: {case}",
+                      "Cost reduction of B against A long (%)" if i == len(FAMILIES) - 1
+                      else "", "")
+    fig.suptitle("Track B (weather forecast) against track A long in the same arm, validation "
+                 "2025 (bars: 95% paired bootstrap interval, blocks of 1 day)", color=eda.INK,
+                 x=0.01, ha="left", fontsize=11)
+    eda.save(fig, "model_comparison.png", OUT_DIR)
 
 
 def tau_plot(h: dict[str, pd.DataFrame]) -> None:
@@ -240,15 +324,17 @@ def main() -> int:
     p = load_prices()
     p["rate"], spread = eur_rate(p)
     out: dict[str, list[pd.DataFrame]] = {}
+    hours: dict[tuple, pd.DataFrame] = {}
     tau_hours: dict[str, pd.DataFrame] = {}
     check_rows = []
-    for case, track in MODELS:
-        y, q_uncal, q_cal, meta = load_forecasts(case, track)
+    for family, case, track in MODELS:
+        y, q_uncal, q_cal, meta = load_forecasts(family, case, track)
         tau_hat, tau_flag, means = dc.estimate_tau(p["c_short"], p["c_surplus"], y.index)
         h, checks = simulate(y, {"uncal": q_uncal, "cal": q_cal}, p, tau_hat)
-        key = {"case": case, "track": track}
-        t = totals(h).assign(**key, **{f"cal_{k}": v for k, v in meta.items()})
-        out.setdefault("totals", []).append(t)
+        hours[(family, case, track)] = h
+        key = {"family": family, "case": case, "track": track}
+        out.setdefault("totals", []).append(
+            totals(h).assign(**key, **{f"cal_{k}": v for k, v in meta.items()}))
         out.setdefault("bootstrap", []).append(bootstrap(h).assign(**key))
         out.setdefault("monthly", []).append(
             breakdown(h, pd.Series(h.index.month, index=h.index), "month").assign(**key))
@@ -266,10 +352,11 @@ def main() -> int:
                                 | (h["tau_oracle"] > dc.TAU_MAX)).mean()),
                            "eur_rate_max_relative_spread_within_day": spread,
                            "days_without_eur_rate": int(h["rate"].isna().sum() // 24)})
-        if track == "A":
+        if family == FAMILIES[0] and track == "A":
             tau_hours[case] = h.join(means)
     tables = {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
     tables["checks"] = pd.DataFrame(check_rows)
+    tables["model_comparison"] = model_comparison(hours)
     tables["tau_by_hour"] = pd.concat([
         g.groupby(g.index.hour)[["tau_hat", "tau_oracle", "mean_c_short", "mean_c_surplus"]]
         .mean().rename_axis("hour").reset_index().assign(case=case)
@@ -283,11 +370,13 @@ def main() -> int:
         t.to_csv(OUT_DIR / f"{key}.csv", index=False, float_format="%.6g")
     reduction_plot(tables["bootstrap"])
     monthly_plot(tables["monthly"])
+    model_plot(tables["model_comparison"])
     tau_plot(tau_hours)
     with pd.option_context("display.width", 250, "display.max_columns", 30):
-        print(tables["checks"].T.to_string())
-        print(tables["totals"].to_string(index=False, float_format=lambda v: f"{v:.4f}"))
-        print(tables["bootstrap"].to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+        cols = ["family", "case", "track", "arm", "total_cost_tl", "reduction_vs_median_uncal",
+                "hours_bid_set_to_zero", "total_cost_tl_without_zero_clip",
+                "reduction_vs_median_uncal_without_zero_clip"]
+        print(tables["totals"][cols].to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     return 0
 
 
