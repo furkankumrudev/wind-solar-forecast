@@ -51,7 +51,7 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 - `src/evaluation/`: reliability and crossing of quantiles.
 - `tests/`: `pytest` tests (data checks, leakage, quantile order, decision functions).
 - `reports/`: tables and figures produced by the scripts.
-- `docs/`: `PLAN.md` (plan), `FORECAST_SETUP.md` (what is forecast, when and with which information), `DECISIONS.md` (decisions), `DATA_NOTES.md` (data notes and results), `AI_USAGE.md` (use of AI tools).
+- `docs/`: `PLAN.md` (plan), `FORECAST_SETUP.md` (what is forecast, when and with which information), `DECISIONS.md` (decisions), `TEST_PLAN.md` (pre-registered test plan for 2026), `DATA_NOTES.md` (data notes and results), `AI_USAGE.md` (use of AI tools).
 
 ## Status
 
