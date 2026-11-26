@@ -43,6 +43,9 @@ python -m src.evaluation.run_test --period test      # the single test run (D-38
 python -m src.evaluation.run_test --combine
 python -m src.evaluation.deviation_1     # Deviation 1 of the test plan
 python -m src.evaluation.posthoc         # post-hoc diagnostics, not pre-registered
+python -m src.evaluation.posthoc_price   # post-hoc: solar residuals at PTF <= 1, not pre-registered
+python -m src.evaluation.reproduce_preregistered  # rerun 2025 and 2026, compare with the saved results (D-51)
+python -m src.evaluation.solver_stall    # stall rule of the solver on the Deviation 1 levels (D-51)
 ```
 
 Downloads are saved as monthly raw files and checked by row count (`reports/data_audit/fetch_log.csv`). Results (tables and figures) are written to `reports/`, which is in the repository. Until the end of the project, the model scripts read data up to 2025 only; the test year 2026 is used once at the end (`docs/DECISIONS.md`, D-38).
@@ -60,7 +63,7 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 
 ## Status
 
-Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25). Not done yet: the dashboard and the report.
+Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25); Deviation 1 closed without a corrected result (D-50); post-hoc diagnostics and code safety checks in DATA_NOTES section 26. Modelling is closed. Not done yet: the dashboard and the report.
 
 ## Attribution
 

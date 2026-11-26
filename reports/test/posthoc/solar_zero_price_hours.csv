@@ -1,0 +1,23 @@
+label,month,evaluated_daytime_hours,hours_ptf_le_1,share_ptf_le_1,year
+"post-hoc, not pre-registered",1,279,0,0,2025
+"post-hoc, not pre-registered",2,280,0,0,2025
+"post-hoc, not pre-registered",3,341,7,0.0205279,2025
+"post-hoc, not pre-registered",4,360,0,0,2025
+"post-hoc, not pre-registered",5,403,0,0,2025
+"post-hoc, not pre-registered",6,390,32,0.0820513,2025
+"post-hoc, not pre-registered",7,403,0,0,2025
+"post-hoc, not pre-registered",8,300,0,0,2025
+"post-hoc, not pre-registered",9,330,7,0.0212121,2025
+"post-hoc, not pre-registered",10,341,2,0.0058651,2025
+"post-hoc, not pre-registered",11,270,0,0,2025
+"post-hoc, not pre-registered",12,279,0,0,2025
+"post-hoc, not pre-registered",all,3976,48,0.0120724,2025
+"post-hoc, not pre-registered",1,279,0,0,2026
+"post-hoc, not pre-registered",2,280,14,0.05,2026
+"post-hoc, not pre-registered",3,341,19,0.0557185,2026
+"post-hoc, not pre-registered",4,360,96,0.266667,2026
+"post-hoc, not pre-registered",5,403,214,0.531017,2026
+"post-hoc, not pre-registered",6,377,40,0.106101,2026
+"post-hoc, not pre-registered",7,403,0,0,2026
+"post-hoc, not pre-registered",8,372,0,0,2026
+"post-hoc, not pre-registered",all,2815,383,0.136057,2026

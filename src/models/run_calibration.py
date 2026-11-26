@@ -82,15 +82,19 @@ def solver_summary(solver: list[dict[str, object]], max_iter: int) -> dict[str, 
     """Solver status of one linear model from the per-level info of fit_quantiles. A level is
     non-finite when its duality gap or a coefficient is not finite (numerical breakdown);
     `max_relative_gap` is NaN if any level is non-finite (the largest finite gap is given
-    separately)."""
+    separately). `levels_stopped_<status>`: levels not converged by why the solver stopped
+    (quantile_regression.STATUSES: limit, stall, non-finite iterate with the last finite one
+    kept, singular system)."""
     bad = [s for s in solver if not s["converged"]]
     gaps = np.array([s["relative_gap"] for s in solver], dtype=float)
     nonfinite = [s for s in solver
                  if not (np.isfinite(s["relative_gap"]) and s.get("coef_finite", True))]
     finite = gaps[np.isfinite(gaps)]
+    stops = {f"levels_stopped_{k}": sum(s.get("status") == k for s in solver)
+             for k in qr.STATUSES if k != "converged"}
     return {"all_converged": not bad, "levels_not_converged": len(bad),
             "levels_not_converged_list": " ".join(f"{s['tau']:.2f}" for s in bad),
-            "levels_nonfinite": len(nonfinite),
+            **stops, "levels_nonfinite": len(nonfinite),
             "max_relative_gap": float(gaps.max()) if not nonfinite else float("nan"),
             "max_relative_gap_finite_levels": float(finite.max()) if finite.size
             else float("nan"),

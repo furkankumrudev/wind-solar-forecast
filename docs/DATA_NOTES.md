@@ -1982,6 +1982,8 @@ LightGBM B hours of each case.
 
 No pre-registered result was changed. Raw files unchanged; no network call except `git push`. Code: `src/evaluation/deviation_1.py`, `src/evaluation/posthoc.py`; in existing modules (defaults unchanged, so the pre-registered run is reproduced): optional solver limit `max_iter` (`run_linear_quantile.fit_quantiles`, `run_calibration.fit_model`, `out_of_sample(_raw)`, `run_test.forecasts`, which also takes `families`), the true relative gap and non-finite detection in the solver status (`quantile_regression.QRResult.relative_gap`, `run_calibration.solver_summary`), `quantile_regression.fit_exact` (HiGHS, diagnostic only). Outputs: `reports/test/deviation_1/`, `reports/test/posthoc/`. TEST_PLAN: section 6 "Deviations" appended; sections 1 to 5 unchanged (`git diff 93472ba -- docs/TEST_PLAN.md` shows only added lines).
 
+**Update (2026-11-26, closing step of the modelling).** D-50 closed by the student without a corrected result (one line appended to TEST_PLAN section 6, existing text unchanged); code safety changes D-51 with the reproduction of the pre-registered results (26.4); post-hoc check (c) on solar residuals in hours with PTF ≤ 1 TL/MWh (26.5).
+
 **Correction of DATA_NOTES 25.** The values 1.6e-02, 3.3e-02 and 5.4e-02 given there as "relative gaps" are the absolute duality gaps of the solver. The relative gaps of these levels are 2.9e-06 (2024-03, level 0.30), 5.1e-06 (2025-12, 0.10) and 1.0e-04 (2025-12, 0.95). The column `relative_gap` of the earlier file `reports/models/linear_quantile/fit_info.csv` also holds the absolute gap (file not regenerated; `fit_quantiles` now writes `duality_gap` and `relative_gap`).
 
 ### 26.1 Deviation 1: solver of the linear quantile regression (`reports/test/deviation_1/`)
@@ -2093,9 +2095,9 @@ Exact LP reference for every level not converged at the limit 100 (`exact_refere
 
 **Not verified:**
 
-- Why the solver stalls at these levels. Not analysed beyond the comparison of iteration 100 with the last finite iterate.
+- Why the solver stalls at these levels. Not analysed beyond the comparison of iteration 100 with the last finite iterate; the stall table of 26.4 shows when the gap stops improving (iterations 20 to 38), not why.
 - Whether the HiGHS solutions are optimal to better than about 1.5e-05 relative (see the negative excesses).
-- The effect of exact fits on the results of secondary hypothesis 4 and on the weather-run sensitivity row of linear QR wind B. Not computed (method open, D-50).
+- The effect of exact fits on the results of secondary hypothesis 4 and on the weather-run sensitivity row of linear QR wind B. Not computed: D-50 was closed on 2026-11-26 without a corrected result (decided by the student); the pre-registered result is the official result and the solver status is reported as a limitation (TEST_PLAN section 6, last line).
 
 ### 26.2 Post-hoc (a): wind track B, τ and the value of the calibration (`reports/test/posthoc/wind_*.csv`, `tau_estimated_vs_realized.png`)
 
@@ -2206,3 +2208,125 @@ LightGBM A long:
 | 12 | -0.0009 (fixed, out of sample) | -0.0009 (no) | – | – | – | – | 279 / – |
 
 **Not verified:** the reasons for these numbers. Nothing was tested to explain them.
+
+
+### 26.4 Code safety (D-51) and reproduction of the pre-registered results (`reports/test/code_safety/`)
+
+Instructed by the student: the solver stops when its progress stops or a value stops being finite, returns the last finite solution with a non-convergence flag, and keeps the default limit 100; the calibration and decision code raise an error on NaN or infinite forecasts or residuals instead of dropping them; the results must not change. Implementation by Claude Code:
+
+- `quantile_regression.fit`: status per fit (`converged`, `max_iter`, `stalled`, `nonfinite`, `singular`; only `converged` counts as converged). Stall: the smallest relative gap of the last 30 iterations is not below (1 − 1e-6) times the smallest relative gap before them (`STALL_ITER`, `STALL_TOL`). A candidate iterate with a non-finite value is rejected and the previous (last finite) iterate is returned; a singular Newton system stops the fit the same way; non-finite X or y raise `ValueError`. Overflow warnings inside an iteration are suppressed (`np.errstate`); the finiteness check of the iterate replaces them. Optional `trace` of the relative gaps (diagnostics only).
+- `run_linear_quantile.fit_quantiles` writes the status per level; `run_calibration.solver_summary` counts the levels per stop reason (`levels_stopped_<status>`).
+- `calibration.require_finite`: `shifts_intervals` raises on a non-finite residual (before: rows with a NaN residual were dropped by `dropna`); `calibrate` raises on a non-finite forecast (a NaN shift, meaning no residual in the window, still means no shift, as before); `simulate.simulate` raises on a non-finite target, forecast on the hours of the target (a missing hour counts), estimated τ, bid or cost (before: NaN costs were skipped by the sums).
+- The files in `reports/test/deviation_1/` were produced with the solver before D-51 (commit `9aefcd6`) and are not regenerated; with the current solver the 35 levels stop at the stall with the coefficients of the limit 100 (table below).
+
+**Verified:**
+
+Stall rule on the levels where it matters (`solver_stall.csv`; the 35 levels of Deviation 1 and the one 2025 level affected by the first window of 20; every fit with the limit 100):
+
+| Period | Run | Levels | Status with the stall rule (window 30) | Iterations at the stop | Iterations with window 20 | Status without the rule (pre-registered solver) | Last iteration with a gap improvement | Largest abs. difference: coefficients / check loss / predictions (MWh) |
+|---|---|---|---|---|---|---|---|---|
+| 2026 (test) | main | 17 | stalled | 50 to 68 | 40 to 58 (stalled) | max_iter at 100 | 20 to 38 | 0 / 0 / 0 |
+| 2026 (test) | weather run D-1 00 UTC | 18 | stalled | 51 to 68 | 41 to 58 (stalled) | max_iter at 100 | 21 to 38 | 0 / 0 / 0 |
+| 2025 (validation) | main | 1 | converged | 46 | 42 (stalled) | converged at 46 | 46 | 0 / 0 / 0 |
+
+- The 2025 level (linear QR wind B, block 2024-11, level 0.75): with the window 20 it stopped as `stalled` at iteration 42; the solver of the pre-registered run reports convergence at iteration 46, where the relative gap is −3.6e-06 (negative). In a check not saved as a file, the relative gap of this fit stayed at 5.303e-07 from iteration 22 to 45. Coefficients identical in both cases. The window was then set to 30 (D-51).
+
+Reproduction (`reproduce_preregistered.py`: `run_test.py` for 2025 and 2026 rerun with the current code into `data/interim/reproduction/`, every saved table of `reports/test/validation_2025/` and `reports/test/test_2026/` compared cell by cell; `reproduction.csv`, `reproduction_summary.csv`; the first try with the window 20 in `reproduction_stall_window_20.csv` and `reproduction_summary_stall_window_20.csv`):
+
+| Stall window | Period | Tables | Numeric columns | Largest abs. difference | Largest rel. difference | Numeric cells differing | Other columns | Other cells differing | Row count mismatches | Columns missing in rerun |
+|---|---|---|---|---|---|---|---|---|---|---|
+| window 30 (final) | validation | 16 | 137 | 0 | 0 | 0 | 67 | 0 | 0 | 0 |
+| window 30 (final) | test | 16 | 136 | 0 | 0 | 0 | 67 | 0 | 0 | 0 |
+| window 20 (first try) | validation | 16 | 137 | 0 | 0 | 0 | 67 | 1 | 0 | 0 |
+| window 20 (first try) | test | 16 | 136 | 0 | 0 | 0 | 67 | 0 | 0 | 0 |
+
+- Compared at the saved precision (CSV files with 6 significant digits), 34,676 cells with the final window 30. Run times (`fit_seconds`, `seconds`) are not compared. The columns of the solver status are new in `fit_info` of the rerun and not compared (the pre-registered `fit_info` has only `all_converged`, which is identical).
+- With the window 20 the one differing cell was `all_converged` of that 2025 model (True pre-registered, False in the rerun).
+- Tests (`tests/test_code_safety.py`, 11 tests, synthetic data): the stall rule on gap histories; a fit stops as `stalled` with finite coefficients; overflowing iterates (stall rule off) and a simulated non-finite Newton step return the last finite iterate (identical to a fit with the limit set to the accepted iterations); non-finite input raises; stop reasons are counted; calibration raises on NaN or infinite residuals and on NaN forecasts; the decision raises on an infinite or missing forecast, a NaN target, a NaN τ and a NaN price (cost).
+
+**Not verified:**
+
+- Whether the stall rule stops a fit that would converge after a plateau of more than 30 iterations in runs other than the reproduced ones. In the reproduced 2025 and 2026 runs (including the refits of the sensitivity analyses) all results are identical.
+- The earlier scripts of 2025 (`run_calibration`, `simulate`, `run_solar_seasonal`, `sensitivity`, outputs in `reports/models/` and `reports/decision/`) were not rerun with the new code; their 2025 results are reproduced by the validation run of `run_test.py` (DATA_NOTES 25), which was rerun here.
+
+### 26.5 Post-hoc (c): solar residuals in hours with PTF ≤ 1 TL/MWh (`reports/test/posthoc/solar_zero_price_*.csv`)
+
+**Post-hoc, not pre-registered.** Hypothesis given by the student, **not verified**: solar generation may be curtailed in hours with a zero price. Code: `src/evaluation/posthoc_price.py`. Hours: the evaluated (daytime) solar hours of the pre-registered runs (2025: 3,976; 2026: 2,815; daytime threshold 10 %). Residual: target − q(0.5) of the uncalibrated LightGBM forecast on the normalized scale (D-36), forecasts recomputed with the pre-registered settings. PTF: the market clearing price of the hour (`ptf`, TL/MWh); groups PTF ≤ 1 and PTF > 1. Check: 2025 B: 3976 hours (pre-registered 3976), |pinball diff| 0.000352 MWh; 2025 A: 3976 hours (pre-registered 3976), |pinball diff| 0.000337 MWh; 2026 B: 2815 hours (pre-registered 2815), |pinball diff| 0.000004 MWh; 2026 A: 2815 hours (pre-registered 2815), |pinball diff| 0.000075 MWh (CSV rounding).
+
+**Verified (computed):**
+
+Evaluated daytime hours with PTF ≤ 1 per month (`solar_zero_price_hours.csv`):
+
+| Month | 2025: evaluated daytime hours | 2025: hours with PTF ≤ 1 | 2025: share | 2026: evaluated daytime hours | 2026: hours with PTF ≤ 1 | 2026: share |
+|---|---|---|---|---|---|---|
+| 1 | 279 | 0 | 0.000 | 279 | 0 | 0.000 |
+| 2 | 280 | 0 | 0.000 | 280 | 14 | 0.050 |
+| 3 | 341 | 7 | 0.021 | 341 | 19 | 0.056 |
+| 4 | 360 | 0 | 0.000 | 360 | 96 | 0.267 |
+| 5 | 403 | 0 | 0.000 | 403 | 214 | 0.531 |
+| 6 | 390 | 32 | 0.082 | 377 | 40 | 0.106 |
+| 7 | 403 | 0 | 0.000 | 403 | 0 | 0.000 |
+| 8 | 300 | 0 | 0.000 | 372 | 0 | 0.000 |
+| 9 | 330 | 7 | 0.021 | – | – | – |
+| 10 | 341 | 2 | 0.006 | – | – | – |
+| 11 | 270 | 0 | 0.000 | – | – | – |
+| 12 | 279 | 0 | 0.000 | – | – | – |
+| all | 3,976 | 48 | 0.012 | 2,815 | 383 | 0.136 |
+
+Median and mean of the uncalibrated residual by month and price group (`solar_zero_price_residuals.csv`; "all": all months of the year):
+
+LightGBM B:
+
+| Year | Month | PTF > 1: hours | PTF > 1: median | PTF > 1: mean | PTF ≤ 1: hours | PTF ≤ 1: median | PTF ≤ 1: mean |
+|---|---|---|---|---|---|---|---|
+| 2025 | 1 | 279 | +0.0041 | +0.0091 | 0 | – | – |
+| 2025 | 2 | 280 | -0.0038 | -0.0072 | 0 | – | – |
+| 2025 | 3 | 334 | +0.0277 | +0.0238 | 7 | +0.0890 | +0.0844 |
+| 2025 | 4 | 360 | +0.0139 | +0.0067 | 0 | – | – |
+| 2025 | 5 | 403 | +0.0257 | +0.0414 | 0 | – | – |
+| 2025 | 6 | 358 | +0.0076 | +0.0148 | 32 | +0.0685 | +0.0415 |
+| 2025 | 7 | 403 | -0.0048 | +0.0008 | 0 | – | – |
+| 2025 | 8 | 300 | -0.0047 | -0.0086 | 0 | – | – |
+| 2025 | 9 | 323 | -0.0031 | -0.0144 | 7 | -0.0211 | -0.0188 |
+| 2025 | 10 | 339 | -0.0067 | -0.0263 | 2 | -0.0648 | -0.0648 |
+| 2025 | 11 | 270 | -0.0348 | -0.0489 | 0 | – | – |
+| 2025 | 12 | 279 | -0.0441 | -0.0611 | 0 | – | – |
+| 2025 | all | 3,928 | -0.0013 | -0.0034 | 48 | +0.0602 | +0.0346 |
+| 2026 | 1 | 279 | -0.0750 | -0.0866 | 0 | – | – |
+| 2026 | 2 | 266 | -0.0512 | -0.0748 | 14 | -0.0084 | -0.0446 |
+| 2026 | 3 | 322 | -0.0398 | -0.0458 | 19 | -0.0178 | -0.0372 |
+| 2026 | 4 | 264 | -0.0384 | -0.0737 | 96 | -0.0691 | -0.0805 |
+| 2026 | 5 | 189 | -0.0836 | -0.1110 | 214 | -0.2117 | -0.2181 |
+| 2026 | 6 | 337 | -0.0501 | -0.0653 | 40 | -0.1541 | -0.1380 |
+| 2026 | 7 | 403 | +0.0004 | +0.0014 | 0 | – | – |
+| 2026 | 8 | 372 | +0.0296 | +0.0326 | 0 | – | – |
+| 2026 | all | 2,432 | -0.0266 | -0.0446 | 383 | -0.1541 | -0.1600 |
+
+LightGBM A long:
+
+| Year | Month | PTF > 1: hours | PTF > 1: median | PTF > 1: mean | PTF ≤ 1: hours | PTF ≤ 1: median | PTF ≤ 1: mean |
+|---|---|---|---|---|---|---|---|
+| 2025 | 1 | 279 | +0.0731 | +0.0752 | 0 | – | – |
+| 2025 | 2 | 280 | +0.0279 | +0.0123 | 0 | – | – |
+| 2025 | 3 | 334 | +0.1147 | +0.1214 | 7 | +0.3025 | +0.3129 |
+| 2025 | 4 | 360 | +0.0316 | +0.0418 | 0 | – | – |
+| 2025 | 5 | 403 | +0.0681 | +0.0780 | 0 | – | – |
+| 2025 | 6 | 358 | +0.0837 | +0.1037 | 32 | +0.2239 | +0.2210 |
+| 2025 | 7 | 403 | +0.0407 | +0.0467 | 0 | – | – |
+| 2025 | 8 | 300 | +0.0101 | +0.0102 | 0 | – | – |
+| 2025 | 9 | 323 | +0.0180 | +0.0063 | 7 | +0.0550 | +0.0579 |
+| 2025 | 10 | 339 | +0.0035 | -0.0157 | 2 | +0.0135 | +0.0135 |
+| 2025 | 11 | 270 | +0.0212 | +0.0313 | 0 | – | – |
+| 2025 | 12 | 279 | -0.0051 | +0.0015 | 0 | – | – |
+| 2025 | all | 3,928 | +0.0346 | +0.0448 | 48 | +0.2153 | +0.2020 |
+| 2026 | 1 | 279 | -0.0250 | -0.0459 | 0 | – | – |
+| 2026 | 2 | 266 | -0.0504 | -0.0739 | 14 | +0.0861 | +0.0334 |
+| 2026 | 3 | 322 | -0.0182 | -0.0169 | 19 | +0.0592 | +0.0429 |
+| 2026 | 4 | 264 | -0.0195 | -0.0413 | 96 | +0.0138 | -0.0071 |
+| 2026 | 5 | 189 | -0.0522 | -0.0940 | 214 | -0.1155 | -0.1453 |
+| 2026 | 6 | 337 | +0.0078 | -0.0021 | 40 | -0.0156 | -0.0201 |
+| 2026 | 7 | 403 | +0.0324 | +0.0270 | 0 | – | – |
+| 2026 | 8 | 372 | +0.0420 | +0.0393 | 0 | – | – |
+| 2026 | all | 2,432 | +0.0054 | -0.0172 | 383 | -0.0556 | -0.0817 |
+
+**Not verified:** whether generation was curtailed in these hours, and the reasons for these numbers. Nothing was tested to explain them; the hours with PTF ≤ 1 are not compared with any other variable.

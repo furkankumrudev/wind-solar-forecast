@@ -76,6 +76,15 @@ def day_numbers(index: pd.DatetimeIndex) -> np.ndarray:
     return index.tz_localize(None).normalize().to_numpy().astype("datetime64[D]").astype(np.int64)
 
 
+def require_finite(frame: pd.DataFrame | pd.Series, name: str) -> None:
+    """Raise ValueError if `frame` holds a NaN or infinite value (never dropped silently)."""
+    arr = np.asarray(frame, dtype=float)
+    bad = ~np.isfinite(arr)
+    if bad.any():
+        rows = int(bad.any(axis=1).sum()) if bad.ndim == 2 else int(bad.sum())
+        raise ValueError(f"{name}: {int(bad.sum())} non-finite values in {rows} rows")
+
+
 def column_quantiles(arr: np.ndarray, levels: np.ndarray) -> np.ndarray:
     """Quantile `levels[j]` of column j (linear interpolation, as numpy's default)."""
     n = arr.shape[0]
@@ -124,13 +133,13 @@ def shifts_intervals(res: pd.DataFrame, days: pd.DatetimeIndex,
     """Shift per level for every delivery hour of `days` from the residuals of the days in the
     union of `intervals` (per interval: arrays of first and last day number, inclusive, one
     value per day of `days`; a day in two intervals counts once). Days with `skip` True get no
-    shift. Same outputs as `shifts`."""
+    shift. Same outputs as `shifts`. A non-finite residual raises ValueError."""
     days = days.normalize()
     if days.has_duplicates or any(len(a) != len(days) or len(b) != len(days)
                                   for a, b in intervals):
         raise ValueError("days must be unique and aligned with the intervals")
     levels = np.asarray(res.columns, dtype=float)
-    res = res.dropna()
+    require_finite(res, "calibration residuals")
     res_day, res_hour, res_arr = day_numbers(res.index), res.index.hour.to_numpy(), res.to_numpy()
     hours = bl.delivery_hours(days)
     out = np.full((len(hours), len(levels)), np.nan)
@@ -159,7 +168,9 @@ def shifts_intervals(res: pd.DataFrame, days: pd.DatetimeIndex,
 
 
 def calibrate(q_norm: pd.DataFrame, shift: pd.DataFrame) -> pd.DataFrame:
-    """Shifted and sorted quantiles; hours without a shift keep the uncalibrated values."""
+    """Shifted and sorted quantiles; hours without a shift (no residual in the window, NaN in
+    `shift`) keep the uncalibrated values. A non-finite forecast raises ValueError."""
+    require_finite(q_norm, "forecasts to calibrate")
     s = shift.reindex(q_norm.index).fillna(0.0)
     return pd.DataFrame(np.sort(q_norm.to_numpy() + s.to_numpy(), axis=1), index=q_norm.index,
                         columns=q_norm.columns)

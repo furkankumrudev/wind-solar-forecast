@@ -1,0 +1,5 @@
+label,year,track,hours,hours_preregistered,abs_diff_pinball_vs_preregistered_mwh
+"post-hoc, not pre-registered",2025,B,3976,3976,0.00035218
+"post-hoc, not pre-registered",2025,A,3976,3976,0.000337102
+"post-hoc, not pre-registered",2026,B,2815,2815,4.12278e-06
+"post-hoc, not pre-registered",2026,A,2815,2815,7.51643e-05

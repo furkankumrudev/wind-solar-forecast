@@ -99,7 +99,7 @@ def fit_quantiles(train: pd.DataFrame, cols: list[str], max_iter: int = qr.MAX_I
         r = qr.fit(X, train["target_norm"].to_numpy(), tau, max_iter=max_iter)
         coefs[tau] = r.coef
         info.append({"tau": tau, "iterations": r.iterations, "converged": r.converged,
-                     "duality_gap": r.gap, "relative_gap": r.relative_gap,
+                     "status": r.status, "duality_gap": r.gap, "relative_gap": r.relative_gap,
                      "coef_finite": bool(np.isfinite(r.coef).all())})
     return stats, coefs, info
 

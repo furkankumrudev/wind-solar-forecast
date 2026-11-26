@@ -40,6 +40,7 @@ from src.data.build_master import OUT_PATH as MASTER_PATH
 from src.data.fetch_epias import TZ
 from src.decision import costs as dc
 from src.models import baselines as bl
+from src.models import calibration as cm
 from src.models.run_calibration import FORECAST_DIR
 
 OUT_DIR = Path("reports/decision")
@@ -99,7 +100,12 @@ def load_forecasts(family: str, case: str, track: str
 def simulate(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat: pd.Series
              ) -> tuple[pd.DataFrame, dict[str, float]]:
     """Hourly bids (clipped at zero) and costs of every arm, the cost without clipping, and the
-    checks of the cost identity."""
+    checks of the cost identity. A non-finite target, forecast (on the hours of `y`),
+    estimated tau, bid or cost raises ValueError: nothing is dropped from the totals."""
+    cm.require_finite(y, "target")
+    for name, frame in q.items():
+        cm.require_finite(frame.reindex(y.index), f"forecasts ({name})")
+    cm.require_finite(tau_hat.reindex(y.index), "estimated tau")
     p = p.reindex(y.index)
     tau_oracle, oracle_flag = dc.tau_from_costs(p["c_surplus"], p["c_short"])
     taus = {"median": pd.Series(0.5, index=y.index), "tau_hat": tau_hat.reindex(y.index),
@@ -116,9 +122,12 @@ def simulate(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat:
         raw, clipped = dc.quantile_at(q[dist], taus[level])
         bid = raw.clip(lower=0)
         cost = dc.imbalance_cost(y, bid, *prices)
+        unclipped = dc.imbalance_cost(y, raw, *prices)
+        for name, v in (("bid", raw), ("cost", cost), ("cost without zero clip", unclipped)):
+            cm.require_finite(v, f"{name}, arm {arm}")
         h[f"bid_{arm}"], h[f"clipped_{arm}"], h[f"cost_{arm}"] = bid, clipped, cost
         h[f"bid_negative_{arm}"] = raw < 0
-        h[f"cost_unclipped_{arm}"] = dc.imbalance_cost(y, raw, *prices)
+        h[f"cost_unclipped_{arm}"] = unclipped
         via_pinball = total * dc.pinball(y - bid, exact)
         checks[f"max_abs_diff_identity_{arm}"] = float((cost - via_pinball)[defined].abs().max())
         checks[f"max_abs_cost_where_sum_zero_{arm}"] = float(cost[~defined].abs().max()) \

@@ -1,0 +1,37 @@
+period,config,block,level,status_stall_rule,iterations_stall_rule,status_window_20,iterations_window_20,status_without_stall_rule,iterations_without_stall_rule,last_gap_improvement_iteration,relative_gap_stall_rule,relative_gap_without_stall_rule,max_abs_coef_diff,abs_diff_check_loss,max_abs_pred_diff_mwh,predicted_rows,stall_window,stall_tol
+2026 (test),main,2024-03,0.3,stalled,52,stalled,42,max_iter,100,22,2.90274e-06,2.90274e-06,0,0,0,384,30,1e-06
+2026 (test),main,2024-04,0.8,stalled,54,stalled,44,max_iter,100,24,0.00017117,0.000171255,0,0,0,720,30,1e-06
+2026 (test),main,2024-06,0.7,stalled,51,stalled,41,max_iter,100,21,4.72876e-05,4.72876e-05,0,0,0,720,30,1e-06
+2026 (test),main,2024-07,0.85,stalled,55,stalled,45,max_iter,100,25,4.68765e-06,4.68765e-06,0,0,0,744,30,1e-06
+2026 (test),main,2024-07,0.95,stalled,56,stalled,46,max_iter,100,26,3.7423e-06,3.7423e-06,0,0,0,744,30,1e-06
+2026 (test),main,2024-08,0.25,stalled,53,stalled,43,max_iter,100,23,1.50973e-06,1.50973e-06,0,0,0,744,30,1e-06
+2026 (test),main,2025-02,0.15,stalled,56,stalled,46,max_iter,100,26,6.77221e-06,6.77221e-06,0,0,0,672,30,1e-06
+2026 (test),main,2025-02,0.95,stalled,68,stalled,58,max_iter,100,38,2.60229e-06,2.60229e-06,0,0,0,672,30,1e-06
+2026 (test),main,2025-03,0.1,stalled,56,stalled,46,max_iter,100,26,7.20939e-05,7.20939e-05,0,0,0,744,30,1e-06
+2026 (test),main,2025-05,0.9,stalled,57,stalled,47,max_iter,100,27,1.53141e-05,1.53141e-05,0,0,0,744,30,1e-06
+2026 (test),main,2025-06,0.35,stalled,52,stalled,42,max_iter,100,22,0.000277925,0.000277925,0,0,0,720,30,1e-06
+2026 (test),main,2025-06,0.65,stalled,52,stalled,42,max_iter,100,22,7.84128e-07,8.09212e-07,0,0,0,720,30,1e-06
+2026 (test),main,2025-07,0.45,stalled,50,stalled,40,max_iter,100,20,1.09228e-06,1.09228e-06,0,0,0,744,30,1e-06
+2026 (test),main,2025-07,0.7,stalled,52,stalled,42,max_iter,100,22,4.08354e-06,4.08354e-06,0,0,0,744,30,1e-06
+2026 (test),main,2025-09,0.25,stalled,54,stalled,44,max_iter,100,24,1.77287e-06,1.77287e-06,0,0,0,720,30,1e-06
+2026 (test),main,2025-12,0.1,stalled,53,stalled,43,max_iter,100,23,5.09874e-06,5.09874e-06,0,0,0,730,30,1e-06
+2026 (test),main,2025-12,0.95,stalled,66,stalled,56,max_iter,100,36,0.000104184,0.000104184,0,0,0,730,30,1e-06
+2026 (test),weather run D-1 00 UTC,fixed,0.75,stalled,53,stalled,43,max_iter,100,23,0.00302106,0.00302106,0,0,0,6542,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-03,0.65,stalled,51,stalled,41,max_iter,100,21,5.3233e-05,5.3233e-05,0,0,0,384,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-03,0.7,stalled,51,stalled,41,max_iter,100,21,0.000137462,0.000137462,0,0,0,384,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-04,0.2,stalled,53,stalled,43,max_iter,100,23,7.06407e-07,7.06407e-07,0,0,0,720,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-04,0.95,stalled,68,stalled,58,max_iter,100,38,9.4699e-05,9.4699e-05,0,0,0,720,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-05,0.45,stalled,51,stalled,41,max_iter,100,21,0.000125099,0.000125099,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-07,0.3,stalled,51,stalled,41,max_iter,100,21,9.07843e-06,9.07843e-06,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-07,0.9,stalled,55,stalled,45,max_iter,100,25,5.82755e-05,5.82755e-05,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-08,0.1,stalled,53,stalled,43,max_iter,100,23,1.10119e-05,1.10119e-05,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-11,0.3,stalled,53,stalled,43,max_iter,100,23,3.96947e-07,3.96947e-07,0,0,0,720,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-11,0.35,stalled,53,stalled,43,max_iter,100,23,2.35284e-06,2.35284e-06,0,0,0,720,30,1e-06
+2026 (test),weather run D-1 00 UTC,2024-11,0.9,stalled,52,stalled,42,max_iter,100,22,0.000198579,0.000198579,0,0,0,720,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-02,0.05,stalled,54,stalled,44,max_iter,100,24,3.83447e-05,3.83447e-05,0,0,0,672,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-02,0.85,stalled,54,stalled,44,max_iter,100,24,8.10022e-08,8.10022e-08,0,0,0,672,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-03,0.25,stalled,54,stalled,44,max_iter,100,24,1.96419e-05,1.96419e-05,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-03,0.85,stalled,51,stalled,41,max_iter,100,21,0.000251787,0.000251787,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-05,0.2,stalled,57,stalled,47,max_iter,100,27,3.00659e-06,3.00659e-06,0,0,0,744,30,1e-06
+2026 (test),weather run D-1 00 UTC,2025-11,0.05,stalled,61,stalled,51,max_iter,100,31,2.63796e-05,2.63796e-05,0,0,0,720,30,1e-06
+2025 (validation),main,2024-11,0.75,converged,46,stalled,42,converged,46,46,-3.55743e-06,-3.55743e-06,0,0,0,720,30,1e-06

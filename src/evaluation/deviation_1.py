@@ -22,6 +22,11 @@ some models (DATA_NOTES 25). This script
        interior-point fit and the differences of its predictions on the rows it forecasts.
 The rerun with the limit 100 must reproduce reports/test/test_2026/ (checked). The
 pre-registered result stays the official result. Outputs: reports/test/deviation_1/ (CSV).
+These outputs were produced on 2026-11-26 with the solver before the safeguards of D-51
+(commit 9aefcd6). With the current solver the affected levels stop at the stall (status
+"stalled") with the coefficients of the limit 100 (reports/test/code_safety/solver_stall.csv),
+so a rerun of this script gives the limit-100 fits also for the limit 500. D-50 is closed
+without a corrected result.
 """
 
 from __future__ import annotations
