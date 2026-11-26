@@ -512,7 +512,8 @@ def coverage_plot(mo: pd.DataFrame) -> None:
                             linewidth=2, linestyle=style, marker="o", markersize=3,
                             label=f"{width}% interval, {'calibrated' if c == 'cal' else 'uncalibrated'}")
             ax.set_xticks(range(1, 10))
-            ax.set_ylim(0.4, 1)
+            low = mo[[c for c in mo.columns if c.startswith("coverage_")]].min().min()
+            ax.set_ylim(min(0.4, np.floor(low * 10) / 10), 1)
             eda.style(ax, f"{case}, {FAMILY_LABELS[f]} {TRACK_LABELS[t]}",
                       "Month of 2026" if i == 1 else "", "Coverage" if j == 0 else "")
     handles, labels = axes[0, 0].get_legend_handles_labels()

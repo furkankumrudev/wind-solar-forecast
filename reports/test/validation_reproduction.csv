@@ -1,0 +1,3 @@
+item,compared,max_abs_diff,max_rel_diff
+"decision total cost (TL), all arms and models",40,0,0
+"pinball loss (MWh), baselines and uncalibrated models",16,0,0

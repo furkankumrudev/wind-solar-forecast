@@ -1,0 +1,9 @@
+family,case,track,kind,window_days,pool_hours,matches_2025_choice
+linear,wind,A,rolling,60,1,True
+linear,wind,B,rolling,180,1,True
+lightgbm,wind,A,rolling,60,1,True
+lightgbm,wind,B,rolling,180,1,True
+linear,solar,A,seasonal,0,0,True
+linear,solar,B,seasonal,0,0,True
+lightgbm,solar,A,union,30,0,True
+lightgbm,solar,B,seasonal,0,0,True
