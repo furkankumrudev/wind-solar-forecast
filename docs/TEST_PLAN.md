@@ -1,6 +1,6 @@
 # TEST PLAN (pre-registration)
 
-Written on 2026-11-26, **before any 2026 data was read for evaluation, tuning or training** (D-38). Committed on its own so that its content can be compared with the test results later. Content given by the student; wording and the listed details by Claude Code. Points marked **(to confirm)** were filled in by Claude Code and must be confirmed by the student before the test is run; they must not be changed after the test has been run.
+Written on 2026-11-26, **before any 2026 data was read for evaluation, tuning or training** (D-38). Committed on its own so that its content can be compared with the test results later. Content given by the student; wording and the listed details by Claude Code. Points marked **(confirmed by the student on 2026-11-26)** were filled in by Claude Code and confirmed by the student before the test was run; they must not be changed after the test has been run.
 
 ## 1. Scope
 
@@ -17,7 +17,7 @@ Written on 2026-11-26, **before any 2026 data was read for evaluation, tuning or
 
 - Measure: percentage reduction = 1 − cost(`tau_cal`) / cost(`median_uncal`), over all evaluated hours of the test period; also the difference in TL and EUR.
 - Interval: 95 percent paired bootstrap over delivery days, blocks of 1 day (main), 1000 resamples, seed 20251125 (D-46). Sensitivity: blocks of 7 consecutive evaluated days.
-- Reading rule **(to confirm)**: supported if the lower end of the 95 percent interval (1-day blocks) is above 0; contradicted if the upper end is below 0; otherwise "no clear difference". The result is reported as it comes out, whichever of the three it is.
+- Reading rule **(confirmed by the student on 2026-11-26)**: supported if the lower end of the 95 percent interval (1-day blocks) is above 0; contradicted if the upper end is below 0; otherwise "no clear difference". The same rule is applied to the interval with 7-day blocks; if the two block sizes give different categories, the result is additionally labelled **"fragile"**. The result is reported as it comes out, whichever it is.
 
 ### 2.2 Secondary hypotheses
 
@@ -43,9 +43,10 @@ Nothing below is changed after the 2026 data have been read.
 | Solar target and daytime hours | `sun_uevm`; an hour of day is daytime in a month if the monthly mean `rt-gen` solar profile at that hour is at least 10 percent of the monthly peak | D-20, D-22 |
 | Quantile levels | 19 levels 0.05 to 0.95; sorted after prediction and after calibration | D-34, D-40, D-41 |
 | Linear quantile regression | Specification of D-40 | D-40 |
-| LightGBM | Setting and number of trees per level of `reports/models/lightgbm/chosen_params.csv`: wind A long 0.1 / 15 leaves / 20 rows per leaf; wind B 0.1 / 63 / 200; solar A long 0.1 / 63 / 200; solar B 0.1 / 63 / 20. No new tuning in the retraining **(to confirm: "settings" read as setting plus trees per level)** | D-47 |
-| Calibration, wind | Rolling window ending on D-2, chosen on 2025 by the pinball rule: linear QR A long 60 days, hours ± 1; linear QR B 180 days, ± 1; LightGBM A long 60 days, ± 1; LightGBM B 180 days, ± 1. For A long the chosen window did not lower the 2025 pinball loss (DATA_NOTES 21.3, 23.3); it stays the chosen window by D-41 **(to confirm)** | D-41, D-42 |
-| Calibration, solar | Chosen on 2025 by the pinball rule over rolling, seasonal and union windows (DATA_NOTES 24.2): linear QR A long seasonal (D one year earlier ± 45 days), own hour; linear QR B seasonal, own hour; LightGBM A long union of seasonal and the 30-day window ending at the M-2 cutoff, own hour; LightGBM B seasonal, own hour | D-48 |
+| LightGBM | Setting and number of trees per level of `reports/models/lightgbm/chosen_params.csv`: wind A long 0.1 / 15 leaves / 20 rows per leaf; wind B 0.1 / 63 / 200; solar A long 0.1 / 63 / 200; solar B 0.1 / 63 / 20. Setting and trees per level are frozen; no new tuning in the retraining **(confirmed by the student on 2026-11-26)** | D-47 |
+| Calibration, wind | Rolling window ending on D-2, chosen on 2025 by the pinball rule: linear QR A long 60 days, hours ± 1; linear QR B 180 days, ± 1; LightGBM A long 60 days, ± 1; LightGBM B 180 days, ± 1. For A long the chosen window did not lower the 2025 pinball loss (DATA_NOTES 21.3, 23.3); it stays the chosen window by D-41 **(confirmed by the student on 2026-11-26)** | D-41, D-42 |
+| Calibration, solar | Chosen on 2025 by the pinball rule over rolling, seasonal and union windows (DATA_NOTES 24.2): linear QR A long seasonal (D one year earlier ± 45 days), own hour; linear QR B seasonal, own hour; LightGBM A long union of seasonal and the 30-day window ending at the M-2 cutoff, own hour; LightGBM B seasonal, own hour. Seasonal window details: calendar year, ± 45 days (91 days, both ends included), cut at the M-2 end, hours without residuals stay uncalibrated **(confirmed by the student on 2026-11-26)** | D-48 |
+| Calibration, all models | Every model uses the window chosen on 2025 by the pinball rule. No "use uncalibrated" fallback is applied to any model in the test: the calibrated arms are always calibrated, also for wind A long **(confirmed by the student on 2026-11-26)** | D-41, D-48 |
 | τ estimate | Per delivery hour, from the means of `c_short` and `c_surplus` over the last 30 whole days up to D-2; clipping rules of D-46 | D-23, D-43, D-46 |
 | Bid | Linear interpolation between the calibrated sorted quantiles at τ, τ clipped to 0.05 to 0.95; bids below 0 set to 0 | D-43, D-46 |
 | Settlement | Simplified, national total as one price-taking seller | D-46 |
