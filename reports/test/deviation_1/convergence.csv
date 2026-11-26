@@ -1,0 +1,13 @@
+limit,run,config,case,track,models,models_not_converged,levels_fitted,levels_not_converged,levels_nonfinite,max_relative_gap,max_relative_gap_finite_levels,max_iterations,blocks_not_converged,fixed_model_converged
+100,pre-registered (limit 100),main,wind,A,61,0,1159,0,0,9.977e-09,9.977e-09,60,,True
+100,pre-registered (limit 100),main,wind,B,23,12,437,17,0,0.000277925,0.000277925,100,2024-03 2024-04 2024-06 2024-07 2024-08 2025-02 2025-03 2025-05 2025-06 2025-07 2025-09 2025-12,True
+500,Deviation 1 (limit 500),main,wind,B,23,12,437,17,17,,9.95426e-09,128,2024-03 2024-04 2024-06 2024-07 2024-08 2025-02 2025-03 2025-05 2025-06 2025-07 2025-09 2025-12,True
+100,pre-registered (limit 100),main,solar,A,58,0,1102,0,0,9.95324e-09,9.95324e-09,48,,True
+100,pre-registered (limit 100),main,solar,B,21,0,399,0,0,9.95074e-09,9.95074e-09,35,,True
+100,pre-registered (limit 100),weather_run D-1 00 UTC,wind,B,23,11,437,18,0,0.00302106,0.00302106,100,fixed 2024-03 2024-04 2024-05 2024-07 2024-08 2024-11 2025-02 2025-03 2025-05 2025-11,False
+500,Deviation 1 (limit 500),weather_run D-1 00 UTC,wind,B,23,11,437,18,18,,9.80871e-09,129,fixed 2024-03 2024-04 2024-05 2024-07 2024-08 2024-11 2025-02 2025-03 2025-05 2025-11,False
+100,pre-registered (limit 100),weather_run D-1 00 UTC,solar,B,21,0,399,0,0,9.82883e-09,9.82883e-09,36,,True
+100,pre-registered (limit 100),daytime_share 5%,solar,A,58,0,1102,0,0,9.9843e-09,9.9843e-09,58,,True
+100,pre-registered (limit 100),daytime_share 5%,solar,B,21,0,399,0,0,9.97794e-09,9.97794e-09,37,,True
+100,pre-registered (limit 100),daytime_share 20%,solar,A,58,0,1102,0,0,9.99831e-09,9.99831e-09,53,,True
+100,pre-registered (limit 100),daytime_share 20%,solar,B,21,0,399,0,0,9.92733e-09,9.92733e-09,35,,True

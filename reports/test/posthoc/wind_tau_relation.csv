@@ -1,0 +1,3 @@
+label,year,hours,mean_tau_hat,mean_tau_realized,pearson,spearman,mean_abs_diff,mean_abs_diff_realized_clipped,share_same_side_of_0.5,share_tau_hat_above_0.5,share_realized_above_0.5,share_realized_equal_0.5
+"post-hoc, not pre-registered",2025,8616,0.567089,0.500499,0.110461,0.0923749,0.285098,0.282476,0.406105,0.697539,0.325441,0.181175
+"post-hoc, not pre-registered",2026,6528,0.452313,0.481977,0.0913254,0.073679,0.365736,0.355047,0.55193,0.406403,0.417586,0.00919118

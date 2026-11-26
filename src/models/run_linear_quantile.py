@@ -86,18 +86,21 @@ def track_rows(table: pd.DataFrame, case: str, track: str) -> pd.Series:
     return rows_for(table, columns(case, row_set), row_set).fillna(False).astype(bool)
 
 
-def fit_quantiles(train: pd.DataFrame, cols: list[str]
+def fit_quantiles(train: pd.DataFrame, cols: list[str], max_iter: int = qr.MAX_ITER
                   ) -> tuple[dict[str, object], dict[float, np.ndarray], list[dict[str, object]]]:
-    """Standardization stats, coefficients per level and solver info (19 levels, D-34)."""
+    """Standardization stats, coefficients per level and solver info (19 levels, D-34).
+    `max_iter`: iteration limit of the solver (default 100; 500 only for Deviation 1 of
+    docs/TEST_PLAN.md)."""
     stats = fit_stats(train, cols)
     X, names = design(train, stats)
     stats["names"] = names
     coefs, info = {}, []
     for tau in bl.QUANTILES:
-        r = qr.fit(X, train["target_norm"].to_numpy(), tau)
+        r = qr.fit(X, train["target_norm"].to_numpy(), tau, max_iter=max_iter)
         coefs[tau] = r.coef
         info.append({"tau": tau, "iterations": r.iterations, "converged": r.converged,
-                     "relative_gap": r.gap})
+                     "duality_gap": r.gap, "relative_gap": r.relative_gap,
+                     "coef_finite": bool(np.isfinite(r.coef).all())})
     return stats, coefs, info
 
 

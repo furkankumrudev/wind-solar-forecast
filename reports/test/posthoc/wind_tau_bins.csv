@@ -1,0 +1,21 @@
+label,bin,year,hours,mean_tau_hat,mean_tau_realized,share_realized_above_0.5
+"post-hoc, not pre-registered",0,2025,862,0.307581,0.409351,0.256381
+"post-hoc, not pre-registered",1,2025,862,0.420756,0.473943,0.293503
+"post-hoc, not pre-registered",2,2025,873,0.482495,0.494133,0.24055
+"post-hoc, not pre-registered",3,2025,850,0.522099,0.508907,0.330588
+"post-hoc, not pre-registered",4,2025,861,0.560069,0.496083,0.301974
+"post-hoc, not pre-registered",5,2025,862,0.594719,0.500084,0.328306
+"post-hoc, not pre-registered",6,2025,861,0.631044,0.507592,0.355401
+"post-hoc, not pre-registered",7,2025,862,0.666346,0.53661,0.360789
+"post-hoc, not pre-registered",8,2025,861,0.706639,0.524287,0.380952
+"post-hoc, not pre-registered",9,2025,862,0.779822,0.554232,0.407193
+"post-hoc, not pre-registered",0,2026,653,0.184654,0.407529,0.313936
+"post-hoc, not pre-registered",1,2026,653,0.270163,0.447595,0.361409
+"post-hoc, not pre-registered",2,2026,653,0.330016,0.471928,0.388974
+"post-hoc, not pre-registered",3,2026,652,0.385261,0.465903,0.395706
+"post-hoc, not pre-registered",4,2026,653,0.430448,0.472127,0.411945
+"post-hoc, not pre-registered",5,2026,653,0.478994,0.491274,0.431853
+"post-hoc, not pre-registered",6,2026,652,0.523941,0.495837,0.447853
+"post-hoc, not pre-registered",7,2026,653,0.570717,0.493157,0.43951
+"post-hoc, not pre-registered",8,2026,653,0.632651,0.514844,0.457887
+"post-hoc, not pre-registered",9,2026,653,0.71629,0.559574,0.526799

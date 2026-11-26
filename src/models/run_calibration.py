@@ -40,6 +40,7 @@ from src.features import build_features as bf
 from src.models import baselines as bl
 from src.models import calibration as cm
 from src.models import lightgbm_quantile as lq
+from src.models import quantile_regression as qr
 from src.models import run_baselines as rb
 from src.models import run_lightgbm as rg
 from src.models import run_linear_quantile as rl
@@ -60,16 +61,40 @@ LABELS = {"A": "A long", "B": "B"}
 # ---------------------------------------------------------------- out-of-sample forecasts
 
 
-def fit_model(family: str, train: pd.DataFrame, case: str, track: str
-              ) -> tuple[object, bool]:
-    """A fitted model of the family and whether every level converged."""
+def fit_model(family: str, train: pd.DataFrame, case: str, track: str,
+              max_iter: int = qr.MAX_ITER) -> tuple[object, dict[str, object]]:
+    """A fitted model of the family and its solver summary: whether every level converged,
+    and for the linear model the levels that did not converge, the largest relative duality
+    gap and the largest number of iterations. `max_iter`: solver limit of the linear model
+    (default 100; 500 only for Deviation 1 of docs/TEST_PLAN.md)."""
     if family == "linear":
-        stats, coefs, solver = rl.fit_quantiles(train, rl.columns(case, rl.TRACKS[track][0]))
-        return (stats, coefs), all(s["converged"] for s in solver)
+        stats, coefs, solver = rl.fit_quantiles(train, rl.columns(case, rl.TRACKS[track][0]),
+                                                max_iter)
+        return (stats, coefs), solver_summary(solver, max_iter)
     if family == "lightgbm":
         params, trees = rg.load_params(case, track)
-        return lq.fit_quantiles(train, rl.columns(case, track), params, trees), True
+        return lq.fit_quantiles(train, rl.columns(case, track), params, trees), {
+            "all_converged": True}
     raise ValueError(f"unknown family {family}")
+
+
+def solver_summary(solver: list[dict[str, object]], max_iter: int) -> dict[str, object]:
+    """Solver status of one linear model from the per-level info of fit_quantiles. A level is
+    non-finite when its duality gap or a coefficient is not finite (numerical breakdown);
+    `max_relative_gap` is NaN if any level is non-finite (the largest finite gap is given
+    separately)."""
+    bad = [s for s in solver if not s["converged"]]
+    gaps = np.array([s["relative_gap"] for s in solver], dtype=float)
+    nonfinite = [s for s in solver
+                 if not (np.isfinite(s["relative_gap"]) and s.get("coef_finite", True))]
+    finite = gaps[np.isfinite(gaps)]
+    return {"all_converged": not bad, "levels_not_converged": len(bad),
+            "levels_not_converged_list": " ".join(f"{s['tau']:.2f}" for s in bad),
+            "levels_nonfinite": len(nonfinite),
+            "max_relative_gap": float(gaps.max()) if not nonfinite else float("nan"),
+            "max_relative_gap_finite_levels": float(finite.max()) if finite.size
+            else float("nan"),
+            "max_iterations": max(int(s["iterations"]) for s in solver), "max_iter": max_iter}
 
 
 def predict_model(family: str, model: object, df: pd.DataFrame, case: str, track: str
@@ -80,18 +105,19 @@ def predict_model(family: str, model: object, df: pd.DataFrame, case: str, track
 
 
 def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
-                  family: str = "linear", block_months: int = 1
+                  family: str = "linear", block_months: int = 1, max_iter: int = qr.MAX_ITER
                   ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Sorted normalized quantiles for every row of the track in `table` and one info row per
     fitted model."""
-    raw, info = out_of_sample_raw(table, case, track, train_end, family, block_months)
+    raw, info = out_of_sample_raw(table, case, track, train_end, family, block_months,
+                                  max_iter)
     q = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=raw.index, columns=raw.columns)
     return q, info
 
 
 def out_of_sample_raw(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
-                      family: str = "linear", block_months: int = 1
-                      ) -> tuple[pd.DataFrame, pd.DataFrame]:
+                      family: str = "linear", block_months: int = 1,
+                      max_iter: int = qr.MAX_ITER) -> tuple[pd.DataFrame, pd.DataFrame]:
     """As out_of_sample, before sorting: blocked cross-prediction before `train_end`, the
     fixed model trained on all rows before `train_end` from then on."""
     ok = rl.track_rows(table, case, track)
@@ -99,23 +125,23 @@ def out_of_sample_raw(table: pd.DataFrame, case: str, track: str, train_end: pd.
     before = table[ok & (table.index < train_end)]
     later = table[ok & (table.index >= train_end)]
 
-    def info(block: str, fit_rows: pd.DataFrame, pred: pd.DataFrame, converged: bool,
+    def info(block: str, fit_rows: pd.DataFrame, pred: pd.DataFrame, solver: dict,
              seconds: float) -> dict:
         return {"case": case, "track": track, "family": family, "block": block,
                 "block_months": block_months, "training_rows": len(fit_rows),
                 "training_first": str(fit_rows.index.min()),
                 "training_last": str(fit_rows.index.max()), "predicted_rows": len(pred),
-                "all_converged": converged, "fit_seconds": round(seconds, 2)}
+                **solver, "fit_seconds": round(seconds, 2)}
 
     t0 = time.perf_counter()
-    model, conv = fit_model(family, train, case, track)
+    model, conv = fit_model(family, train, case, track, max_iter)
     parts = [predict_model(family, model, later, case, track)]
     rows = [info("fixed", train, later, conv, time.perf_counter() - t0)]
     for start, end, mask in cm.block_folds(train.index, months=block_months):
         t0 = time.perf_counter()
         fit_rows = train[mask]
         pred = before[(before.index >= start) & (before.index < end)]
-        model, conv = fit_model(family, fit_rows, case, track)
+        model, conv = fit_model(family, fit_rows, case, track, max_iter)
         parts.append(predict_model(family, model, pred, case, track))
         rows.append(info(start.strftime("%Y-%m"), fit_rows, pred, conv, time.perf_counter() - t0))
     return pd.concat(parts).sort_index(), pd.DataFrame(rows)

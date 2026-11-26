@@ -1,0 +1,5 @@
+case,method,pinball_mwh_preregistered,mae_mwh_preregistered,coverage_80_preregistered,coverage_90_preregistered,width_80_mwh_preregistered,reliability_mad_preregistered,pinball_mwh_limit100,mae_mwh_limit100,coverage_80_limit100,coverage_90_limit100,width_80_mwh_limit100,reliability_mad_limit100,label
+wind,linear_B_uncal,406.412,1096.51,0.727941,0.834865,3017.96,0.0691838,406.412,1096.51,0.727941,0.834865,3017.96,0.0691838,Deviation 1: the pre-registered value is the official result
+wind,linear_B_cal,404.682,1101.18,0.782782,0.883885,3353.36,0.0394737,404.682,1101.18,0.782782,0.883885,3353.36,0.0394737,Deviation 1: the pre-registered value is the official result
+wind,linear_A_uncal,696.421,1900.16,0.78171,0.877757,6027.19,0.0289861,696.421,1900.16,0.78171,0.877757,6027.19,0.0289861,Deviation 1: the pre-registered value is the official result
+wind,linear_A_cal,700.96,1893.45,0.770527,0.868413,5947.65,0.0109843,700.96,1893.45,0.770527,0.868413,5947.65,0.0109843,Deviation 1: the pre-registered value is the official result

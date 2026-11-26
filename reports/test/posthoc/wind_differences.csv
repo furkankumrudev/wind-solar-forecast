@@ -1,0 +1,13 @@
+label,year,family,difference,pinball_at_tau_hat_mwh,pinball_at_realized_tau_mwh,weighted_pinball_realized_tau_tl,relative_change_cost,mean_bid_change_mwh,share_hours_bid_higher,share_hours_bid_lower
+"post-hoc, not pre-registered",2025,lightgbm,tau_cal - tau_uncal,-11.8421,-1.0304,-7.14129e+07,-0.0275323,116.411,0.646356,0.353644
+"post-hoc, not pre-registered",2025,lightgbm,tau_uncal - median_uncal,-38.0917,8.10796,-1.09536e+08,-0.0405189,214.506,0.697539,0.301416
+"post-hoc, not pre-registered",2025,lightgbm,tau_cal - median_uncal,-49.9338,7.07755,-1.80949e+08,-0.0669356,330.917,0.776114,0.223886
+"post-hoc, not pre-registered",2025,linear,tau_cal - tau_uncal,-12.6673,0.0192689,-6.77273e+07,-0.0247324,135.455,0.683032,0.316736
+"post-hoc, not pre-registered",2025,linear,tau_uncal - median_uncal,-41.1152,7.04105,-8.67802e+07,-0.0307167,176.727,0.697075,0.301068
+"post-hoc, not pre-registered",2025,linear,tau_cal - median_uncal,-53.7825,7.06032,-1.54508e+08,-0.0546894,312.182,0.771704,0.228064
+"post-hoc, not pre-registered",2026,lightgbm,tau_cal - tau_uncal,-34.4517,-0.575894,3.29132e+07,0.00872799,-108.404,0.435968,0.564032
+"post-hoc, not pre-registered",2026,lightgbm,tau_uncal - median_uncal,-79.1894,-28.0985,-3.42599e+08,-0.0832845,-71.3193,0.406403,0.593597
+"post-hoc, not pre-registered",2026,lightgbm,tau_cal - median_uncal,-113.641,-28.6744,-3.09686e+08,-0.0752834,-179.723,0.464767,0.535233
+"post-hoc, not pre-registered",2026,linear,tau_cal - tau_uncal,-9.62674,16.7012,1.29399e+08,0.0334649,-116.977,0.441483,0.557292
+"post-hoc, not pre-registered",2026,linear,tau_uncal - median_uncal,-94.3803,-27.9043,-3.68147e+08,-0.0869327,-166.597,0.40625,0.59329
+"post-hoc, not pre-registered",2026,linear,tau_cal - median_uncal,-104.007,-11.2031,-2.38748e+08,-0.056377,-283.574,0.400582,0.598958

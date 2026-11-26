@@ -42,6 +42,7 @@ from src.decision import simulate as sim
 from src.evaluation import reliability as rel
 from src.features import build_features as bf
 from src.models import calibration as cm
+from src.models import quantile_regression as qr
 from src.models import run_baselines as rb
 from src.models import run_calibration as rc
 from src.models import run_linear_quantile as rl
@@ -127,13 +128,17 @@ def frozen_shifts(res: pd.DataFrame, days: pd.DatetimeIndex, case: str, kind: st
 
 
 def forecasts(master: pd.DataFrame, runs: pd.DataFrame, gaps: set[str], case: str,
-              period: Period, share: float = 0.10, tracks: tuple[str, ...] = TRACKS
+              period: Period, share: float = 0.10, tracks: tuple[str, ...] = TRACKS,
+              families: tuple[str, ...] = FAMILIES, max_iter: int = qr.MAX_ITER
               ) -> dict[str, object]:
-    """Uncalibrated and calibrated quantiles in MWh of every model on the common hours."""
+    """Uncalibrated and calibrated quantiles in MWh of every model on the common hours.
+    `families` and `max_iter` (linear solver limit) other than the defaults only for
+    Deviation 1 and the post-hoc diagnostics (docs/TEST_PLAN.md)."""
     table = bf.build(master, case, runs, gaps, last=period.last_day, daytime_share=share)
     base = rb.baseline_forecasts(master, case, gaps, share, period.days)
-    fits = {(f, t): rc.out_of_sample_raw(table, case, t, base["train_end"], f)
-            for f in FAMILIES for t in tracks}
+    fits = {(f, t): rc.out_of_sample_raw(table, case, t, base["train_end"], f,
+                                         max_iter=max_iter)
+            for f in families for t in tracks}
     common = base["ev"]
     for raw, _ in fits.values():
         common = common.intersection(raw.index)

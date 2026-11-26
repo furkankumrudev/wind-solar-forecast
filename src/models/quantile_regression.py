@@ -22,8 +22,9 @@ TOL = 1e-8  # relative duality gap
 class QRResult:
     coef: np.ndarray
     iterations: int
-    gap: float
+    gap: float  # absolute duality gap
     converged: bool
+    relative_gap: float = float("nan")  # gap / (1 + |objective|), compared with `tol`
 
 
 def _bound(x: np.ndarray, dx: np.ndarray) -> float:
@@ -84,7 +85,25 @@ def fit(X: np.ndarray, y: np.ndarray, tau: float, max_iter: int = MAX_ITER,
         w = w + fd * dw
         z = z + fd * dz
         gap = c @ x - yd @ b + w @ u
-    return QRResult(-yd, it, float(gap), bool(gap <= tol * (1 + abs(c @ x))))
+    scale = 1 + abs(c @ x)
+    return QRResult(-yd, it, float(gap), bool(gap <= tol * scale), float(gap / scale))
+
+
+def fit_exact(X: np.ndarray, y: np.ndarray, tau: float) -> np.ndarray:
+    """Coefficients from the primal LP solved by HiGHS (scipy): min tau 1'u + (1 - tau) 1'v
+    s.t. X b + u - v = y, u, v >= 0. Used only as a diagnostic reference (Deviation 1 of
+    docs/TEST_PLAN.md); the models use `fit`."""
+    from scipy import sparse
+    from scipy.optimize import linprog
+
+    n, p = X.shape
+    c = np.concatenate([np.zeros(p), np.full(n, tau), np.full(n, 1.0 - tau)])
+    A = sparse.hstack([sparse.csr_matrix(X), sparse.eye(n), -sparse.eye(n)]).tocsr()
+    bounds = [(None, None)] * p + [(0, None)] * (2 * n)
+    res = linprog(c, A_eq=A, b_eq=np.asarray(y, dtype=float), bounds=bounds, method="highs")
+    if res.status != 0:
+        raise RuntimeError(f"HiGHS status {res.status}: {res.message}")
+    return res.x[:p]
 
 
 def check_loss(y: np.ndarray, pred: np.ndarray, tau: float) -> float:

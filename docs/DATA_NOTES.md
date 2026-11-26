@@ -1717,6 +1717,8 @@ Retraining (`fit_info.csv`): wind fixed models trained up to 2025-12-31 09:00 (A
 
 **Found and not fixed (waiting for the student, TEST_PLAN section 4 step 5):** in the retraining of the linear QR wind B, 12 of the 22 cross-prediction block models (blocks 2024-03, 04, 06, 07, 08, 2025-02, 03, 05, 06, 07, 09, 12) have at least one quantile level where the interior-point solver stopped at its iteration limit of 100 without reaching its tolerance. A diagnostic refit of three of these blocks (training data up to 2025 only) gave: 2024-03 level 0.30, relative gap 1.6e-02; 2025-12 levels 0.10 and 0.95, relative gaps 3.3e-02 and 5.4e-02; 2024-05 converged in the diagnostic. The fixed model that forecasts 2026 converged at every level. These block models give the calibration residuals of linear QR wind B in 2026 (secondary hypothesis 4). In all 2025 runs every model converged.
 
+**Correction (2026-11-26, DATA_NOTES 26):** the three gap values in the paragraph above are absolute duality gaps, not relative gaps; in the same order (2024-03 level 0.30; 2025-12 levels 0.10 and 0.95) the relative gaps are 2.9e-06, 5.1e-06 and 1.0e-04. Deviation 1 and the full solver status are in section 26.1.
+
 ### 25.1 Evaluated days and hours (`run_info.csv`)
 
 | Period | Wind days / hours | Solar days / hours | Gap days in period | Seconds |
@@ -1974,3 +1976,233 @@ LightGBM B hours of each case.
 
 - 2025 (validation): largest identity difference 1.09e-08 TL; hours with ptf <= 0: wind 42, solar 42; hours c_short <= 0: wind 42, solar 42; hours c_surplus <= 0: wind 42, solar 42; missing tau: 0; days without EUR rate: 0; tau_hat flags (wind): ok 8616
 - 2026 (test): largest identity difference 1.09e-08 TL; hours with ptf <= 0: wind 395, solar 381; hours c_short <= 0: wind 0, solar 0; hours c_surplus <= 0: wind 0, solar 0; missing tau: 0; days without EUR rate: 0; tau_hat flags (wind): ok 6528
+
+
+## 26. Deviation 1 and post-hoc diagnostics (2026-11-26)
+
+No pre-registered result was changed. Raw files unchanged; no network call except `git push`. Code: `src/evaluation/deviation_1.py`, `src/evaluation/posthoc.py`; in existing modules (defaults unchanged, so the pre-registered run is reproduced): optional solver limit `max_iter` (`run_linear_quantile.fit_quantiles`, `run_calibration.fit_model`, `out_of_sample(_raw)`, `run_test.forecasts`, which also takes `families`), the true relative gap and non-finite detection in the solver status (`quantile_regression.QRResult.relative_gap`, `run_calibration.solver_summary`), `quantile_regression.fit_exact` (HiGHS, diagnostic only). Outputs: `reports/test/deviation_1/`, `reports/test/posthoc/`. TEST_PLAN: section 6 "Deviations" appended; sections 1 to 5 unchanged (`git diff 93472ba -- docs/TEST_PLAN.md` shows only added lines).
+
+**Correction of DATA_NOTES 25.** The values 1.6e-02, 3.3e-02 and 5.4e-02 given there as "relative gaps" are the absolute duality gaps of the solver. The relative gaps of these levels are 2.9e-06 (2024-03, level 0.30), 5.1e-06 (2025-12, 0.10) and 1.0e-04 (2025-12, 0.95). The column `relative_gap` of the earlier file `reports/models/linear_quantile/fit_info.csv` also holds the absolute gap (file not regenerated; `fit_quantiles` now writes `duality_gap` and `relative_gap`).
+
+### 26.1 Deviation 1: solver of the linear quantile regression (`reports/test/deviation_1/`)
+
+Decided by the student: raise the iteration limit (500) for the affected fits and rerun the affected part (linear QR wind B: calibration residuals, secondary hypothesis 4); the pre-registered result stays the official result (TEST_PLAN section 6). Implementation chosen by Claude Code: every linear fit of the test run is refit with the limit 100; the fits with a level not converged are refit with the limit 500; a fit that converged at the limit 100 stopped before 100 iterations and is not refit; results of the limit 500 are computed only if every refit is finite.
+
+**Verified:**
+
+Solver status of every linear fit of the test run (`convergence.csv`, per model `convergence_models.csv`):
+
+| Limit | Configuration | Case | Track | Models | Models not converged | Levels fitted | Levels not converged | Levels non-finite | Largest relative gap | Largest finite relative gap | Largest iterations | Fixed model converged |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | main | wind | A long | 61 | 0 | 1,159 | 0 | 0 | 9.977e-09 | 9.977e-09 | 60 | yes |
+| 100 | main | wind | B | 23 | 12 | 437 | 17 | 0 | 2.779e-04 | 2.779e-04 | 100 | yes |
+| 500 | main | wind | B | 23 | 12 | 437 | 17 | 17 | NaN | 9.954e-09 | 128 | yes |
+| 100 | main | solar | A long | 58 | 0 | 1,102 | 0 | 0 | 9.953e-09 | 9.953e-09 | 48 | yes |
+| 100 | main | solar | B | 21 | 0 | 399 | 0 | 0 | 9.951e-09 | 9.951e-09 | 35 | yes |
+| 100 | weather_run D-1 00 UTC | wind | B | 23 | 11 | 437 | 18 | 0 | 3.021e-03 | 3.021e-03 | 100 | no |
+| 500 | weather_run D-1 00 UTC | wind | B | 23 | 11 | 437 | 18 | 18 | NaN | 9.809e-09 | 129 | no |
+| 100 | weather_run D-1 00 UTC | solar | B | 21 | 0 | 399 | 0 | 0 | 9.829e-09 | 9.829e-09 | 36 | yes |
+| 100 | daytime_share 5% | solar | A long | 58 | 0 | 1,102 | 0 | 0 | 9.984e-09 | 9.984e-09 | 58 | yes |
+| 100 | daytime_share 5% | solar | B | 21 | 0 | 399 | 0 | 0 | 9.978e-09 | 9.978e-09 | 37 | yes |
+| 100 | daytime_share 20% | solar | A long | 58 | 0 | 1,102 | 0 | 0 | 9.998e-09 | 9.998e-09 | 53 | yes |
+| 100 | daytime_share 20% | solar | B | 21 | 0 | 399 | 0 | 0 | 9.927e-09 | 9.927e-09 | 35 | yes |
+
+Blocks with a level not converged at the limit 100: main wind B 2024-03 2024-04 2024-06 2024-07 2024-08 2025-02 2025-03 2025-05 2025-06 2025-07 2025-09 2025-12; weather run wind B fixed 2024-03 2024-04 2024-05 2024-07 2024-08 2024-11 2025-02 2025-03 2025-05 2025-11.
+
+- Limit 500: every one of the 35 affected levels ended with a non-finite duality gap and non-finite coefficients after more than 100 and at most 129 iterations (the models with such a level stopped after 111 to 129 iterations; `status.csv`, `convergence_models.csv`). For one level checked in detail (2024-03, level 0.30) all 45 coefficients are NaN, and overflow warnings occur in `_bound` (division) and `1 / s`. "Largest finite relative gap" in the rows of the limit 500 is over the levels that were already converged. **No result with the limit 500 is reported.**
+- For five levels (2024-03 0.30; 2025-06 0.35 and 0.65; 2025-12 0.10 and 0.95) the relative gap and the check loss at the last finite iterate (iteration 111 to 126) are equal to those at iteration 100 (three significant digits for the gap, six decimals for the loss); this check was run interactively and is not saved as a file.
+- The rerun with the limit 100 reproduces the saved test results (`check_limit100_vs_preregistered.csv`; largest relative difference 3.5e-06, the rounding of the CSV files to 6 significant digits; reading categories identical):
+
+| Table | Column | Largest abs. difference | Largest rel. difference |
+|---|---|---|---|
+| comparisons | reduction | 5.90e-08 | 1.39e-06 |
+| comparisons | reduction_ci_low_1d | 4.16e-07 | 1.51e-06 |
+| comparisons | reduction_ci_high_1d | 2.29e-07 | 1.27e-06 |
+| comparisons | reduction_ci_low_7d | 1.38e-07 | 1.26e-06 |
+| comparisons | reduction_ci_high_7d | 4.55e-07 | 3.45e-06 |
+| comparisons | diff_tl | 1.95e+03 | 2.30e-06 |
+| comparisons | category_1d | 0.00e+00 | 0.00e+00 |
+| comparisons | category_7d | 0.00e+00 | 0.00e+00 |
+| comparisons | fragile | 0.00e+00 | 0.00e+00 |
+| totals | total_cost_tl | 3.02e+03 | 2.49e-06 |
+| totals | reduction_vs_median_uncal | 1.50e-07 | 1.39e-06 |
+| totals | hours_bid_set_to_zero | 0.00e+00 | 0.00e+00 |
+| model_comparison | cost_A_tl | 3.01e+03 | 4.85e-07 |
+| model_comparison | cost_B_tl | 3.02e+03 | 2.49e-06 |
+| model_comparison | reduction | 4.60e-07 | 1.45e-06 |
+| model_comparison | reduction_ci_low | 4.80e-07 | 1.51e-06 |
+| model_comparison | reduction_ci_high | 4.92e-07 | 1.24e-06 |
+| forecast_quality | pinball_mwh | 3.65e-04 | 8.99e-07 |
+| forecast_quality | mae_mwh | 5.00e-03 | 3.35e-06 |
+| forecast_quality | coverage_80 | 4.41e-07 | 5.64e-07 |
+| forecast_quality | coverage_90 | 3.53e-07 | 4.02e-07 |
+| forecast_quality | width_80_mwh | 4.62e-03 | 8.35e-07 |
+| forecast_quality | reliability_mad | 4.10e-08 | 3.45e-06 |
+
+Pre-registered result of secondary hypothesis 4 (official) next to the deviation (`old_new_comparisons.csv`; also `old_new_totals.csv`, `old_new_model_comparison.csv`, `old_new_forecast_quality.csv`):
+
+| Comparison | Track | Pre-registered reduction (official) | 95% interval 1 d | 95% interval 7 d | Reading 1 d / 7 d | Rerun with limit 100 | Deviation 1, limit 500 |
+|---|---|---|---|---|---|---|---|
+| tau_cal_vs_median_uncal | B | +0.0564 | -0.0031 to +0.1119 | -0.0117 to +0.1319 | no clear difference / no clear difference | +0.0564 (no clear difference / no clear difference) | not available (numerical breakdown) |
+| tau_cal_vs_tau_uncal | B | -0.0335 | -0.0689 to +0.0002 | -0.0781 to +0.0143 | no clear difference / no clear difference | -0.0335 (no clear difference / no clear difference) | not available (numerical breakdown) |
+| tau_cal_vs_median_uncal | A long | -0.0024 | -0.0562 to +0.0438 | -0.0548 to +0.0446 | no clear difference / no clear difference | -0.0024 (no clear difference / no clear difference) | not available (numerical breakdown) |
+| tau_cal_vs_tau_uncal | A long | -0.0032 | -0.0347 to +0.0257 | -0.0383 to +0.0277 | no clear difference / no clear difference | -0.0032 (no clear difference / no clear difference) | not available (numerical breakdown) |
+| B_vs_A | B vs A long | +0.3566 | +0.2759 to +0.4224 | +0.2751 to +0.4318 | supported / supported | +0.3566 (supported / supported) | not available (numerical breakdown) |
+
+Exact LP reference for every level not converged at the limit 100 (`exact_reference.csv`; HiGHS through `scipy.optimize.linprog`, default tolerances; prediction differences on the rows each model forecasts, in MWh with the target capacity of the day; for the fixed model of the weather run these are the 2026 test hours):
+
+| Configuration | Block | Level | Relative gap (limit 100) | Check loss, pre-registered fit | Check loss, HiGHS | Relative excess | Mean / max abs. prediction difference (normalized) | Mean / max abs. prediction difference (MWh) | Forecast rows |
+|---|---|---|---|---|---|---|---|---|---|
+| main | 2024-03 | 0.30 | 2.903e-06 | 565.18 | 565.179 | +2.54e-07 | 3.52e-05 / 1.36e-04 | 0.3 / 1.2 | 384 |
+| main | 2024-04 | 0.80 | 1.713e-04 | 465.425 | 465.422 | +6.51e-06 | 8.38e-04 / 4.16e-03 | 7.5 / 37.2 | 720 |
+| main | 2024-06 | 0.70 | 4.729e-05 | 574.616 | 574.625 | -1.52e-05 | 5.49e-04 / 2.28e-03 | 4.9 / 20.4 | 720 |
+| main | 2024-07 | 0.85 | 4.688e-06 | 393.12 | 393.12 | -8.39e-10 | 3.45e-05 / 1.62e-04 | 0.3 / 1.5 | 744 |
+| main | 2024-07 | 0.95 | 3.742e-06 | 178.306 | 178.306 | +3.84e-09 | 8.30e-05 / 3.33e-04 | 0.7 / 3.0 | 744 |
+| main | 2024-08 | 0.25 | 1.510e-06 | 495.585 | 495.583 | +2.50e-06 | 4.21e-04 / 1.31e-03 | 3.8 / 11.8 | 744 |
+| main | 2025-02 | 0.15 | 6.772e-06 | 350.283 | 350.283 | -1.02e-06 | 2.38e-05 / 9.57e-05 | 0.2 / 0.9 | 672 |
+| main | 2025-02 | 0.95 | 2.602e-06 | 176.847 | 176.846 | +3.18e-06 | 1.96e-04 / 7.55e-04 | 1.8 / 6.8 | 672 |
+| main | 2025-03 | 0.10 | 7.209e-05 | 258.56 | 258.455 | +4.05e-04 | 4.20e-03 / 1.45e-02 | 38.2 / 131.1 | 744 |
+| main | 2025-05 | 0.90 | 1.531e-05 | 294.315 | 294.314 | +1.15e-06 | 1.85e-04 / 6.70e-04 | 1.7 / 6.2 | 744 |
+| main | 2025-06 | 0.35 | 2.779e-04 | 583.342 | 583.176 | +2.85e-04 | 2.67e-03 / 1.16e-02 | 24.7 / 107.6 | 720 |
+| main | 2025-06 | 0.65 | 8.092e-07 | 606.308 | 606.308 | +2.23e-07 | 6.62e-05 / 2.71e-04 | 0.6 / 2.5 | 720 |
+| main | 2025-07 | 0.45 | 1.092e-06 | 635.822 | 635.822 | -7.16e-08 | 1.42e-04 / 7.48e-04 | 1.3 / 7.0 | 744 |
+| main | 2025-07 | 0.70 | 4.084e-06 | 573.341 | 573.341 | -4.81e-08 | 5.83e-05 / 2.85e-04 | 0.5 / 2.6 | 744 |
+| main | 2025-09 | 0.25 | 1.773e-06 | 486.274 | 486.274 | -2.62e-07 | 3.85e-05 / 2.25e-04 | 0.4 / 2.2 | 720 |
+| main | 2025-12 | 0.10 | 5.099e-06 | 260.609 | 260.608 | +3.38e-07 | 1.78e-04 / 7.10e-04 | 1.7 / 6.8 | 730 |
+| main | 2025-12 | 0.95 | 1.042e-04 | 170.648 | 170.647 | +6.97e-06 | 7.16e-04 / 3.17e-03 | 6.8 / 30.3 | 730 |
+| weather run D-1 00 UTC | fixed | 0.75 | 3.021e-03 | 549.839 | 548.757 | +1.97e-03 | 5.08e-03 / 3.77e-02 | 54.7 / 404.0 | 6,542 |
+| weather run D-1 00 UTC | 2024-03 | 0.65 | 5.323e-05 | 615.261 | 615.258 | +6.06e-06 | 5.22e-04 / 2.25e-03 | 4.7 / 20.1 | 384 |
+| weather run D-1 00 UTC | 2024-03 | 0.70 | 1.375e-04 | 580.676 | 579.653 | +1.76e-03 | 5.33e-03 / 2.09e-02 | 47.7 / 186.7 | 384 |
+| weather run D-1 00 UTC | 2024-04 | 0.20 | 7.064e-07 | 419.886 | 419.886 | +2.98e-08 | 1.25e-06 / 5.44e-06 | 0.0 / 0.0 | 720 |
+| weather run D-1 00 UTC | 2024-04 | 0.95 | 9.470e-05 | 171.068 | 171.066 | +1.71e-05 | 9.00e-04 / 3.55e-03 | 8.0 / 31.8 | 720 |
+| weather run D-1 00 UTC | 2024-05 | 0.45 | 1.251e-04 | 620.759 | 620.717 | +6.88e-05 | 1.00e-03 / 3.97e-03 | 8.9 / 35.5 | 744 |
+| weather run D-1 00 UTC | 2024-07 | 0.30 | 9.078e-06 | 536.598 | 536.598 | +2.51e-07 | 2.07e-04 / 9.06e-04 | 1.9 / 8.1 | 744 |
+| weather run D-1 00 UTC | 2024-07 | 0.90 | 5.828e-05 | 292.007 | 292 | +2.32e-05 | 3.17e-04 / 1.31e-03 | 2.8 / 11.8 | 744 |
+| weather run D-1 00 UTC | 2024-08 | 0.10 | 1.101e-05 | 258.952 | 258.95 | +5.57e-06 | 4.79e-04 / 1.59e-03 | 4.3 / 14.3 | 744 |
+| weather run D-1 00 UTC | 2024-11 | 0.30 | 3.969e-07 | 532.554 | 532.551 | +4.65e-06 | 4.67e-04 / 1.91e-03 | 4.2 / 17.5 | 720 |
+| weather run D-1 00 UTC | 2024-11 | 0.35 | 2.353e-06 | 571.34 | 571.34 | +2.36e-08 | 6.39e-05 / 3.03e-04 | 0.6 / 2.8 | 720 |
+| weather run D-1 00 UTC | 2024-11 | 0.90 | 1.986e-04 | 285.611 | 285.586 | +9.04e-05 | 1.70e-03 / 9.52e-03 | 15.4 / 87.4 | 720 |
+| weather run D-1 00 UTC | 2025-02 | 0.05 | 3.834e-05 | 148.17 | 148.159 | +7.68e-05 | 1.05e-03 / 4.34e-03 | 9.6 / 39.4 | 672 |
+| weather run D-1 00 UTC | 2025-02 | 0.85 | 8.100e-08 | 380.515 | 380.514 | +1.82e-07 | 2.20e-06 / 1.07e-05 | 0.0 / 0.1 | 672 |
+| weather run D-1 00 UTC | 2025-03 | 0.25 | 1.964e-05 | 479.125 | 479.127 | -3.45e-06 | 2.23e-04 / 1.51e-03 | 2.0 / 13.7 | 744 |
+| weather run D-1 00 UTC | 2025-03 | 0.85 | 2.518e-04 | 377.553 | 377.544 | +2.52e-05 | 1.04e-03 / 5.14e-03 | 9.4 / 46.7 | 744 |
+| weather run D-1 00 UTC | 2025-05 | 0.20 | 3.007e-06 | 418.793 | 418.793 | +2.27e-07 | 5.47e-05 / 7.72e-04 | 0.5 / 7.1 | 744 |
+| weather run D-1 00 UTC | 2025-11 | 0.05 | 2.638e-05 | 149.036 | 149.016 | +1.36e-04 | 2.94e-03 / 1.55e-02 | 28.3 / 150.2 | 720 |
+
+- In 7 of the 35 levels the pre-registered fit has a lower check loss than the HiGHS solution (relative −1.5e-05 to −8.4e-10).
+
+**Not verified:**
+
+- Why the solver stalls at these levels. Not analysed beyond the comparison of iteration 100 with the last finite iterate.
+- Whether the HiGHS solutions are optimal to better than about 1.5e-05 relative (see the negative excesses).
+- The effect of exact fits on the results of secondary hypothesis 4 and on the weather-run sensitivity row of linear QR wind B. Not computed (method open, D-50).
+
+### 26.2 Post-hoc (a): wind track B, τ and the value of the calibration (`reports/test/posthoc/wind_*.csv`, `tau_estimated_vs_realized.png`)
+
+**Post-hoc, not pre-registered.** Forecasts recomputed with the pre-registered settings (solver limit 100). Checks: costs equal the saved totals of 2025 and 2026 up to the CSV rounding (largest relative difference 1.7e-06); the weighted pinball loss at the realized τ equals the cost (largest difference 9.5e-07 TL) (`wind_check.csv`). Realized τ = τ of the realized costs of the hour (oracle τ of D-46). Mean pinball loss per hour, MWh; same side = both τ above 0.5 or both below 0.5 (an hour with a τ of exactly 0.5 is not counted as same side).
+
+**Verified (computed):**
+
+Estimated against realized τ (`wind_tau_relation.csv`; hours of LightGBM B, the same as linear B):
+
+| Year | Hours | Mean estimated τ | Mean realized τ | Pearson | Spearman | Mean abs. difference | Mean abs. difference (realized clipped to 0.05–0.95) | Same side of 0.5 | Estimated > 0.5 | Realized > 0.5 | Realized = 0.5 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2025 | 8,616 | 0.567 | 0.500 | 0.110 | 0.092 | 0.285 | 0.282 | 0.406 | 0.698 | 0.325 | 0.181 |
+| 2026 | 6,528 | 0.452 | 0.482 | 0.091 | 0.074 | 0.366 | 0.355 | 0.552 | 0.406 | 0.418 | 0.009 |
+
+Per arm (`wind_pinball.csv`):
+
+| Year | Family | Arm | Mean pinball at estimated τ (MWh) | Mean pinball at realized τ (MWh) | Cost = weighted pinball at realized τ (M TL) | Mean bid (MWh) |
+|---|---|---|---|---|---|---|
+| 2025 | LightGBM | median_uncal | 447.4 | 448.8 | 2,703.3 | 4,152 |
+| 2025 | LightGBM | tau_uncal | 409.3 | 456.9 | 2,593.8 | 4,366 |
+| 2025 | LightGBM | tau_cal | 397.4 | 455.9 | 2,522.4 | 4,483 |
+| 2025 | LightGBM | median_cal | 432.3 | 440.1 | 2,610.1 | 4,269 |
+| 2025 | linear QR | median_uncal | 467.6 | 469.8 | 2,825.2 | 4,136 |
+| 2025 | linear QR | tau_uncal | 426.5 | 476.9 | 2,738.4 | 4,312 |
+| 2025 | linear QR | tau_cal | 413.8 | 476.9 | 2,670.7 | 4,448 |
+| 2025 | linear QR | median_cal | 448.6 | 457.7 | 2,706.3 | 4,250 |
+| 2026 | LightGBM | median_uncal | 583.7 | 581.1 | 4,113.6 | 5,380 |
+| 2026 | LightGBM | tau_uncal | 504.5 | 553.0 | 3,771.0 | 5,309 |
+| 2026 | LightGBM | tau_cal | 470.1 | 552.4 | 3,803.9 | 5,201 |
+| 2026 | LightGBM | median_cal | 555.3 | 567.9 | 4,062.4 | 5,368 |
+| 2026 | linear QR | median_uncal | 597.3 | 605.0 | 4,234.9 | 5,465 |
+| 2026 | linear QR | tau_uncal | 502.9 | 577.1 | 3,866.7 | 5,299 |
+| 2026 | linear QR | tau_cal | 493.3 | 593.8 | 3,996.1 | 5,182 |
+| 2026 | linear QR | median_cal | 579.1 | 602.6 | 4,193.0 | 5,367 |
+
+Differences (`wind_differences.csv`):
+
+| Year | Family | Difference | Pinball at estimated τ (MWh) | Pinball at realized τ (MWh) | Cost (M TL) | Relative cost change | Mean bid change (MWh) | Hours bid higher | Hours bid lower |
+|---|---|---|---|---|---|---|---|---|---|
+| 2025 | LightGBM | tau_cal - tau_uncal | -11.84 | -1.03 | -71.4 | -0.0275 | +116.4 | 0.646 | 0.354 |
+| 2025 | LightGBM | tau_uncal - median_uncal | -38.09 | +8.11 | -109.5 | -0.0405 | +214.5 | 0.698 | 0.301 |
+| 2025 | LightGBM | tau_cal - median_uncal | -49.93 | +7.08 | -180.9 | -0.0669 | +330.9 | 0.776 | 0.224 |
+| 2025 | linear QR | tau_cal - tau_uncal | -12.67 | +0.02 | -67.7 | -0.0247 | +135.5 | 0.683 | 0.317 |
+| 2025 | linear QR | tau_uncal - median_uncal | -41.12 | +7.04 | -86.8 | -0.0307 | +176.7 | 0.697 | 0.301 |
+| 2025 | linear QR | tau_cal - median_uncal | -53.78 | +7.06 | -154.5 | -0.0547 | +312.2 | 0.772 | 0.228 |
+| 2026 | LightGBM | tau_cal - tau_uncal | -34.45 | -0.58 | +32.9 | +0.0087 | -108.4 | 0.436 | 0.564 |
+| 2026 | LightGBM | tau_uncal - median_uncal | -79.19 | -28.10 | -342.6 | -0.0833 | -71.3 | 0.406 | 0.594 |
+| 2026 | LightGBM | tau_cal - median_uncal | -113.64 | -28.67 | -309.7 | -0.0753 | -179.7 | 0.465 | 0.535 |
+| 2026 | linear QR | tau_cal - tau_uncal | -9.63 | +16.70 | +129.4 | +0.0335 | -117.0 | 0.441 | 0.557 |
+| 2026 | linear QR | tau_uncal - median_uncal | -94.38 | -27.90 | -368.1 | -0.0869 | -166.6 | 0.406 | 0.593 |
+| 2026 | linear QR | tau_cal - median_uncal | -104.01 | -11.20 | -238.7 | -0.0564 | -283.6 | 0.401 | 0.599 |
+
+Mean realized τ by decile of the estimated τ (`wind_tau_bins.csv`):
+
+| Decile of estimated τ | 2025 mean estimated | 2025 mean realized | 2025 realized > 0.5 | 2026 mean estimated | 2026 mean realized | 2026 realized > 0.5 |
+|---|---|---|---|---|---|---|
+| 1 | 0.308 | 0.409 | 0.256 | 0.185 | 0.408 | 0.314 |
+| 2 | 0.421 | 0.474 | 0.294 | 0.270 | 0.448 | 0.361 |
+| 3 | 0.482 | 0.494 | 0.241 | 0.330 | 0.472 | 0.389 |
+| 4 | 0.522 | 0.509 | 0.331 | 0.385 | 0.466 | 0.396 |
+| 5 | 0.560 | 0.496 | 0.302 | 0.430 | 0.472 | 0.412 |
+| 6 | 0.595 | 0.500 | 0.328 | 0.479 | 0.491 | 0.432 |
+| 7 | 0.631 | 0.508 | 0.355 | 0.524 | 0.496 | 0.448 |
+| 8 | 0.666 | 0.537 | 0.361 | 0.571 | 0.493 | 0.440 |
+| 9 | 0.707 | 0.524 | 0.381 | 0.633 | 0.515 | 0.458 |
+| 10 | 0.780 | 0.554 | 0.407 | 0.716 | 0.560 | 0.527 |
+
+**Not verified:** the reasons for these numbers. Nothing was tested to explain them.
+
+### 26.3 Post-hoc (b): solar, LightGBM, the calibration in 2026 (`reports/test/posthoc/solar_*.csv`, `solar_residual_medians.png`)
+
+**Post-hoc, not pre-registered.** Forecasts recomputed with the pre-registered settings; pinball losses equal the saved test results up to 0.00035 MWh (CSV rounding; `solar_check.csv`). Residual = target − q(0.5) on the normalized scale (D-36). "2025 residuals feeding the windows": the out-of-sample residuals of the test retraining in 2025 (cross-prediction with monthly blocks up to 2025-10, the fixed model out of sample in 2025-11 and 2025-12); the seasonal window of a day of 2026 holds those of the same day of 2025 ± 45 days (D-48; for A long also the 30 days up to the M-2 cutoff). "2025 retrained fixed model": the model fitted on all rows up to 2025-10-31 (the model that forecasts 2026), evaluated on its own training rows in 2025-01 to 2025-10 (in sample) and on 2025-11 and 2025-12 (out of sample). "Mean shift at 0.5": mean over the hours of the month of the calibration shift at level 0.5, which is the median of the level-0.5 residuals in the window. 2026: the 2,815 evaluated solar hours.
+
+**Verified (computed):**
+
+LightGBM B:
+
+| Month | 2025 residuals feeding the windows: median (source) | 2025 retrained fixed model: median (in training) | 2026 uncalibrated: median | 2026 calibrated: median | 2026 mean shift at 0.5 | 2026 share below 0, uncalibrated / calibrated | Hours 2025 / 2026 |
+|---|---|---|---|---|---|---|---|
+| 1 | +0.0365 (cross-pred.) | +0.0025 (yes) | -0.0750 | -0.0898 | +0.0159 | 0.946 / 0.961 | 279 / 279 |
+| 2 | +0.0244 (cross-pred.) | +0.0008 (yes) | -0.0486 | -0.0757 | +0.0336 | 0.746 / 0.843 | 280 / 280 |
+| 3 | +0.0301 (cross-pred.) | +0.0020 (yes) | -0.0372 | -0.0650 | +0.0308 | 0.692 / 0.809 | 341 / 341 |
+| 4 | +0.0052 (cross-pred.) | -0.0014 (yes) | -0.0426 | -0.0699 | +0.0275 | 0.750 / 0.825 | 360 / 360 |
+| 5 | +0.0207 (cross-pred.) | +0.0019 (yes) | -0.1509 | -0.1707 | +0.0187 | 0.948 / 0.955 | 403 / 403 |
+| 6 | +0.0069 (cross-pred.) | +0.0016 (yes) | -0.0571 | -0.0674 | +0.0102 | 0.873 / 0.894 | 390 / 377 |
+| 7 | -0.0031 (cross-pred.) | -0.0012 (yes) | +0.0004 | +0.0038 | -0.0022 | 0.499 / 0.459 | 403 / 403 |
+| 8 | -0.0101 (cross-pred.) | -0.0008 (yes) | +0.0296 | +0.0352 | -0.0055 | 0.199 / 0.151 | 300 / 372 |
+| 9 | -0.0052 (cross-pred.) | -0.0002 (yes) | – | – | – | – | 330 / – |
+| 10 | -0.0043 (cross-pred.) | -0.0002 (yes) | – | – | – | – | 341 / – |
+| 11 | +0.0130 (fixed, out of sample) | +0.0130 (no) | – | – | – | – | 270 / – |
+| 12 | -0.0020 (fixed, out of sample) | -0.0020 (no) | – | – | – | – | 279 / – |
+
+LightGBM A long:
+
+| Month | 2025 residuals feeding the windows: median (source) | 2025 retrained fixed model: median (in training) | 2026 uncalibrated: median | 2026 calibrated: median | 2026 mean shift at 0.5 | 2026 share below 0, uncalibrated / calibrated | Hours 2025 / 2026 |
+|---|---|---|---|---|---|---|---|
+| 1 | +0.0770 (cross-pred.) | +0.0423 (yes) | -0.0250 | -0.0441 | +0.0329 | 0.616 / 0.677 | 279 / 279 |
+| 2 | +0.0257 (cross-pred.) | +0.0089 (yes) | -0.0469 | -0.0894 | +0.0618 | 0.654 / 0.793 | 280 / 280 |
+| 3 | +0.1224 (cross-pred.) | +0.0855 (yes) | -0.0108 | -0.0484 | +0.0459 | 0.513 / 0.619 | 341 / 341 |
+| 4 | +0.0332 (cross-pred.) | +0.0194 (yes) | -0.0083 | -0.0519 | +0.0524 | 0.558 / 0.733 | 360 / 360 |
+| 5 | +0.0653 (cross-pred.) | +0.0388 (yes) | -0.0843 | -0.1588 | +0.0669 | 0.841 / 0.940 | 403 / 403 |
+| 6 | +0.0827 (cross-pred.) | +0.0455 (yes) | +0.0071 | -0.0414 | +0.0523 | 0.438 / 0.753 | 390 / 377 |
+| 7 | +0.0333 (cross-pred.) | +0.0118 (yes) | +0.0324 | +0.0143 | +0.0205 | 0.266 / 0.375 | 403 / 403 |
+| 8 | +0.0058 (cross-pred.) | +0.0014 (yes) | +0.0420 | +0.0247 | +0.0171 | 0.156 / 0.228 | 372 / 372 |
+| 9 | +0.0158 (cross-pred.) | +0.0069 (yes) | – | – | – | – | 330 / – |
+| 10 | +0.0023 (cross-pred.) | +0.0022 (yes) | – | – | – | – | 341 / – |
+| 11 | +0.0127 (fixed, out of sample) | +0.0127 (no) | – | – | – | – | 270 / – |
+| 12 | -0.0009 (fixed, out of sample) | -0.0009 (no) | – | – | – | – | 279 / – |
+
+**Not verified:** the reasons for these numbers. Nothing was tested to explain them.

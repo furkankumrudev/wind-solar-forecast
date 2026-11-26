@@ -1,0 +1,3 @@
+config,case,tracks_refit,levels_nonfinite,result_limit500_reported
+main,wind,B,17,False
+weather_run D-1 00 UTC,wind,B,18,False

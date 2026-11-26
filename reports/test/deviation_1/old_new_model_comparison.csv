@@ -1,0 +1,11 @@
+family,case,arm,block_days,cost_A_tl_preregistered,cost_B_tl_preregistered,reduction_preregistered,reduction_ci_low_preregistered,reduction_ci_high_preregistered,cost_A_tl_limit100,cost_B_tl_limit100,reduction_limit100,reduction_ci_low_limit100,reduction_ci_high_limit100,label
+linear,wind,median_uncal,1,6.19606e+09,4.23485e+09,0.316526,0.216903,0.396532,6.19606e+09,4.23485e+09,0.316526,0.216903,0.396532,Deviation 1: the pre-registered value is the official result
+linear,wind,median_uncal,7,6.19606e+09,4.23485e+09,0.316526,0.208772,0.408569,6.19606e+09,4.23485e+09,0.316526,0.208772,0.408569,Deviation 1: the pre-registered value is the official result
+linear,wind,tau_uncal,1,6.19117e+09,3.8667e+09,0.375449,0.291793,0.445989,6.19117e+09,3.8667e+09,0.375449,0.291793,0.445989,Deviation 1: the pre-registered value is the official result
+linear,wind,tau_uncal,7,6.19117e+09,3.8667e+09,0.375449,0.28517,0.453329,6.19117e+09,3.8667e+09,0.375449,0.28517,0.453329,Deviation 1: the pre-registered value is the official result
+linear,wind,tau_cal,1,6.21071e+09,3.9961e+09,0.356579,0.275943,0.4224,6.21071e+09,3.9961e+09,0.356579,0.275943,0.4224,Deviation 1: the pre-registered value is the official result
+linear,wind,tau_cal,7,6.21071e+09,3.9961e+09,0.356579,0.27507,0.431814,6.21071e+09,3.9961e+09,0.356579,0.27507,0.431814,Deviation 1: the pre-registered value is the official result
+linear,wind,oracle_cal,1,1.76634e+09,1.06845e+09,0.395107,0.317173,0.462199,1.76634e+09,1.06845e+09,0.395107,0.317173,0.462199,Deviation 1: the pre-registered value is the official result
+linear,wind,oracle_cal,7,1.76634e+09,1.06845e+09,0.395107,0.292956,0.473793,1.76634e+09,1.06845e+09,0.395107,0.292956,0.473793,Deviation 1: the pre-registered value is the official result
+linear,wind,median_cal,1,6.16056e+09,4.19296e+09,0.319386,0.226372,0.393394,6.16056e+09,4.19296e+09,0.319386,0.226372,0.393394,Deviation 1: the pre-registered value is the official result
+linear,wind,median_cal,7,6.16056e+09,4.19296e+09,0.319386,0.223546,0.40045,6.16056e+09,4.19296e+09,0.319386,0.223546,0.40045,Deviation 1: the pre-registered value is the official result

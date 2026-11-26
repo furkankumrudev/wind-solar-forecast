@@ -1,0 +1,11 @@
+family,case,track,arm,total_cost_tl_preregistered,reduction_vs_median_uncal_preregistered,hours_bid_set_to_zero_preregistered,total_cost_tl_limit100,reduction_vs_median_uncal_limit100,hours_bid_set_to_zero_limit100,label
+linear,wind,B,median_uncal,4.23485e+09,0,5,4.23485e+09,0,5,Deviation 1: the pre-registered value is the official result
+linear,wind,B,tau_uncal,3.8667e+09,0.0869327,8,3.8667e+09,0.0869327,8,Deviation 1: the pre-registered value is the official result
+linear,wind,B,tau_cal,3.9961e+09,0.056377,30,3.9961e+09,0.056377,30,Deviation 1: the pre-registered value is the official result
+linear,wind,B,oracle_cal,1.06845e+09,0.747701,60,1.06845e+09,0.747701,60,Deviation 1: the pre-registered value is the official result
+linear,wind,B,median_cal,4.19296e+09,0.00989032,17,4.19296e+09,0.00989032,17,Deviation 1: the pre-registered value is the official result
+linear,wind,A,median_uncal,6.19606e+09,0,0,6.19606e+09,0,0,Deviation 1: the pre-registered value is the official result
+linear,wind,A,tau_uncal,6.19117e+09,0.000788366,0,6.19117e+09,0.000788366,0,Deviation 1: the pre-registered value is the official result
+linear,wind,A,tau_cal,6.21071e+09,-0.00236434,0,6.21071e+09,-0.00236434,0,Deviation 1: the pre-registered value is the official result
+linear,wind,A,oracle_cal,1.76634e+09,0.714925,3,1.76634e+09,0.714925,3,Deviation 1: the pre-registered value is the official result
+linear,wind,A,median_cal,6.16056e+09,0.00572929,0,6.16056e+09,0.00572929,0,Deviation 1: the pre-registered value is the official result

@@ -1,0 +1,17 @@
+label,year,family,arm,abs_diff_cost_vs_preregistered_tl,abs_diff_weighted_pinball_vs_cost_tl
+"post-hoc, not pre-registered",2025,lightgbm,median_uncal,4672.13,9.53674e-07
+"post-hoc, not pre-registered",2025,lightgbm,tau_uncal,555.63,0
+"post-hoc, not pre-registered",2025,lightgbm,tau_cal,3466.72,4.76837e-07
+"post-hoc, not pre-registered",2025,lightgbm,median_cal,1258.08,0
+"post-hoc, not pre-registered",2025,linear,median_uncal,1510.92,0
+"post-hoc, not pre-registered",2025,linear,tau_uncal,1334.36,4.76837e-07
+"post-hoc, not pre-registered",2025,linear,tau_cal,4003.92,0
+"post-hoc, not pre-registered",2025,linear,median_cal,275.709,0
+"post-hoc, not pre-registered",2026,lightgbm,median_uncal,3150.47,4.76837e-07
+"post-hoc, not pre-registered",2026,lightgbm,tau_uncal,2073.6,0
+"post-hoc, not pre-registered",2026,lightgbm,tau_cal,1171.05,0
+"post-hoc, not pre-registered",2026,lightgbm,median_cal,1868.6,9.53674e-07
+"post-hoc, not pre-registered",2026,linear,median_uncal,3023.04,4.76837e-07
+"post-hoc, not pre-registered",2026,linear,tau_uncal,233.088,0
+"post-hoc, not pre-registered",2026,linear,tau_cal,1064.17,0
+"post-hoc, not pre-registered",2026,linear,median_cal,2993.46,4.76837e-07

@@ -1,0 +1,5 @@
+label,track,forecast,hours,abs_diff_pinball_vs_preregistered_mwh
+"post-hoc, not pre-registered",B,uncal,2815,4.12278e-06
+"post-hoc, not pre-registered",B,cal,2815,0.000347772
+"post-hoc, not pre-registered",A,uncal,2815,7.51643e-05
+"post-hoc, not pre-registered",A,cal,2815,0.000198623

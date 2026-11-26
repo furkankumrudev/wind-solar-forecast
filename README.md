@@ -41,6 +41,8 @@ python -m src.decision.sensitivity
 python -m src.evaluation.run_test --period validation
 python -m src.evaluation.run_test --period test      # the single test run (D-38)
 python -m src.evaluation.run_test --combine
+python -m src.evaluation.deviation_1     # Deviation 1 of the test plan
+python -m src.evaluation.posthoc         # post-hoc diagnostics, not pre-registered
 ```
 
 Downloads are saved as monthly raw files and checked by row count (`reports/data_audit/fetch_log.csv`). Results (tables and figures) are written to `reports/`, which is in the repository. Until the end of the project, the model scripts read data up to 2025 only; the test year 2026 is used once at the end (`docs/DECISIONS.md`, D-38).
