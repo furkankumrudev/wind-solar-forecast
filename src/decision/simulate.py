@@ -63,9 +63,11 @@ SEED = 20251125
 # ---------------------------------------------------------------- inputs
 
 
-def load_prices() -> pd.DataFrame:
+def load_prices(start: pd.Timestamp = PRICE_START, end: pd.Timestamp = TEST_START
+                ) -> pd.DataFrame:
+    """Prices and unit costs in [start, end). Default: 2026 is not read (D-38)."""
     m = pd.read_parquet(MASTER_PATH)
-    m = m[(m.index >= PRICE_START) & (m.index < TEST_START)]  # 2026 is not read (D-38)
+    m = m[(m.index >= start) & (m.index < end)]
     p = m[["ptf", "ptf_eur", "smf", "imb_price_pos", "imb_price_neg", "system_status"]].copy()
     p["c_short"], p["c_surplus"] = dc.unit_costs(p["ptf"], p["imb_price_pos"], p["imb_price_neg"])
     return p

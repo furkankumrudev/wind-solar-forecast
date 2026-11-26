@@ -41,6 +41,7 @@ OUT_DIR = Path("reports/baselines")
 TEST_START = pd.Timestamp("2026-01-01", tz=TZ)
 TRAIN_START = pd.Timestamp("2020-01-01", tz=TZ)
 VALIDATION = (pd.Timestamp("2025-01-01", tz=TZ), pd.Timestamp("2025-12-31", tz=TZ))
+TEST = (pd.Timestamp("2026-01-01", tz=TZ), pd.Timestamp("2026-09-30", tz=TZ))  # D-30, D-38
 BASELINES = ["last_value", "same_hour_d2", "same_hour_d7", "climatology"]
 CASES: dict[str, dict[str, object]] = {
     "wind": {"target": "wind_rt", "lag": "wind_rt", "target_cutoff": cap.rt_cutoff,
@@ -93,17 +94,22 @@ def metrics(y: pd.Series, point: pd.Series, q: pd.DataFrame, scale: pd.Series
 
 
 def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str],
-                       daytime_share: float = DAYTIME_SHARE) -> dict[str, object]:
+                       daytime_share: float = DAYTIME_SHARE,
+                       period: tuple[pd.Timestamp, pd.Timestamp] = VALIDATION
+                       ) -> dict[str, object]:
     """Normalized point forecasts of the four baselines for 2020 to 2025, their training error
     quantiles, the target and capacity, and the common evaluation hours `ev` of 2025.
-    `daytime_share`: threshold of the solar daytime rule (D-20; sensitivity only)."""
+    `daytime_share`: threshold of the solar daytime rule (D-20; sensitivity only).
+    `period`: evaluated days (VALIDATION; TEST only for the single test run of D-38). Training
+    ends at the origin of the first evaluated day (for uevm at its cutoff), so for TEST it
+    holds training plus validation data (D-37)."""
     spec = CASES[name]
     target_cutoff: Callable[[pd.DatetimeIndex], pd.DatetimeIndex] = spec["target_cutoff"]
     y_raw, x_raw = master[spec["target"]], master[spec["lag"]]
     mask = (daytime_mask(master["sun_rt"], daytime_share) if spec["daytime"]
             else pd.Series(True, master.index))
 
-    days = pd.date_range(TRAIN_START, VALIDATION[1], freq="D")
+    days = pd.date_range(TRAIN_START, period[1], freq="D")
     hours = bl.delivery_hours(days)
     cap_y = cap.capacity(y_raw, days, target_cutoff(days))
     cap_x = cap.capacity(x_raw, days, cap.rt_cutoff(days))
@@ -111,10 +117,10 @@ def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str],
     y = y_raw.reindex(hours).where(mask.reindex(hours, fill_value=False))
     y_norm = y / cy
 
-    first_val = pd.DatetimeIndex([VALIDATION[0]])
-    train_end = min(origin(VALIDATION[0]), target_cutoff(first_val)[0])
-    train_days = days[days < VALIDATION[0]]
-    val_days = days[(days >= VALIDATION[0]) & ~days.strftime("%Y-%m-%d").isin(gap_days)]
+    first_val = pd.DatetimeIndex([period[0]])
+    train_end = min(origin(period[0]), target_cutoff(first_val)[0])
+    train_days = days[days < period[0]]
+    val_days = days[(days >= period[0]) & ~days.strftime("%Y-%m-%d").isin(gap_days)]
 
     fc = point_forecasts(x_raw, cap_x, days)
     table = bl.fit_climatology(y_norm, train_end)

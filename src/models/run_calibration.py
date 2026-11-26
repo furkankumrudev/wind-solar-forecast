@@ -82,8 +82,18 @@ def predict_model(family: str, model: object, df: pd.DataFrame, case: str, track
 def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
                   family: str = "linear", block_months: int = 1
                   ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Sorted normalized quantiles for every row of the track up to 2025-12-31 and one info
-    row per fitted model."""
+    """Sorted normalized quantiles for every row of the track in `table` and one info row per
+    fitted model."""
+    raw, info = out_of_sample_raw(table, case, track, train_end, family, block_months)
+    q = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=raw.index, columns=raw.columns)
+    return q, info
+
+
+def out_of_sample_raw(table: pd.DataFrame, case: str, track: str, train_end: pd.Timestamp,
+                      family: str = "linear", block_months: int = 1
+                      ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """As out_of_sample, before sorting: blocked cross-prediction before `train_end`, the
+    fixed model trained on all rows before `train_end` from then on."""
     ok = rl.track_rows(table, case, track)
     train = table[ok & table["target_norm"].notna() & (table.index < train_end)]
     before = table[ok & (table.index < train_end)]
@@ -108,9 +118,7 @@ def out_of_sample(table: pd.DataFrame, case: str, track: str, train_end: pd.Time
         model, conv = fit_model(family, fit_rows, case, track)
         parts.append(predict_model(family, model, pred, case, track))
         rows.append(info(start.strftime("%Y-%m"), fit_rows, pred, conv, time.perf_counter() - t0))
-    raw = pd.concat(parts).sort_index()
-    q = pd.DataFrame(np.sort(raw.to_numpy(), axis=1), index=raw.index, columns=raw.columns)
-    return q, pd.DataFrame(rows)
+    return pd.concat(parts).sort_index(), pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------- evaluation

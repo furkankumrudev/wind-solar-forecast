@@ -1,0 +1,9 @@
+family,case,track,cal_window,hours_cost_sum_zero,max_abs_diff_identity_median_uncal,max_abs_cost_where_sum_zero_median_uncal,max_abs_diff_identity_tau_uncal,max_abs_cost_where_sum_zero_tau_uncal,max_abs_diff_identity_tau_cal,max_abs_cost_where_sum_zero_tau_cal,max_abs_diff_identity_oracle_cal,max_abs_cost_where_sum_zero_oracle_cal,max_abs_diff_identity_median_cal,max_abs_cost_where_sum_zero_median_cal,hours_ptf_nonpositive,hours_smf_nonpositive,hours_imb_price_pos_nonpositive,hours_imb_price_neg_nonpositive,hours_c_short_nonpositive,hours_c_surplus_nonpositive,hours,days,hours_tau_hat_missing,tau_hat_ok,tau_oracle_ok,tau_oracle_both_nonpositive,days_without_eur_rate
+lightgbm,wind,B,"rolling 180 d, pool 1",42,5.99539e-09,0,5.44242e-09,0,5.16593e-09,0,5.60249e-09,0,5.18048e-09,0,42,365,365,42,42,42,8616,359,0,8616,8574,42,0
+lightgbm,wind,A,"rolling 60 d, pool 1",42,5.58794e-09,0,6.51926e-09,0,5.38421e-09,0,5.47152e-09,0,5.58794e-09,0,42,365,365,42,42,42,8616,359,0,8616,8574,42,0
+linear,wind,B,"rolling 180 d, pool 1",42,6.27188e-09,0,5.58794e-09,0,5.26779e-09,0,5.84987e-09,0,5.64614e-09,0,42,365,365,42,42,42,8616,359,0,8616,8574,42,0
+linear,wind,A,"rolling 60 d, pool 1",42,5.18048e-09,0,6.40284e-09,0,6.0536e-09,0,6.0536e-09,0,5.87897e-09,0,42,365,365,42,42,42,8616,359,0,8616,8574,42,0
+lightgbm,solar,B,"seasonal 0 d, pool 0",42,1.09189e-08,0,1.02154e-08,0,9.88075e-09,0,1.00954e-08,0,9.05402e-09,0,42,362,362,42,42,42,3976,359,0,3976,3934,42,0
+lightgbm,solar,A,"union 30 d, pool 0",42,1.05065e-08,0,1.06211e-08,0,9.56948e-09,0,1.02009e-08,0,9.54606e-09,0,42,362,362,42,42,42,3976,359,0,3976,3934,42,0
+linear,solar,B,"seasonal 0 d, pool 0",42,1.03464e-08,0,9.8953e-09,0,1.01136e-08,0,9.93896e-09,0,1.06302e-08,0,42,362,362,42,42,42,3976,359,0,3976,3934,42,0
+linear,solar,A,"seasonal 0 d, pool 0",42,9.86256e-09,0,1.01863e-08,0,1.00117e-08,0,1.02445e-08,0,1.02664e-08,0,42,362,362,42,42,42,3976,359,0,3976,3934,42,0

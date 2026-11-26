@@ -1,0 +1,21 @@
+role,family,case,track,comparison,days,diff_tl,diff_tl_ci_low,diff_tl_ci_high,reduction,reduction_ci_low_1d,reduction_ci_high_1d,reduction_ci_low_7d,reduction_ci_high_7d,category_1d,category_7d,fragile
+primary,lightgbm,wind,B,tau_cal_vs_median_uncal,359,-1.80949e+08,-2.96905e+08,-5.29122e+07,0.0669356,0.0210221,0.104322,0.0221228,0.112765,supported,supported,False
+secondary_1_calibration,lightgbm,wind,B,tau_cal_vs_tau_uncal,359,-7.14129e+07,-1.29807e+08,-1.13331e+07,0.0275323,0.00481617,0.0478793,0.000824286,0.0537306,supported,supported,False
+additional,lightgbm,wind,A,tau_cal_vs_median_uncal,359,-1.57003e+07,-1.83793e+08,1.67942e+08,0.00378366,-0.0428404,0.0429104,-0.0378186,0.0492606,no clear difference,no clear difference,False
+additional,lightgbm,wind,A,tau_cal_vs_tau_uncal,359,-1.36752e+07,-1.12479e+08,8.9753e+07,0.00329723,-0.0210933,0.0271253,-0.0203323,0.029037,no clear difference,no clear difference,False
+secondary_4_linear,linear,wind,B,tau_cal_vs_median_uncal,359,-1.54508e+08,-2.63184e+08,-4.08259e+07,0.0546894,0.0144879,0.0889374,0.013799,0.093937,supported,supported,False
+secondary_4_linear,linear,wind,B,tau_cal_vs_tau_uncal,359,-6.77273e+07,-1.21399e+08,-1.01988e+07,0.0247324,0.00389224,0.0424817,0.000960756,0.0476256,supported,supported,False
+secondary_4_linear,linear,wind,A,tau_cal_vs_median_uncal,359,-2.45934e+07,-1.89573e+08,1.5207e+08,0.00598571,-0.03928,0.0440691,-0.0371882,0.0527448,no clear difference,no clear difference,False
+secondary_4_linear,linear,wind,A,tau_cal_vs_tau_uncal,359,-2.17833e+07,-1.25897e+08,8.2343e+07,0.00530541,-0.0200216,0.0302492,-0.0193564,0.0321503,no clear difference,no clear difference,False
+secondary_3_solar,lightgbm,solar,B,tau_cal_vs_median_uncal,359,3.4065e+07,-1.13068e+08,1.6409e+08,-0.0200702,-0.0987222,0.0635402,-0.152053,0.104258,no clear difference,no clear difference,False
+secondary_3_solar,lightgbm,solar,B,tau_cal_vs_tau_uncal,359,9.50127e+06,-8.90076e+07,9.22039e+07,-0.00551803,-0.0535266,0.0499834,-0.0866754,0.0805062,no clear difference,no clear difference,False
+secondary_3_solar,lightgbm,solar,A,tau_cal_vs_median_uncal,359,-3.25606e+08,-5.549e+08,-9.29614e+07,0.128567,0.0391718,0.207865,-0.00456964,0.244952,supported,no clear difference,True
+secondary_3_solar,lightgbm,solar,A,tau_cal_vs_tau_uncal,359,-1.47877e+08,-2.92105e+08,-6.6599e+06,0.0627967,0.00287464,0.118664,-0.0268966,0.146053,supported,no clear difference,True
+secondary_4_linear,linear,solar,B,tau_cal_vs_median_uncal,359,-6.53565e+07,-2.13874e+08,7.91737e+07,0.0369418,-0.0485941,0.119243,-0.0878731,0.160249,no clear difference,no clear difference,False
+secondary_4_linear,linear,solar,B,tau_cal_vs_tau_uncal,359,-8.60307e+07,-1.77612e+08,8.54592e+06,0.0480659,-0.00465595,0.0984231,-0.0209089,0.127638,no clear difference,no clear difference,False
+secondary_4_linear,linear,solar,A,tau_cal_vs_median_uncal,359,-2.74687e+08,-4.78159e+08,-7.84489e+07,0.109596,0.0326652,0.183893,-0.0110163,0.219124,supported,no clear difference,True
+secondary_4_linear,linear,solar,A,tau_cal_vs_tau_uncal,359,-1.08219e+08,-2.28733e+08,8.06878e+06,0.0462494,-0.00336834,0.0952205,-0.0286856,0.12173,no clear difference,no clear difference,False
+secondary_4_linear,linear,wind,B vs A long,B_vs_A,359,-1.41342e+09,-1.84167e+09,-1.05097e+09,0.346079,0.277007,0.414286,0.264157,0.42123,supported,supported,False
+secondary_4_linear,linear,solar,B vs A long,B_vs_A,359,-5.27865e+08,-6.93426e+08,-3.69811e+08,0.236532,0.177495,0.294213,0.16035,0.313253,supported,supported,False
+secondary_2_weather,lightgbm,wind,B vs A long,B_vs_A,359,-1.61142e+09,-2.02237e+09,-1.25626e+09,0.389816,0.323333,0.452178,0.319536,0.458317,supported,supported,False
+secondary_3_solar,lightgbm,solar,B vs A long,B_vs_A,359,-4.75611e+08,-6.57415e+08,-2.92272e+08,0.215504,0.142867,0.278072,0.139838,0.291595,supported,supported,False

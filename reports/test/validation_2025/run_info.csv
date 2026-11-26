@@ -1,0 +1,2 @@
+period,first_day,last_day,wind_hours,solar_hours,wind_days,solar_days,gap_days_in_period,seconds
+validation,2025-01-01,2025-12-31,8616,3976,359,359,6,796.1

@@ -47,6 +47,7 @@ from src.features.info_set import (
 OUT_DIR = Path("data/interim/features")
 FIRST_DAY, LAST_DAY = "2021-01-01", "2025-12-31"
 LAST_WEATHER_MONTH = "2025-12"
+TEST_LAST_DAY, TEST_WEATHER_MONTH = "2026-09-30", "2026-09"  # single test run only (D-38)
 OBS_HOURS_BACK = (0, 1, 2)  # D-1 09:00, 08:00, 07:00
 CASES: dict[str, dict[str, object]] = {
     "wind": {"target": "wind_rt", "lag": "wind_rt", "target_cutoff": cap.rt_cutoff,
@@ -215,15 +216,18 @@ def build(master: pd.DataFrame, case: str, runs: pd.DataFrame, gap_days: set[str
     return table
 
 
-def load_inputs(raw_dir: Path = fw.OUT_DIR, run: str = MAIN_RUN
+def load_inputs(raw_dir: Path = fw.OUT_DIR, run: str = MAIN_RUN, test: bool = False
                 ) -> tuple[pd.DataFrame, pd.DataFrame, set[str]]:
     """Master table before 2026 and the weather of `run` up to 2025-12 (D-38), with the gap
     days of that run. `run` is the main run D-2 12 UTC; d1_00z only for the sensitivity
-    analysis (D-24)."""
+    analysis (D-24). `test`: master table and weather up to 2026-09 instead, only for the
+    single test run (D-38, docs/TEST_PLAN.md)."""
+    end, month = (("2026-10-01", TEST_WEATHER_MONTH) if test
+                  else ("2026-01-01", LAST_WEATHER_MONTH))
     master = pd.read_parquet(MASTER_PATH)
-    master = master[master.index < pd.Timestamp("2026-01-01", tz=fw.TZ)]
+    master = master[master.index < pd.Timestamp(end, tz=fw.TZ)]
     gaps = fw.load_known_gaps(fw.KNOWN_GAPS_PATH)
-    runs = load_runs(raw_dir, run, gaps, until=LAST_WEATHER_MONTH)
+    runs = load_runs(raw_dir, run, gaps, until=month)
     return master, runs, fw.known_gap_days(gaps, run, permanent_only=False)
 
 
