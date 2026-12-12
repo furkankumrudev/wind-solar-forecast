@@ -1,0 +1,62 @@
+label,hour,case,model,section,item,value,unit,note
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,ptf,3200.0,TL/MWh,master table
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,smf,3400.0,TL/MWh,master table
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,imb_price_pos,3104.0,TL/MWh,master table
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,imb_price_neg,3502.0,TL/MWh,master table
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,c_surplus,96.0,TL/MWh,ptf - imb_price_pos
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,c_short,302.0,TL/MWh,imb_price_neg - ptf
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,tau_star,0.24120603015075376,,"c_surplus / (c_surplus + c_short), realized costs"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,1_prices,tau_star_flag,ok,,costs.tau_from_costs
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,window_first_day,2025-07-01,,same delivery hour
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,window_last_day,2025-07-30,,D-2
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,window_days,30,days,D-46
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,mean_c_short_window,239.0006566666666,TL/MWh,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,mean_c_surplus_window,150.34388333333337,TL/MWh,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,tau_hat,0.3861461196639187,,mean_c_surplus / (mean_c_surplus + mean_c_short)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,tau_hat_flag,ok,,costs.tau_from_costs
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,2_tau_hat,tau_hat_clipped,False,,"clipped to [0.05, 0.95] by costs.quantile_at"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.05,3851.469211061758,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.10,4429.114865947162,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.15,4742.860580191041,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.20,4887.400621227675,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.25,5316.014725743945,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.30,5468.49264481148,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.35,5563.667158564088,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.40,5648.156427006895,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.45,5766.543385177994,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.50,5827.2940256626225,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.55,5951.632910619435,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.60,6052.928748015114,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.65,6062.276663587954,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.70,6066.647197683534,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.75,6069.914041200616,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.80,6237.830981506857,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.85,6313.660168295217,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.90,6794.430286143287,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_q0.95,7291.743820590636,MWh,"calibrated, sorted"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,cal_quantiles_sorted,True,,19 levels non-decreasing
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,tau_hat_lower_level,0.35,,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,tau_hat_upper_level,0.4,,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,tau_hat_weight,0.7229223932783739,,(tau_hat - lower) / (upper - lower)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,bid_median,5827.2940256626225,MWh,"arm median_cal, simulate.simulate"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,bid_median_set_to_zero,False,,bid below zero (D-46)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,bid_tau_hat,5624.746342713101,MWh,"arm tau_cal, simulate.simulate"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,bid_tau_hat_set_to_zero,False,,bid below zero (D-46)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,3_bids,y_realized,7080.73,MWh,rt-gen wind
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,surplus_median,1253.435974337377,MWh,(y - b)^+
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,shortfall_median,0.0,MWh,(b - y)^+
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,cost_median,120329.85353638977,TL,"arm median_cal, costs.imbalance_cost"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,surplus_tau_hat,1455.983657286899,MWh,(y - b)^+
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,shortfall_tau_hat,0.0,MWh,(b - y)^+
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,cost_tau_hat,139774.43109954149,TL,"arm tau_cal, costs.imbalance_cost"
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,4_costs,cost_tau_hat_minus_cost_median,19444.577563151717,TL,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,5_identity,identity_rhs_median,120329.8535363882,TL,(c_surplus + c_short) * pinball_tau*(y - b)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,5_identity,identity_diff_median,1.57160684466362e-09,TL,cost - rhs
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,5_identity,identity_rhs_tau_hat,139774.4310995423,TL,(c_surplus + c_short) * pinball_tau*(y - b)
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,5_identity,identity_diff_tau_hat,-8.149072527885437e-10,TL,cost - rhs
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,window_hours_found,30,hours,prices at the same hour in the window
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,window_mean_c_short_direct_diff,2.842170943040401e-14,TL/MWh,direct - function
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,window_mean_c_surplus_direct_diff,0.0,TL/MWh,direct - function
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,tau_hat_bid_manual_diff,0.0,MWh,manual interpolation - function
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,median_bid_vs_cal_q0.50_diff,0.0,MWh,
+"illustrative single hour, not evidence",2025-08-01T02:00:00+03:00,wind,lightgbm B,6_checks,yearly_totals_max_rel_diff,2.7494529972559773e-06,,"all arms, against reports/decision/totals.csv (6 significant digits)"
