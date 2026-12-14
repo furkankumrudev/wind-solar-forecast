@@ -2330,3 +2330,80 @@ LightGBM A long:
 | 2026 | all | 2,432 | +0.0054 | -0.0172 | 383 | -0.0556 | -0.0817 |
 
 **Not verified:** whether generation was curtailed in these hours, and the reasons for these numbers. Nothing was tested to explain them; the hours with PTF ≤ 1 are not compared with any other variable.
+
+## 27. Dashboard data and the post-hoc recomputation (2026-12-15)
+
+Decisions D-52 and D-53 (given by the student). Nothing of 2026 is recomputed; no model is fitted or called.
+
+### 27.1 Hourly data of 2025 for the dashboard (`reports/dashboard/`)
+
+Script: `python -m src.app.export_dashboard_data` (`--check-only` runs the checks and writes nothing). Inputs: `data/interim/calibration/lightgbm_{wind,solar}_B.parquet` (out-of-sample quantiles of 2025 written by `run_calibration.py`, not committed) and the prices of `data/processed/hourly_master.parquet` from 2024-11-01 to 2025-12-31. Estimated τ, bids and costs: the functions of `src/decision/costs.py` in the order of `simulate.simulate`. `simulate` itself is not imported, because it imports `run_calibration` and through it LightGBM and the model fitting code. `tests/test_dashboard_data.py` checks both points: the same bids and costs as `simulate` on synthetic data, and no model module loaded by `src/app`, directly or indirectly.
+
+| File | Rows | Columns | Size (bytes) | Content |
+|---|---|---|---|---|
+| `hourly_fan_lightgbm_wind_B_2025.csv` | 8,616 | 42 | 4,003,481 | label, time, `y_mwh`, `capacity_target`, 19 uncalibrated and 19 calibrated quantiles (MWh) |
+| `hourly_decision_lightgbm_wind_B_2025.csv` | 8,616 | 18 | 2,139,075 | label, time, `y_mwh`, `ptf`, `c_surplus`, `c_short`, `tau_hat`, `tau_star`, bid and cost of the arms `median_uncal`, `median_cal`, `tau_uncal`, `tau_cal`, `oracle_cal` |
+| `hourly_fan_lightgbm_solar_B_2025.csv` | 3,976 | 23 | 1,216,528 | label, time, `y_mwh`, `capacity_target`, 19 uncalibrated quantiles |
+| `hourly_decision_lightgbm_solar_B_2025.csv` | 3,976 | 12 | 776,750 | as for wind, arms `median_uncal` and `tau_uncal` only |
+| `manifest.csv` | 4 | 11 | 2,846 | per file: label, period, rows, columns, content, source paths and their SHA-256, files checked against, SHA-256 of the file (LF line endings), command |
+
+Label of every row and of the manifest: "2025 validation; re-derived from saved quantiles and prices; reproduces saved totals". Precision: MWh 3 decimals, prices and unit costs 4, hourly cost (TL) 2, τ 6. `tau_star` is the τ of the realized costs of the hour as in `costs.tau_from_costs` (0.05, 0.95 or 0.5 when a unit cost is not positive), the τ of the arm `oracle_cal`.
+
+**Verified (computed):** 67 checks on the CSV text as written (parsed back), before anything was written; printed by the script:
+
+| Check | Expected | Found |
+|---|---|---|
+| Rows = 2025 hours of `reports/test/run_info.csv` | wind 8,616, solar 3,976 | equal (all four files) |
+| Time: offset +03:00, equal to the index of the forecast file, unique, increasing, only 2025 | every row | every row |
+| 19 levels; hours with crossing quantiles (nothing is sorted by the script) | 0 | 0 (wind uncalibrated, wind calibrated, solar uncalibrated) |
+| Pinball loss = `reports/test/forecast_quality.csv`, 2025 (MWh) | wind uncalibrated 326.029, wind calibrated 320.09, solar uncalibrated 358.017 | equal at 6 significant digits |
+| Yearly cost per arm, wind = `reports/test/validation_2025/totals.csv` and `reports/decision/totals.csv` (TL) | `median_uncal` 2.70333e9, `median_cal` 2.61009e9, `tau_uncal` 2.59379e9, `tau_cal` 2.52238e9, `oracle_cal` 1.02124e9 | equal at 6 significant digits, both files |
+| Yearly cost per arm, solar = the same two files and `reports/decision/solar_seasonal/totals.csv` (TL) | `median_uncal` 1.6973e9, `tau_uncal` 1.72186e9 | equal at 6 significant digits, all three files |
+| Hours per arm | 8,616 / 3,976 | equal |
+| No calibrated columns in the solar files | 0 | 0 |
+
+Tests: `tests/test_dashboard_data.py` (18 tests; the output tests read only committed files).
+
+**Not included (limitation for the thesis):**
+
+- 2026: `run_test.py` keeps only the summary tables of the test run (`tables, _ = decision(fcs, p)`); the hourly table of 2026 was not saved, and the test is not run again (D-38, D-52). The dashboard therefore shows 2026 only through the summaries in `reports/test/` (forecast quality, reliability, monthly coverage, decision totals, comparisons, sensitivity, τ). An hourly view of 2026 would need a new run that was not pre-registered.
+- Calibrated solar quantiles: the forecast file holds the rolling 60-day window (pinball 369.178 MWh, `reports/models/calibration_lightgbm/metrics.csv`), not the frozen seasonal window of D-48 (328.883 MWh, `reports/test/forecast_quality.csv`). The hourly quantiles of the seasonal window were never saved. Not exported (D-53).
+- LightGBM A long and linear QR are not exported (D-53 covers LightGBM B).
+
+### 27.2 Post-hoc recomputation against the pre-registered results (`reports/test/posthoc/recompute_deviation.csv`, `recompute_display_margins.csv`)
+
+**Post-hoc, not pre-registered.** Script `python -m src.evaluation.recompute_deviation`: reads only the saved checks of `posthoc.py` and `posthoc_price.py` and the pre-registered tables; nothing is recomputed or corrected. The pre-registered references hold 6 significant digits, so a difference up to half a unit of the 6th digit ("saved half unit") cannot be told apart from the rounding of the reference.
+
+**Verified (computed):**
+
+| Saved check | Rows | Quantity | Largest abs. difference | Saved half unit | Largest ratio to the half unit | Largest rel. difference | Within saved precision |
+|---|---|---|---|---|---|---|---|
+| `wind_check.csv` (2025 and 2026; LightGBM B and linear QR B; 4 arms) | 16 | yearly cost (TL) | 4,672.13 (2025, LightGBM, `median_uncal`) | 5,000 | 0.934 | 1.73e-06 | 16 of 16 |
+| `solar_check.csv` (2026; LightGBM A long and B; uncalibrated and calibrated) | 4 | pinball loss (MWh) | 0.000348 (B, calibrated) | 0.0005 | 0.696 | 5.7e-07 | 4 of 4 |
+| `solar_zero_price_check.csv` (2025 and 2026; LightGBM A long and B; uncalibrated) | 4 | pinball loss (MWh) | 0.000352 (2025, B) | 0.0005 | 0.704 | 9.8e-07 | 4 of 4 |
+
+Hours of the post-hoc tables equal the pre-registered hours: wind 8,616 (2025) and 6,528 (2026), solar 3,976 (2025) and 2,815 (2026). Result: no difference between the post-hoc recomputation and the pre-registered results is measurable at the saved precision.
+
+Post-hoc numbers quoted in Progress Report 2 (post-hoc diagnostic 1), against the saved values (`recompute_display_margins.csv`). Distance = distance of the saved value to the nearest rounding boundary of the decimal shown. Margin factor = that distance relative to the value, divided by the largest relative difference the saved cost checks of 2026 cannot resolve (5,000 / 3.771e9 = 1.33e-06):
+
+| Shown | Saved value | Quantity (file) | Depends on the forecasts | Distance | Margin factor |
+|---|---|---|---|---|---|
+| 0.110 | 0.110461 | Pearson, estimated against realized τ, 2025 (`wind_tau_relation.csv`) | no | 0.000039 | – |
+| 0.091 | 0.0913254 | Pearson, 2026 | no | 0.000175 | – |
+| 0.567 | 0.567089 | mean estimated τ, 2025 | no | 0.000411 | – |
+| 0.452 | 0.452313 | mean estimated τ, 2026 | no | 0.000187 | – |
+| 0.482 | 0.481977 | mean realized τ, 2026 | no | 0.000477 | – |
+| 504.5 | 504.547 | mean pinball at estimated τ, `tau_uncal`, LightGBM B, 2026 (`wind_pinball.csv`) | yes | 0.003 | 4.5 |
+| 470.1 | 470.095 | mean pinball at estimated τ, `tau_cal` | yes | 0.045 | 72 |
+| 553.0 | 553.018 | mean pinball at realized τ, `tau_uncal` | yes | 0.032 | 44 |
+| 552.4 | 552.442 | mean pinball at realized τ, `tau_cal` | yes | 0.008 | 11 |
+| 34.5 | −34.4517 | `tau_cal − tau_uncal`, pinball at estimated τ (`wind_differences.csv`) | yes | 0.0017 | 37 |
+
+- All ten shown values equal the saved values rounded to the decimal shown.
+- The five τ numbers depend only on the prices and on the evaluated hours (equal counts above); a recomputation of the forecasts cannot change them.
+- The five pinball numbers depend on the bids, so on the recomputed forecasts. A change of the decimal shown would need a relative change of 4.5 to 72 times the largest relative difference the saved cost checks cannot resolve. 504.5 is the closest: 0.003 MWh from the boundary 504.55.
+- 34.5 is the rounded difference of the saved values (34.4517); the difference of the rounded values 504.5 and 470.1 is 34.4.
+
+**Not verified:**
+
+- The hourly forecasts and bids of the pre-registered run were not saved, so it is not checked whether the recomputation is identical hour by hour, nor whether 504.5 would read 504.6 with the forecasts of the pre-registered run. The margin factor compares a relative difference of a mean pinball loss with a relative difference of a cost total: an indication, not a bound.
