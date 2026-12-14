@@ -5,3 +5,4 @@ python-dotenv
 pyarrow
 matplotlib
 lightgbm
+streamlit==1.68.0
