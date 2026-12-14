@@ -1,0 +1,11 @@
+label,shown_in_report,file,row,column,saved_value,saved_value_half_unit,rounded_to_shown_decimals,matches_report,distance_to_rounding_boundary,relative_distance,depends_on_forecasts,largest_rel_diff_hidden_by_saved_cost_checks,margin_factor
+"post-hoc, not pre-registered",0.110,wind_tau_relation.csv,year=2025,pearson,0.110461,5e-07,0.110,True,3.9e-05,0.000353066,False,,
+"post-hoc, not pre-registered",0.091,wind_tau_relation.csv,year=2026,pearson,0.0913254,5e-08,0.091,True,0.0001746,0.00191184,False,,
+"post-hoc, not pre-registered",0.567,wind_tau_relation.csv,year=2025,mean_tau_hat,0.567089,5e-07,0.567,True,0.000411,0.000724754,False,,
+"post-hoc, not pre-registered",0.452,wind_tau_relation.csv,year=2026,mean_tau_hat,0.452313,5e-07,0.452,True,0.000187,0.000413431,False,,
+"post-hoc, not pre-registered",0.482,wind_tau_relation.csv,year=2026,mean_tau_realized,0.481977,5e-07,0.482,True,0.000477,0.000989674,False,,
+"post-hoc, not pre-registered",504.5,wind_pinball.csv,year=2026; family=lightgbm; arm=tau_uncal,mean_pinball_at_tau_hat_mwh,504.547,0.0005,504.5,True,0.003,5.94593e-06,True,1.32591e-06,4.48442
+"post-hoc, not pre-registered",470.1,wind_pinball.csv,year=2026; family=lightgbm; arm=tau_cal,mean_pinball_at_tau_hat_mwh,470.095,0.0005,470.1,True,0.045,9.57253e-05,True,1.32591e-06,72.196
+"post-hoc, not pre-registered",553.0,wind_pinball.csv,year=2026; family=lightgbm; arm=tau_uncal,mean_pinball_at_realized_tau_mwh,553.018,0.0005,553.0,True,0.032,5.78643e-05,True,1.32591e-06,43.6413
+"post-hoc, not pre-registered",552.4,wind_pinball.csv,year=2026; family=lightgbm; arm=tau_cal,mean_pinball_at_realized_tau_mwh,552.442,0.0005,552.4,True,0.008,1.44812e-05,True,1.32591e-06,10.9217
+"post-hoc, not pre-registered",34.5,wind_differences.csv,year=2026; family=lightgbm; difference=tau_cal - tau_uncal,pinball_at_tau_hat_mwh,-34.4517,5e-05,34.5,True,0.0017,4.93444e-05,True,1.32591e-06,37.2156
