@@ -52,13 +52,13 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 
 ## Dashboard
 
-A read-only Streamlit dashboard (D-52, D-53) shows the saved results. It needs only the environment of the setup above (`streamlit` is in `requirements.txt`) and the files under `reports/`, which are in the repository; it does not need `data/` or `.env`.
+A read-only Streamlit dashboard (D-52 to D-54) shows the saved results. It needs only the environment of the setup above (`streamlit` is in `requirements.txt`) and the files under `reports/`, which are in the repository; it does not need `data/` or `.env`.
 
 ```
-streamlit run app/streamlit_app.py
+streamlit run app/Overview.py
 ```
 
-Run it from the repository root; Streamlit prints the local address (by default http://localhost:8501).
+Run it from the repository root: Streamlit then also reads `.streamlit/config.toml` (viewer toolbar, no Deploy button) and prints the local address (by default http://localhost:8501). The entry page `app/Overview.py` appears as "Overview" in the sidebar.
 
 - **Hourly forecast (2025 validation):** forecast fan (5–95%, 10–90%, 25–75% intervals and median), realized generation and the bids `median_uncal` and `tau_cal` (solar: `tau_uncal`) for up to 31 days; the decision of one hour; the worked example of 2025-08-01 02:00 next to the hourly files.
 - **Calibration and reliability (2025 and 2026):** forecast quality, reliability of the quantiles, monthly coverage, frozen calibration windows.
@@ -66,7 +66,7 @@ Run it from the repository root; Streamlit prints the local address (by default 
 
 Data scope: the hourly view covers the validation year 2025 only, LightGBM B, wind and solar (`reports/dashboard/`, written by `python -m src.app.export_dashboard_data`; solar uncalibrated only). The hourly outputs of 2026 were not stored, so 2026 is shown only through the saved summaries in `reports/test/` (DATA_NOTES 27.1).
 
-Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every view and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (pages and a thin caching layer) and `src/app/` (data and chart functions).
+Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every view and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (entry page, pages and a thin caching layer) and `src/app/` (data and chart functions).
 
 ## Layout
 

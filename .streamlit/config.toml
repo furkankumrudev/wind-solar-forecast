@@ -1,0 +1,6 @@
+# Dashboard settings (D-54). Read by `streamlit run app/Overview.py` started from the
+# repository root. No secrets here: the dashboard needs none.
+
+[client]
+# Viewer toolbar: no Deploy button and no developer options in the app menu.
+toolbarMode = "viewer"

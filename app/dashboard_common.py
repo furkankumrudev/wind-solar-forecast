@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:  # `streamlit run app/streamlit_app.py` puts only app/ on the path
+if str(ROOT) not in sys.path:  # `streamlit run app/Overview.py` puts only app/ on the path
     sys.path.insert(0, str(ROOT))
 
 import pandas as pd
@@ -58,6 +58,38 @@ def manifest_sources() -> pd.DataFrame:
 @st.cache_data(show_spinner=False)
 def git_commit() -> str | None:
     return dd.git_commit()
+
+
+# Number formats of the tables (D-54): thousands separator; MWh 1 decimal; TL 0 decimals (2 in
+# the hourly tables); prices and unit costs in TL/MWh 2 decimals; tau 3 decimals; shares in %.
+def mwh(label: str | None = None, help: str | None = None):
+    return st.column_config.NumberColumn(label, format="%,.1f", help=help)
+
+
+def tl(label: str | None = None, help: str | None = None, decimals: int = 0):
+    return st.column_config.NumberColumn(label, format=f"%,.{decimals}f", help=help)
+
+
+def price(label: str | None = None, help: str | None = None):
+    return st.column_config.NumberColumn(label, format="%,.2f", help=help)
+
+
+def tau(label: str | None = None, help: str | None = None):
+    return st.column_config.NumberColumn(label, format="%.3f", help=help)
+
+
+def share(label: str | None = None, help: str | None = None):
+    return st.column_config.NumberColumn(label, format="percent", help=help)
+
+
+def count(label: str | None = None, help: str | None = None):
+    return st.column_config.NumberColumn(label, format="%,d", help=help)
+
+
+def chart(title: str, figure, alt: str) -> None:
+    """A chart with its title written above it, so the title is never cut (D-54)."""
+    st.markdown(f"**{title}**")
+    st.altair_chart(figure, alt=alt)
 
 
 def header(title: str, page_title: str) -> None:

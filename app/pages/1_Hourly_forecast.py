@@ -79,40 +79,37 @@ st.caption(f"Showing {options[0]} to {options[-1]}, {len(options)} evaluated hou
 hour = st.select_slider("Hour for the decision table", options=options, key="hf_hour")
 ts = dec_win.index[options.index(hour)]
 
-st.altair_chart(
+common.chart(
+    f"{dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles, {dd.PERIODS[2025]}",
     charts.fan_chart(dd.band_frame(fan_win, kind), dd.line_frame(fan_win, dec_win, case, kind),
-                     dd.wall_time(dec_win.index[[options.index(hour)]])[0],
-                     f"{dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles, "
-                     f"{dd.PERIODS[2025]}"),
+                     dd.wall_time(dec_win.index[[options.index(hour)]])[0]),
     alt="Forecast intervals, median, realized generation and bids for the selected days; "
         "the red line marks the selected hour")
 st.caption("Bands: central 5–95%, 10–90% and 25–75% intervals of the 19 saved quantiles. "
+           f"Median: the 0.5 quantile of the {dd.VARIANTS[kind]} quantiles shown. "
            f"Bids: median_uncal (median of the uncalibrated quantiles) and "
-           f"{dd.CASES[case].tau_arm} (quantile at the estimated τ̂).")
+           f"{dd.CASES[case].tau_arm} (quantile at the estimated τ̂). Red line: selected hour.")
 
 st.subheader(f"Decision in the hour {hour}")
 st.dataframe(
     dd.hour_quantities(dec, ts), hide_index=True,
     column_config={
         "hour": "Hour",
-        "y_mwh": st.column_config.NumberColumn("Realized (MWh)", format="%.3f"),
-        "ptf": st.column_config.NumberColumn("PTF (TL/MWh)", format="%.2f"),
-        "c_surplus": st.column_config.NumberColumn(
-            "c_surplus (TL/MWh)", format="%.4f", help="PTF minus the positive imbalance price"),
-        "c_short": st.column_config.NumberColumn(
-            "c_short (TL/MWh)", format="%.4f", help="Negative imbalance price minus PTF"),
-        "tau_hat": st.column_config.NumberColumn(
-            "τ̂ estimated", format="%.6f", help="From the 30-day mean costs up to D-2"),
-        "tau_star": st.column_config.NumberColumn(
-            "τ* realized", format="%.6f", help="From the realized costs of the hour"),
+        "y_mwh": common.mwh("Realized (MWh)"),
+        "ptf": common.price("PTF (TL/MWh)"),
+        "c_surplus": common.price("c_surplus (TL/MWh)",
+                                  help="PTF minus the positive imbalance price"),
+        "c_short": common.price("c_short (TL/MWh)", help="Negative imbalance price minus PTF"),
+        "tau_hat": common.tau("τ̂ estimated", help="From the 30-day mean costs up to D-2"),
+        "tau_star": common.tau("τ* realized", help="From the realized costs of the hour"),
     },
     alt="Realized generation, prices, unit costs and τ of the selected hour")
 st.dataframe(
     dd.hour_arms(dec, ts, case), hide_index=True,
     column_config={
         "arm": "Arm",
-        "bid_mwh": st.column_config.NumberColumn("Bid (MWh)", format="%.3f"),
-        "cost_tl": st.column_config.NumberColumn("Imbalance cost (TL)", format="%.2f"),
+        "bid_mwh": common.mwh("Bid (MWh)"),
+        "cost_tl": common.tl("Imbalance cost (TL)", decimals=2),
     },
     alt="Bid and imbalance cost of each arm in the selected hour")
 
@@ -120,7 +117,7 @@ if ss["hf_show_worked"]:
     st.subheader(f"Worked example: wind, {dd.hour_text(dd.WORKED_HOUR)}")
     st.caption(f"Label: {dd.WORKED_LABEL}. Left: reports/presentation/worked_example.csv. "
                "Right: the same hour in the exported hourly files. Tolerance: half a unit of "
-               "the last decimal written by the export.")
+               "the last decimal written by the export, so this table keeps 6 decimals.")
     wind_fan, wind_dec = common.hourly("wind")
     comparison = dd.worked_example_comparison(common.worked_example(), wind_fan, wind_dec)
     n_match = int(comparison["match"].sum())
@@ -133,8 +130,8 @@ if ss["hf_show_worked"]:
         comparison, hide_index=True,
         column_config={
             "worked_example_csv": st.column_config.NumberColumn("worked_example.csv",
-                                                                format="%.6f"),
-            "dashboard_value": st.column_config.NumberColumn("Dashboard file", format="%.6f"),
+                                                                format="%,.6f"),
+            "dashboard_value": st.column_config.NumberColumn("Dashboard file", format="%,.6f"),
             "abs_diff": st.column_config.NumberColumn("Abs. difference", format="%.2e"),
             "tolerance": st.column_config.NumberColumn("Tolerance", format="%.1e"),
         },

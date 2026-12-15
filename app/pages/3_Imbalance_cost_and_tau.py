@@ -12,9 +12,6 @@ common.header("Imbalance cost and τ (2025 and 2026)", "Imbalance cost and tau")
 st.caption(f"Periods: {dd.PERIODS[2025]} and {dd.PERIODS[2026]}. Saved summaries of "
            "reports/test/; nothing is recomputed. " + dd.NO_HOURLY_2026)
 
-pct = st.column_config.NumberColumn(format="percent")
-tl = st.column_config.NumberColumn(format="localized")
-
 # ---------------------------------------------------------------- decision totals
 st.subheader("Decision totals")
 totals = dd.decision_totals_long(common.report(dd.DECISION_TOTALS.as_posix()))
@@ -32,20 +29,22 @@ sel = totals[(totals["family"] == family) & (totals["case"] == case)
 name = f"{family} {case} {track}"
 left, right = st.columns(2)
 with left:
-    st.altair_chart(charts.totals_chart(sel, f"Total imbalance cost per arm, {name}"),
-                    alt="Total imbalance cost of each bidding arm in both periods")
+    common.chart(f"Total imbalance cost per arm, {name}", charts.totals_chart(sel),
+                 alt="Total imbalance cost of each bidding arm in both periods")
 with right:
-    st.altair_chart(charts.reduction_chart(sel, f"Reduction against median_uncal, {name}"),
-                    alt="Cost reduction of each arm relative to the uncalibrated median bid")
+    common.chart(f"Reduction against median_uncal, {name}", charts.reduction_chart(sel),
+                 alt="Cost reduction of each arm relative to the uncalibrated median bid")
 st.dataframe(
     sel[["period", "arm", "hours", "total_cost_tl", "total_cost_eur", "cost_per_mwh_tl",
          "cost_share_of_ptf_revenue", "reduction_vs_median_uncal", "share_hours_tau_clipped",
          "hours_bid_set_to_zero"]],
     hide_index=True,
-    column_config={"total_cost_tl": tl, "total_cost_eur": tl,
-                   "cost_per_mwh_tl": st.column_config.NumberColumn(format="%.2f"),
-                   "cost_share_of_ptf_revenue": pct, "reduction_vs_median_uncal": pct,
-                   "share_hours_tau_clipped": pct},
+    column_config={"hours": common.count(), "total_cost_tl": common.tl(),
+                   "total_cost_eur": common.tl(), "cost_per_mwh_tl": common.price(),
+                   "cost_share_of_ptf_revenue": common.share(),
+                   "reduction_vs_median_uncal": common.share(),
+                   "share_hours_tau_clipped": common.share(),
+                   "hours_bid_set_to_zero": common.count()},
     alt="Decision totals per arm and period")
 st.caption("Reduction = 1 − arm cost / median_uncal cost. The periods cover different "
            "numbers of hours (column hours), so their totals are not comparable directly. "
@@ -60,14 +59,17 @@ st.dataframe(
           "reduction_ci_low_1d", "reduction_ci_high_1d", "reduction_ci_low_7d",
           "reduction_ci_high_7d", "category_1d", "category_7d", "fragile"]],
     hide_index=True,
-    column_config={"reduction": pct, "reduction_ci_low_1d": pct, "reduction_ci_high_1d": pct,
-                   "reduction_ci_low_7d": pct, "reduction_ci_high_7d": pct,
+    column_config={"days": common.count(), "reduction": common.share(),
+                   "reduction_ci_low_1d": common.share(),
+                   "reduction_ci_high_1d": common.share(),
+                   "reduction_ci_low_7d": common.share(),
+                   "reduction_ci_high_7d": common.share(),
                    "category_1d": "Reading (1-day blocks)",
                    "category_7d": "Reading (7-day blocks)"},
     alt="Pre-registered comparisons with 95 percent intervals and their reading")
-st.altair_chart(
-    charts.interval_chart(comp, "Cost reduction with 95% paired bootstrap intervals",
-                          "Reduction (1 − compared arm / reference arm)"),
+common.chart(
+    "Cost reduction with 95% paired bootstrap intervals",
+    charts.interval_chart(comp, "Reduction (1 − compared arm / reference arm)"),
     alt="Point estimates and 95 percent intervals of each comparison relative to zero")
 st.caption("Thick bar: 95% interval with 1-day blocks; thin line: 7-day blocks; dot: point "
            "estimate. Intervals entirely right of zero read as a lower cost of the first arm "
@@ -83,20 +85,23 @@ with st.container(horizontal=True, vertical_alignment="bottom"):
     s_family = st.segmented_control("Family", options=["lightgbm", "linear"],
                                     key="ic_sens_family", default="lightgbm", required=True)
 s_sel = sens[(sens["analysis"] == analysis) & (sens["family"] == s_family)]
-st.altair_chart(
-    charts.interval_chart(s_sel, f"Reduction 1 − tau_cal / median_uncal, {analysis}, "
-                                 f"{s_family}", "Reduction (1 − tau_cal / median_uncal)"),
+common.chart(
+    f"Reduction 1 − tau_cal / median_uncal, {analysis}, {s_family}",
+    charts.interval_chart(s_sel, "Reduction (1 − tau_cal / median_uncal)"),
     alt="Cost reduction of the calibrated tau bid for each setting with 95 percent intervals")
 st.dataframe(
     s_sel[["analysis", "setting", "family", "case", "track", "period", "main_setting", "hours",
            "diff_tl", "reduction", "reduction_ci_low_1d", "reduction_ci_high_1d",
            "reduction_ci_low_7d", "reduction_ci_high_7d"]],
     hide_index=True,
-    column_config={"diff_tl": tl, "reduction": pct, "reduction_ci_low_1d": pct,
-                   "reduction_ci_high_1d": pct, "reduction_ci_low_7d": pct,
-                   "reduction_ci_high_7d": pct},
+    column_config={"hours": common.count(), "diff_tl": common.tl(),
+                   "reduction": common.share(), "reduction_ci_low_1d": common.share(),
+                   "reduction_ci_high_1d": common.share(),
+                   "reduction_ci_low_7d": common.share(),
+                   "reduction_ci_high_7d": common.share()},
     alt="Sensitivity analyses of the decision result per setting and period")
 st.caption("One setting is varied at a time; main_setting marks the setting of the main run. "
+           "Rows: by model (wind before solar, track B before A), then by setting. "
            "Source: reports/test/sensitivity.csv.")
 
 # ---------------------------------------------------------------- tau by hour
@@ -104,9 +109,9 @@ st.subheader("τ by delivery hour")
 tau = common.tau_by_hour()
 tau_case = st.segmented_control("Case", options=["wind", "solar"], key="ic_tau_case",
                                 default="wind", required=True, format_func=str.capitalize)
-st.altair_chart(
-    charts.tau_hour_chart(tau[tau["case"] == tau_case],
-                          f"Mean estimated and realized τ by hour, {tau_case}"),
+common.chart(
+    f"Mean estimated and realized τ by hour, {tau_case}",
+    charts.tau_hour_chart(tau[tau["case"] == tau_case]),
     alt="Mean estimated and mean realized tau for each delivery hour in both periods")
 st.caption(f"Dashed: {dd.PERIODS[2025]}; solid: {dd.PERIODS[2026]}. τ̂: from the 30-day mean "
            "costs up to D-2; τ*: from the realized costs of the hour. Sources: "
@@ -160,10 +165,10 @@ if matches:
 else:
     st.error(f"τ̂ rule recomputed from the hourly files differs from the saved total of {arm}.",
              icon=":material/error:")
-st.altair_chart(
-    charts.whatif_chart(common.fixed_tau_curve(w_case), rule_total, fixed, fixed_total,
-                        f"{dd.CASES[w_case].title}, {dd.VARIANTS[kind]} quantiles, "
-                        f"{dd.PERIODS[2025]}"),
+common.chart(
+    f"{dd.CASES[w_case].title}, {dd.VARIANTS[kind]} quantiles, {dd.PERIODS[2025]}: "
+    "total cost of a fixed τ and of the τ̂ rule (green line)",
+    charts.whatif_chart(common.fixed_tau_curve(w_case), rule_total, fixed, fixed_total),
     alt="Total 2025 cost of a fixed quantile level across levels, with the tau-hat rule "
         "as a horizontal line and the chosen level as a point")
 st.caption("Bids: the quantile at τ, interpolated between the 19 levels and set to zero below "

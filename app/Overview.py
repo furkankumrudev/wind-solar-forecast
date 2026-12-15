@@ -1,7 +1,7 @@
 """Entry page of the read-only dashboard (D-52, D-53).
 
 Run from the repository root:
-    streamlit run app/streamlit_app.py
+    streamlit run app/Overview.py
 """
 
 import dashboard_common as common
@@ -10,7 +10,7 @@ import streamlit as st
 from src.app import dashboard_data as dd
 
 common.header("Probabilistic wind and solar forecasts and their decision value",
-              "Dashboard: wind and solar forecasts")
+              "Overview")
 
 st.markdown(
     "**Research question.** Do calibrated probabilistic forecast intervals reduce the imbalance "

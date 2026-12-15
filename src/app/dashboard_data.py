@@ -16,6 +16,7 @@ interpolated, tau clipped to [0.05, 0.95], bids below zero set to zero).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -86,7 +87,7 @@ BID_ARMS = ("median_uncal",)  # always drawn; the tau arm of the case is added
 # ---------------------------------------------------------------- hourly view
 
 MAX_DAYS = 31
-DEFAULT_RANGE = (date(2025, 8, 1), date(2025, 8, 7))
+DEFAULT_RANGE = (date(2025, 8, 1), date(2025, 8, 5))  # 2025-08-06 to 08-11: gap days (D-26)
 WORKED_HOUR = pd.Timestamp("2025-08-01 02:00", tz=TZ)
 FAN_BANDS = ((0.05, 0.95), (0.1, 0.9), (0.25, 0.75))  # widest first
 
@@ -155,9 +156,9 @@ def line_series(case: str, kind: str) -> dict[str, str]:
     """Series name -> column, in drawing order."""
     c = CASES[case]
     return {"Realized generation": "y_mwh",
-            f"Median forecast ({VARIANTS[kind]})": f"{kind}_0.5",
-            "Bid: median_uncal": "bid_median_uncal",
-            f"Bid: {c.tau_arm}": f"bid_{c.tau_arm}"}
+            "Median (shown quantiles)": f"{kind}_0.5",
+            "Bid median_uncal": "bid_median_uncal",
+            f"Bid {c.tau_arm}": f"bid_{c.tau_arm}"}
 
 
 def line_frame(fan: pd.DataFrame, dec: pd.DataFrame, case: str, kind: str) -> pd.DataFrame:
@@ -246,6 +247,12 @@ def worked_example_comparison(worked: pd.DataFrame, fan: pd.DataFrame,
 WHATIF_KIND = {"wind": "cal", "solar": "uncal"}  # quantiles of the arm CASES[case].tau_arm
 TAU_GRID = np.round(np.arange(0.05, 0.951, 0.05), 2)
 TAU_SLIDER = (0.05, 0.95, 0.01)
+
+
+def slider_grid() -> np.ndarray:
+    """The levels the what-if slider offers: 0.05 to 0.95 in steps of 0.01."""
+    lo, hi, step = TAU_SLIDER
+    return np.round(np.arange(lo, hi + step / 2, step), 2)
 
 
 def rule_costs(fan: pd.DataFrame, dec: pd.DataFrame, kind: str, tau: pd.Series) -> pd.Series:
@@ -356,11 +363,29 @@ def coverage_long(cov: pd.DataFrame, case: str, model: str) -> pd.DataFrame:
                 "coverage_90", "pinball_mwh"]]
 
 
+SEASONAL_HALF_WIDTH_DAYS = 45  # seasonal window: the day one year earlier +- 45 days (D-48)
+
+
+def window_text(kind: str, window_days: int, pool_hours: int) -> str:
+    """Readable calibration window, e.g. 'rolling 180 d, h±1'."""
+    hours = "h±1" if int(pool_hours) == 1 else "own hour"
+    if kind == "rolling":
+        return f"rolling {int(window_days)} d, {hours}"
+    if kind == "seasonal":
+        return f"seasonal ±{SEASONAL_HALF_WIDTH_DAYS} d, previous year, {hours}"
+    if kind == "union":
+        return f"union: seasonal + {int(window_days)} d, {hours}"
+    return f"{kind} {int(window_days)} d, {hours}"
+
+
 def frozen_windows(root: Path = ROOT) -> pd.DataFrame:
     parts = []
     for year, path in FROZEN_WINDOWS.items():
         f = read_report(path, root)
         f.insert(0, "period", PERIODS[year])
+        f.insert(f.columns.get_loc("track") + 1, "window",
+                 [window_text(k, d, h) for k, d, h in
+                  zip(f["kind"], f["window_days"], f["pool_hours"], strict=True)])
         parts.append(f)
     return pd.concat(parts, ignore_index=True)
 
@@ -400,15 +425,38 @@ def comparisons_long(comp: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+CASE_ORDER = {"wind": 0, "solar": 1}
+TRACK_ORDER = {"B": 0, "A": 1}
+
+
+def setting_key(setting: str) -> tuple[int, float, str]:
+    """Sort key of a sensitivity setting: '7 days' < '14 days', '5%' < '10%', and the weather
+    run by its time relative to the delivery day (D-2 12 UTC before D-1 00 UTC); other text
+    after these, alphabetically."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(days|%)", setting.strip())
+    if m:
+        return 0, float(m.group(1)), ""
+    m = re.fullmatch(r"D-(\d+) (\d+) UTC", setting.strip())
+    if m:
+        return 0, -24.0 * int(m.group(1)) + int(m.group(2)), ""
+    return 1, 0.0, setting
+
+
 def sensitivity_long(sens: pd.DataFrame) -> pd.DataFrame:
-    """Reduction 1 - tau_cal / median_uncal per setting; 1-day and 7-day block intervals."""
+    """Reduction 1 - tau_cal / median_uncal per setting; 1-day and 7-day block intervals.
+    Rows ordered by analysis, family, case (wind first), track (B first), then setting."""
     out = by_period(sens, ["analysis", "setting", "family", "case", "track"])
     out = out.rename(columns={"reduction_ci_low": "reduction_ci_low_1d",
                               "reduction_ci_high": "reduction_ci_high_1d",
                               "main": "main_setting"})
-    out.insert(0, "row", out["analysis"] + " = " + out["setting"] + " | " + out["family"] + " "
-               + out["case"] + " " + out["track"])
-    return out
+    key = pd.DataFrame({
+        "analysis": out["analysis"], "family": out["family"],
+        "case": out["case"].map(CASE_ORDER), "track": out["track"].map(TRACK_ORDER),
+        "setting": out["setting"].map(setting_key), "period": out["period"]})
+    out = out.loc[key.sort_values(list(key.columns), kind="stable").index]
+    out.insert(0, "row", out["family"] + " " + out["case"] + " " + out["track"] + " | "
+               + out["analysis"] + " = " + out["setting"])
+    return out.reset_index(drop=True)
 
 
 def posthoc_files(root: Path = ROOT) -> tuple[list[Path], list[Path]]:

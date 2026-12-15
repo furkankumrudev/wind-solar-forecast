@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from datetime import date
 from pathlib import Path
 
@@ -23,12 +24,13 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from src.app import dashboard_charts as charts
 from src.app import dashboard_data as dd
 from tests.test_dashboard_data import imported_modules, is_forbidden
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_DIR = ROOT / "app"
-ENTRY = UI_DIR / "streamlit_app.py"
+ENTRY = UI_DIR / "Overview.py"
 PAGES = {"hourly": "pages/1_Hourly_forecast.py",
          "calibration": "pages/2_Calibration_and_reliability.py",
          "cost": "pages/3_Imbalance_cost_and_tau.py"}
@@ -81,6 +83,16 @@ def test_all_dashboard_paths_are_under_reports() -> None:
 # ---------------------------------------------------------------- hourly view
 
 
+def test_default_range_has_no_gap_day() -> None:
+    assert dd.DEFAULT_RANGE == (date(2025, 8, 1), date(2025, 8, 5))
+    assert dd.DEFAULT_RANGE[0] <= dd.WORKED_HOUR.date() <= dd.DEFAULT_RANGE[1]
+    for case in dd.CASES:
+        _, dec = dd.read_case(case)
+        assert dd.days_without_hours(dec, *dd.DEFAULT_RANGE) == []
+    _, dec = dd.read_case("wind")  # control: the next day is a gap day (D-26)
+    assert dd.days_without_hours(dec, date(2025, 8, 5), date(2025, 8, 6)) == [date(2025, 8, 6)]
+
+
 def test_hourly_default_range() -> None:
     at = open_app("hourly")
     assert at.date_input(key="hf_range").value == dd.DEFAULT_RANGE
@@ -88,12 +100,10 @@ def test_hourly_default_range() -> None:
     expected = dd.select_days(dec, *dd.DEFAULT_RANGE)
     options = at.select_slider(key="hf_hour").options
     assert options == [dd.hour_text(ts) for ts in expected.index]
-    assert options[0] == "2025-08-01 00:00"
+    assert (options[0], options[-1]) == ("2025-08-01 00:00", "2025-08-05 23:00")
+    assert len(options) == 5 * 24
     assert not at.warning
-    missing = dd.days_without_hours(dec, *dd.DEFAULT_RANGE)  # weather gap days (D-26)
-    if missing:
-        assert any(c.startswith(f"{len(missing)} day(s) of the range have no evaluated hours")
-                   for c in captions(at))
+    assert not any("have no evaluated hours" in c for c in captions(at))
 
 
 def test_limit_range() -> None:
@@ -123,6 +133,87 @@ def test_solar_shows_uncalibrated_only() -> None:
     assert dd.SOLAR_CAL_NOTE in captions(at)
     assert "hf_kind" not in [w.key for w in at.segmented_control]
     assert any("uncalibrated quantiles" in c for c in captions(at))
+
+
+def test_line_series_names() -> None:
+    assert list(dd.line_series("wind", "cal")) == [
+        "Realized generation", "Median (shown quantiles)", "Bid median_uncal", "Bid tau_cal"]
+    assert list(dd.line_series("solar", "uncal"))[-1] == "Bid tau_uncal"
+
+
+def legends(spec: dict) -> list[tuple[str, str, dict]]:
+    """(channel, title, legend) of every encoding with a legend, in all layers."""
+    out = []
+    for layer in [spec, *spec.get("layer", [])]:
+        if "layer" in layer and layer is not spec:
+            out += legends(layer)
+            continue
+        for channel, enc in layer.get("encoding", {}).items():
+            if isinstance(enc, dict) and "legend" in enc and enc["legend"] is not None:
+                out.append((channel, enc.get("title"), enc["legend"]))
+    return out
+
+
+def test_fan_chart_has_one_band_legend_and_one_series_legend() -> None:
+    fan, dec = dd.read_case("wind")
+    fan, dec = dd.select_days(fan, *dd.DEFAULT_RANGE), dd.select_days(dec, *dd.DEFAULT_RANGE)
+    spec = charts.fan_chart(dd.band_frame(fan, "cal"), dd.line_frame(fan, dec, "wind", "cal"),
+                            None).to_dict()
+    bands, series = spec["layer"][0], spec["layer"][1]
+    assert len(bands["layer"]) == 3  # one nested layer: shared scale, one legend
+    assert spec["resolve"]["scale"]["color"] == "independent"
+    assert {e["title"] for e in (lyr["encoding"]["color"] for lyr in bands["layer"])} == {
+        "Central interval"}
+    enc = series["encoding"]
+    assert enc["color"]["title"] == enc["strokeDash"]["title"] == "Series"
+    assert enc["color"]["legend"]["symbolType"] == enc["strokeDash"]["legend"]["symbolType"]
+    assert enc["strokeDash"]["legend"]["symbolType"] == "stroke"
+
+
+def test_period_legend_shows_line_style() -> None:
+    rel = dd.reliability_long(pd.read_csv(dd.ROOT / dd.RELIABILITY), "wind", "lightgbm_B")
+    spec = charts.reliability_chart(rel).to_dict()
+    found = [(c, t, lg) for c, t, lg in legends(spec) if c == "strokeDash"]
+    assert [t for _, t, _ in found] == ["Period"]
+    assert found[0][2]["symbolType"] == "stroke"
+    points = [lyr for lyr in spec["layer"][1]["layer"] if lyr["mark"]["type"] == "point"]
+    assert len(points) == 1 and "strokeDash" not in points[0]["encoding"]
+
+
+def test_sensitivity_settings_sorted() -> None:
+    sens = dd.sensitivity_long(pd.read_csv(dd.ROOT / dd.SENSITIVITY))
+    expected = {"tau_window": ["7 days", "14 days", "30 days", "60 days"],
+                "daytime_share": ["5%", "10%", "20%"],
+                "weather_run": ["D-2 12 UTC", "D-1 00 UTC"]}
+    for (analysis, *_), g in sens.groupby(["analysis", "family", "case", "track", "period"]):
+        assert g["setting"].tolist() == expected[analysis]
+    rows = sens.loc[(sens["analysis"] == "tau_window") & (sens["family"] == "lightgbm"), "row"]
+    assert list(dict.fromkeys(rows))[:4] == [f"lightgbm wind B | tau_window = {d} days"
+                                              for d in (7, 14, 30, 60)]
+
+
+def test_setting_key() -> None:
+    assert sorted(["60 days", "7 days", "30 days", "14 days"], key=dd.setting_key) == [
+        "7 days", "14 days", "30 days", "60 days"]
+    assert sorted(["20%", "5%", "10%"], key=dd.setting_key) == ["5%", "10%", "20%"]
+    assert sorted(["D-1 00 UTC", "D-2 12 UTC"], key=dd.setting_key) == [
+        "D-2 12 UTC", "D-1 00 UTC"]
+
+
+def test_frozen_window_text() -> None:
+    fw = dd.frozen_windows().set_index(["period", "family", "case", "track"])["window"]
+    v = dd.PERIODS[2026]
+    assert fw[(v, "lightgbm", "wind", "B")] == "rolling 180 d, h±1"
+    assert fw[(v, "linear", "wind", "A")] == "rolling 60 d, h±1"
+    assert fw[(v, "lightgbm", "solar", "B")] == "seasonal ±45 d, previous year, own hour"
+    assert fw[(v, "lightgbm", "solar", "A")] == "union: seasonal + 30 d, own hour"
+
+
+def test_entry_is_named_overview_and_toolbar_is_viewer() -> None:
+    assert ENTRY.name == "Overview.py" and not (UI_DIR / "streamlit_app.py").exists()
+    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    assert config["client"]["toolbarMode"] == "viewer"
+    assert "streamlit run app/Overview.py" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- worked example
@@ -230,7 +321,7 @@ def hook(event, args):
 sys.addaudithook(hook)
 from streamlit.testing.v1 import AppTest
 
-at = AppTest.from_file(str(root / "app" / "streamlit_app.py"), default_timeout=120).run()
+at = AppTest.from_file(str(root / "app" / "Overview.py"), default_timeout=120).run()
 errors = [e.value for e in at.exception]
 for page in sys.argv[2:]:
     at.switch_page(page).run()
@@ -290,7 +381,8 @@ def test_views_write_nothing_and_read_data_only_under_reports(probe: dict) -> No
     assert writes == []
     data = sorted({p for p, _, _ in inside
                    if not p.endswith((".py", ".pyc")) and not Path(p).is_dir()})
-    assert all(p.startswith(("reports/", ".git/")) for p in data), data
+    allowed = ("reports/", ".git/", ".streamlit/config.toml")
+    assert all(p.startswith(allowed) for p in data), data
     for case in ("wind", "solar"):  # positive control: the hook sees the files read
         assert dd.hourly_path("fan", case).as_posix() in data
     assert dd.WORKED_EXAMPLE.as_posix() in data
