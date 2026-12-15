@@ -173,6 +173,35 @@ def coverage_chart(cov: pd.DataFrame, level: int) -> alt.LayerChart:
     return alt.layer(_rule(level / 100, "y", dash=[2, 2]), lines).properties(height=300)
 
 
+# ---------------------------------------------------------------- forecast quality
+
+BASELINE_COLOR = "#969696"
+VARIANT_GROUP_COLORS = {"baseline": BASELINE_COLOR, **VARIANT_COLORS}
+
+
+def pinball_chart(quality: pd.DataFrame) -> alt.Chart:
+    """Pinball loss per method (plain name in `name`, rows in the order of the frame), colored
+    by variant as in the reliability charts (baselines grey, uncalibrated orange, calibrated
+    blue), 2025 pale and 2026 solid; one legend (period). Columns: name, method, variant,
+    period, pinball_mwh (used by the static site, D-56)."""
+    names = list(dict.fromkeys(quality["name"]))
+    variant = quality.drop_duplicates("name").set_index("name")["variant"]
+    colors = [VARIANT_GROUP_COLORS[variant[n]] for n in names]
+    return alt.Chart(quality).mark_bar(strokeWidth=1.2).encode(
+        y=alt.Y("name:N", sort=names, title=None, axis=alt.Axis(labelLimit=320)),
+        yOffset=alt.YOffset("period:N", sort=PERIOD_DOMAIN),
+        x=alt.X("pinball_mwh:Q", title="Pinball loss, mean over hours and quantiles (MWh)",
+                axis=alt.Axis(format=",.0f")),
+        color=alt.Color("name:N", sort=names, legend=None,
+                        scale=alt.Scale(domain=names, range=colors)),
+        stroke=alt.Stroke("name:N", sort=names, legend=None,
+                          scale=alt.Scale(domain=names, range=colors)),
+        fillOpacity=PERIOD_FILL,
+        tooltip=["name:N", alt.Tooltip("method:N", title="technical name"), "period:N",
+                 alt.Tooltip("pinball_mwh:Q", format=",.1f")],
+    ).properties(height=36 * len(names))
+
+
 # ---------------------------------------------------------------- cost
 
 

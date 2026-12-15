@@ -71,6 +71,16 @@ Data scope: the hourly view covers the validation year 2025 only, LightGBM B, wi
 
 Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every page and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (entry page, pages and a thin caching layer) and `src/app/` (data, sentence and chart functions).
 
+## Project site
+
+A static, single-file version of the main results for the CD (D-56, prototype; it may be replaced by a Streamlit story page): `reports/site/index.html`. Open it by double click in a browser; it works offline and loads nothing from outside the file (styles, the charts as SVG and the data of each chart as CSV are embedded). Rebuild it from the repository root:
+
+```
+python -m src.site.build_site
+```
+
+The text is `src/site/content.md`. Every result number in it is a placeholder read from a CSV under `reports/`; `src/site/placeholders.py` gives the file, row and column of each (`python -m src.site.placeholders` prints the table). The charts are the dashboard charts of `src/app/dashboard_charts.py`, rendered to SVG with `vl-convert-python`. Each chart has the tabs Chart, Table, Sources and Download CSV and a one-sentence takeaway built from the saved files. Like the dashboard, the builder trains no model and computes nothing for 2026; two builds from the same commit give the same file (`tests/test_site.py`).
+
 ## Layout
 
 - `src/data/`: download, audits, master table, weather alignment.
@@ -79,13 +89,14 @@ Read-only: the dashboard reads only files under `reports/` (and the git HEAD for
 - `src/decision/`: imbalance cost and decision simulation.
 - `src/evaluation/`: reliability and crossing of quantiles.
 - `src/app/` and `app/`: export of the hourly dashboard data and the read-only dashboard.
+- `src/site/`: static project site (page text, placeholders and builder).
 - `tests/`: `pytest` tests (data checks, leakage, quantile order, decision functions).
 - `reports/`: tables and figures produced by the scripts.
 - `docs/`: `PLAN.md` (plan), `FORECAST_SETUP.md` (what is forecast, when and with which information), `DECISIONS.md` (decisions), `TEST_PLAN.md` (pre-registered test plan for 2026), `DATA_NOTES.md` (data notes and results), `AI_USAGE.md` (use of AI tools).
 
 ## Status
 
-Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25); Deviation 1 closed without a corrected result (D-50); post-hoc diagnostics and code safety checks in DATA_NOTES section 26. Modelling is closed. Read-only dashboard in `app/` (see Dashboard). Not done yet: the report.
+Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25); Deviation 1 closed without a corrected result (D-50); post-hoc diagnostics and code safety checks in DATA_NOTES section 26. Modelling is closed. Read-only dashboard in `app/` (see Dashboard). Static project site prototype in `reports/site/` (see Project site). Not done yet: the report.
 
 ## Attribution
 

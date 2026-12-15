@@ -6,3 +6,4 @@ pyarrow
 matplotlib
 lightgbm
 streamlit==1.68.0
+vl-convert-python==1.9.0.post1
