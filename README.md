@@ -79,7 +79,7 @@ A static, single-file version of the main results for the CD (D-56, prototype; i
 python -m src.site.build_site
 ```
 
-The text is `src/site/content.md`. Every result number in it is a placeholder read from a CSV under `reports/`; `src/site/placeholders.py` gives the file, row and column of each (`python -m src.site.placeholders` prints the table). The charts are the dashboard charts of `src/app/dashboard_charts.py`, rendered to SVG with `vl-convert-python`. Each chart has the tabs Chart, Table, Sources and Download CSV and a one-sentence takeaway built from the saved files. Like the dashboard, the builder trains no model and computes nothing for 2026; two builds from the same commit give the same file (`tests/test_site.py`).
+The text, including the chart titles, is `src/site/content.md`. Every result number in it is a placeholder read from a CSV under `reports/`; `src/site/placeholders.py` gives the file, row and column of each (`python -m src.site.placeholders` prints the table). The charts are the dashboard charts of `src/app/dashboard_charts.py`, rendered to SVG with `vl-convert-python`. Each chart has the tabs Chart, Table, Sources and Download CSV and a one-sentence takeaway built from the saved files. Like the dashboard, the builder trains no model and computes nothing for 2026; two builds from the same commit give the same file (`tests/test_site.py`).
 
 ## Layout
 

@@ -8,7 +8,10 @@ coverage 1 decimal, TL with thousands separator, tau 3 decimals). content.md has
 hand-written result number. The HTML is self-contained (no outside script, stylesheet, font or
 image), carries the Open-Meteo attribution and the disclaimer, is the same byte for byte when
 built twice, and its takeaways agree with the CSVs (values and the directions stated in the
-fixed text). The site loads no model code.
+fixed text). Every chart has a short title from content.md, not the description in its marker.
+τ̂ appears nowhere as τ + combining circumflex (U+0302): MathML in the text, a positioned
+circumflex in the charts, 'τ-hat' in attributes. No chart is wider than the text. The site loads
+no model code.
 """
 
 from __future__ import annotations
@@ -91,6 +94,8 @@ EXPECTED = {
     "solar_cal.verdict_2026": reading,
     "we.datetime": lambda r: (f"{day(datetime.fromisoformat(r['value']))} at "
                               f"{datetime.fromisoformat(r['value']):%H:%M} (Türkiye time)"),
+    "we.hour": lambda r: (f"{day(datetime.fromisoformat(r['value']))}, "
+                          f"{datetime.fromisoformat(r['value']):%H:%M}"),
     "we.tau_hat": lambda r: f"{float(r['value']):.3f}",
     "we.bid_tau": lambda r: f"{float(r['value']):,.1f}",
     "we.bid_point": lambda r: f"{float(r['value']):,.1f}",
@@ -307,9 +312,14 @@ def test_every_chart_block_has_tabs_and_an_embedded_csv(page: str) -> None:
         assert '<div class="takeaway">' in page[fig.end():fig.end() + 200], k
 
 
+def plain(fragment: str) -> str:
+    """Text of an HTML fragment, with the MathML τ̂ written back as τ̂."""
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment.replace(bs.HAT_MATHML, bs.HAT)))
+
+
 def takeaways(page: str) -> list[str]:
     boxes = re.findall(r'<div class="takeaway">.*?<p>(.*?)</p></div>', page, flags=re.DOTALL)
-    return [html.unescape(re.sub(r"<[^>]+>", "", b)) for b in boxes]
+    return [plain(b) for b in boxes]
 
 
 def test_takeaways_are_the_content_with_the_saved_values(page: str) -> None:
@@ -324,7 +334,7 @@ def test_cards_show_the_saved_values(page: str) -> None:
     assert len(cards) == 3
     for key in ("primary.reduction_2026", "weather_wind.reduction_2026",
                 "solar_cal.cost_increase_2026", "solar_cal.verdict_2026"):
-        assert any(ph.resolve(key) in html.unescape(c) for c in cards), key
+        assert any(ph.resolve(key) in plain(c) for c in cards), key
 
 
 def test_fixed_text_agrees_with_the_csvs() -> None:
@@ -345,6 +355,97 @@ def test_fixed_text_agrees_with_the_csvs() -> None:
     assert zero[1] > zero[0]  # section 7: many more near-zero price hours
     for y in (2025, 2026):  # section 8: the correlation was low
         assert abs(float(raw(f"posthoc.corr_{y}")["value"])) < 0.2
+
+
+# ---------------------------------------------------------------- titles
+
+
+def content_titles() -> list[str]:
+    """The 'Title: ' line under each [CHART: ...] and [SCHEMATIC: ...] marker, resolved."""
+    values = ph.resolve_all(KEYS)
+    titles = []
+    for b in re.split(r"\n\s*\n", CONTENT_TEXT.strip()):
+        lines = b.strip().splitlines()
+        if lines[0].startswith(("[CHART: ", "[SCHEMATIC: ")):
+            assert len(lines) == 2 and lines[1].startswith("Title: "), lines[0]
+            titles.append(bs.PLACEHOLDER.sub(lambda m: values[m.group(1)], lines[1][7:]))
+    return titles
+
+
+def test_every_chart_has_a_short_title_not_its_description(page: str) -> None:
+    captions = [plain(c) for c in re.findall(r"<figcaption>(.*?)</figcaption>", page)]
+    titles = content_titles()
+    assert captions == titles and len(titles) == len(bs.CHARTS) + 1  # + the schematic
+    markers = re.findall(r"^\[(?:CHART|SCHEMATIC): (.+)\]$", CONTENT_TEXT, flags=re.MULTILINE)
+    for desc in markers:
+        assert desc.lower() not in page.lower(), desc
+    for title in titles:
+        assert len(title) <= 60, title
+        for style in ("pale", "solid", "dashed"):  # period styles belong in the notes
+            assert style not in title.lower(), title
+
+
+def test_title_of_the_worked_hour_is_read_from_the_csv(page: str) -> None:
+    ts = datetime.fromisoformat(csv_cell(ph.worked("tau_hat", "hour")))
+    assert f"The rule in one hour: {day(ts)}, {ts:%H:%M} (wind)" in content_titles()
+
+
+def test_a_chart_marker_needs_a_title() -> None:
+    with pytest.raises(ValueError, match="Title"):
+        bs.block_title(["[CHART: x]"], {})
+    with pytest.raises(ValueError, match="Title"):
+        bs.block_title(["[CHART: x]", "a title without the prefix"], {})
+
+
+# ---------------------------------------------------------------- τ̂ and widths
+
+
+def chart_svgs(page: str) -> list[str]:
+    return [decode(u).decode("utf-8") for u in data_uris(page, "src")]
+
+
+def test_no_bare_combining_hat_in_the_page_or_the_charts(page: str) -> None:
+    assert bs.HAT == "τ\u0302"
+    assert bs.HAT not in page
+    svgs = chart_svgs(page)
+    assert svgs and all(bs.HAT not in svg for svg in svgs)
+    assert page.count(bs.HAT_MATHML) >= 10
+    # spaces and punctuation around τ̂ are kept
+    assert f"the rule estimates {bs.HAT_MATHML} from the average" in page
+    assert f"{bs.HAT_MATHML} = {ph.resolve('we.tau_hat')}, so the rule" in page
+    assert f"from the median to {bs.HAT_MATHML}, and calibrating" in page
+    hat = f'τ<tspan dx="{bs.SVG_HAT_BACK}em">ˆ</tspan><tspan dx="{bs.SVG_HAT_FORWARD}em"> bid'
+    assert sum(svg.count(hat) for svg in svgs) >= 4  # legend, five results, total cost
+
+
+def test_hat_replacements() -> None:
+    assert (bs.html_hats('<p>at τ̂ from, τ̂, and <img alt="the τ̂ bid"> τ̂</p>')
+            == f'<p>at {bs.HAT_MATHML} from, {bs.HAT_MATHML}, and <img alt="the τ-hat bid"> '
+               f"{bs.HAT_MATHML}</p>")
+    with pytest.raises(ValueError, match="title"):
+        bs.html_hats("<title>τ̂</title>")
+    back, fwd = bs.SVG_HAT_BACK, bs.SVG_HAT_FORWARD
+    assert (bs.svg_hats('<text x="1">a τ̂ b</text><path aria-label="τ̂ x"/><text>τ̂</text>')
+            == f'<text x="1">a τ<tspan dx="{back}em">ˆ</tspan><tspan dx="{fwd}em"> b</tspan>'
+               '</text><path aria-label="τ-hat x"/>'
+               f'<text>τ<tspan dx="{back}em">ˆ</tspan></text>')
+
+
+def test_hat_shifts_keep_the_advance_of_tau() -> None:
+    """Back by (advance of τ + centre of ˆ − centre of τ), forward by (back − advance of ˆ);
+    Arial metrics in em (see build_site)."""
+    tau_adv, tau_centre, hat_adv, hat_centre = 0.395, 0.1973, 0.333, 0.1668
+    back = tau_adv + hat_centre - tau_centre
+    assert bs.SVG_HAT_BACK == pytest.approx(-back, abs=0.001)
+    assert bs.SVG_HAT_FORWARD == pytest.approx(back - hat_adv, abs=0.001)
+    assert bs.SVG_HAT_BACK + bs.SVG_HAT_FORWARD + hat_adv == pytest.approx(0, abs=0.001)
+
+
+def test_no_chart_is_wider_than_the_text_and_five_results_fill_it(page: str) -> None:
+    widths = dict(re.findall(r'id="fig-(\w+)".*?<img src="data:[^"]*" width="(\d+)"', page))
+    assert set(widths) == {bs.CHARTS[d](ROOT).key for d in bs.CHARTS}
+    assert all(int(w) <= bs.TEXT_WIDTH for w in widths.values()), widths
+    assert bs.TEXT_WIDTH - 40 <= int(widths["comparisons"]) <= bs.TEXT_WIDTH
 
 
 # ---------------------------------------------------------------- read-only

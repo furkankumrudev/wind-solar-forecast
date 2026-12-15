@@ -86,6 +86,12 @@ def hour_text(value: str) -> str:
     return f"{day_text(ts)} at {ts:%H:%M} (Türkiye time)"
 
 
+def hour_title(value: str) -> str:
+    """'2025-08-01T02:00:00+03:00' -> '1 August 2025, 02:00' (chart title)."""
+    ts = pd.Timestamp(value).tz_convert(dd.TZ)
+    return f"{day_text(ts)}, {ts:%H:%M}"
+
+
 def period_text(first: str, last: str) -> str:
     """'2026-01-01', '2026-09-30' -> '1 January to 30 September 2026'."""
     a, b = pd.Timestamp(first), pd.Timestamp(last)
@@ -260,6 +266,8 @@ def _placeholders() -> dict[str, Placeholder]:
                     "reading with 1-day blocks, ', fragile' if fragile"),
         Placeholder("we.datetime", {"value": worked("tau_hat", "hour")}, one(hour_text),
                     "hour of the worked example, Türkiye time"),
+        Placeholder("we.hour", {"value": worked("tau_hat", "hour")}, one(hour_title),
+                    "hour of the worked example, for the chart title"),
         Placeholder("we.tau_hat", {"value": worked("tau_hat")}, one(lambda x: tau(float(x))),
                     "3 decimals"),
         Placeholder("we.bid_tau", {"value": worked("bid_tau_hat")},

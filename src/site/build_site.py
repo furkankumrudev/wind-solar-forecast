@@ -7,8 +7,13 @@ The text is src/site/content.md; every {group.name} placeholder in it is read fr
 under reports/ by src/site/placeholders.py. The charts are the Altair charts of
 src/app/dashboard_charts.py (same colors as the dashboard) on the tables of
 src/app/dashboard_data.py and src/app/dashboard_story.py, rendered to SVG with vl-convert and
-embedded as data URIs. Each chart has the tabs Chart | Table | Sources | Download CSV (the CSV is
-embedded as a data URI) and a one-sentence takeaway built from the saved files.
+embedded as data URIs. Each chart has a short title (the 'Title: ' line under its marker in
+content.md), the tabs Chart | Table | Sources | Download CSV (the CSV is embedded as a data URI)
+and a one-sentence takeaway built from the saved files.
+
+τ̂ (τ with a combining circumflex, U+0302) is drawn so that the hat cannot drift onto the next
+character: as MathML in the page text, as a circumflex centred over τ in the chart labels, and
+as 'τ-hat' in attribute values (alt texts), which cannot hold markup.
 
 Nothing is fitted or forecast and nothing of 2026 is computed: only files under reports/ are read
 (and the git HEAD for the code version). The output depends only on these files and the code, so
@@ -43,6 +48,8 @@ OUT = Path("reports/site/index.html")
 VL_VERSION = ".".join(alt.SCHEMA_VERSION.lstrip("v").split(".")[:2])  # e.g. '6.4'
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
 CHART_WIDTH = 560  # width of the plot area; with axes and labels the SVG stays near 700 px
+COMPARISONS_WIDTH = 495  # plot area of the five key results; with its row labels about 715 px
+TEXT_WIDTH = 720  # width of the text column (CSS .wrap); no chart is wider
 P25, P26 = dd.PERIODS[2025], dd.PERIODS[2026]
 
 # ---------------------------------------------------------------- chart blocks
@@ -179,7 +186,7 @@ def comparisons_block(root: Path) -> Block:
     return Block(
         key="comparisons",
         chart=ch.interval_chart(main, "Cost reduction (positive: lower cost)"), table=table,
-        formats=dict.fromkeys(pct_cols, PCT2), width=330,
+        formats=dict.fromkeys(pct_cols, PCT2), width=COMPARISONS_WIDTH,
         sources=[(f"{dd.COMPARISONS.as_posix()}: the five main comparisons of the test plan "
                   "(LightGBM)"),
                  ("Chart: src/app/dashboard_charts.interval_chart on "
@@ -241,7 +248,48 @@ def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
     if re.search(r"(?:href|src)\s*=\s*[\"']https?:|@import|@font-face|url\(\s*['\"]?https?:",
                  svg):
         raise ValueError("chart SVG refers to an outside resource")
-    return svg
+    return svg_hats(svg)
+
+
+HAT = "τ\u0302"  # τ̂: tau with a combining circumflex
+# MathML in the font of the text (CSS math.hat), so τ̂ looks like the other τ of the page; the
+# accent is a spacing circumflex (U+02C6) that does not stretch: '<mo>^</mo>' is drawn as a tall
+# arrow-like hat in Edge.
+HAT_MATHML = ('<math class="hat"><mover accent="true"><mi mathvariant="normal">τ</mi>'
+              '<mo stretchy="false">ˆ</mo></mover></math>')
+HAT_PLAIN = "τ-hat"  # in attribute values, which cannot hold markup
+# Chart labels: a spacing circumflex (U+02C6) after τ, moved back over the centre of τ, then the
+# pen moved forward so the text after it starts where it would after τ (net advance of τ). The
+# shifts (em) come from the glyph metrics of Arial, the 'sans-serif' of the charts on Windows:
+# centre of τ 0.197, advance 0.395; centre of the circumflex 0.167, advance 0.333; the
+# circumflex sits just above the x-height, so no vertical shift is needed.
+SVG_HAT_BACK, SVG_HAT_FORWARD = -0.365, 0.032
+
+
+def svg_hats(svg: str) -> str:
+    """τ̂ in the text of a chart SVG as τ with a positioned circumflex; elsewhere (aria labels
+    of the marks) as 'τ-hat'."""
+    def text_node(m: re.Match[str]) -> str:
+        first, *rest = m.group(2).split(HAT)
+        out = first
+        for part in rest:
+            out += f'τ<tspan dx="{SVG_HAT_BACK}em">ˆ</tspan>'
+            if part:
+                out += f'<tspan dx="{SVG_HAT_FORWARD}em">{part}</tspan>'
+        return m.group(1) + out + "</text>"
+    svg = re.sub(r"(<text\b[^>]*>)([^<]*)</text>", text_node, svg)
+    return svg.replace(HAT, HAT_PLAIN)
+
+
+def html_hats(page: str) -> str:
+    """τ̂ in the page as MathML; in attribute values as 'τ-hat'. The spaces and punctuation
+    around it are kept as they are."""
+    title = re.search(r"<title>(.*?)</title>", page, flags=re.DOTALL)
+    if title and HAT in title.group(1):
+        raise ValueError("τ̂ in <title>, which cannot hold MathML")
+    page = re.sub(r'(\s[\w:-]+=")([^"]*)(")',
+                  lambda m: m.group(1) + m.group(2).replace(HAT, HAT_PLAIN) + m.group(3), page)
+    return page.replace(HAT, HAT_MATHML)
 
 
 def svg_size(svg: str) -> tuple[int, int]:
@@ -257,7 +305,7 @@ def data_uri(data: bytes, mime: str) -> str:
 
 def csv_bytes(table: pd.DataFrame) -> bytes:
     """CSV of a table with a byte order mark (Excel then reads τ̂ and − correctly)."""
-    return ("﻿" + table.to_csv(index=False, lineterminator="\n")).encode("utf-8")
+    return ("\ufeff" + table.to_csv(index=False, lineterminator="\n")).encode("utf-8")
 
 
 def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]]) -> str:
@@ -291,9 +339,12 @@ def sources_html(block: Block, takeaway_keys: list[str], root: Path) -> str:
                   f"{html.escape(dd.git_commit(root) or 'unknown')}.</p>")
 
 
-def block_html(block: Block, caption: str, takeaway_keys: list[str], root: Path) -> str:
+def block_html(block: Block, title: str, takeaway_keys: list[str], root: Path) -> str:
+    """A chart block; `title` is HTML (the 'Title: ' line of content.md)."""
     svg = chart_svg(block.chart, block.width)
     w, h = svg_size(svg)
+    if w > TEXT_WIDTH:
+        raise ValueError(f"chart {block.key} is {w} px wide, wider than the text ({TEXT_WIDTH})")
     k = block.key
     img = (f'<img src="{data_uri(svg.encode("utf-8"), "image/svg+xml")}" width="{w}" '
            f'height="{h}" alt="{html.escape(block.alt_text)}">')
@@ -305,7 +356,7 @@ def block_html(block: Block, caption: str, takeaway_keys: list[str], root: Path)
         tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{k}" '
                     f'id="tab-{k}-{name}"{checked}><label for="tab-{k}-{name}">{label}</label>')
     return (f'<figure class="block" id="fig-{k}">'
-            f"<figcaption>{html.escape(caption)}</figcaption>"
+            f"<figcaption>{title}</figcaption>"
             f'<div class="tabs">{"".join(tabs)}'
             f'<a class="tab-link" href="{csv}" download="{k}.csv">Download CSV</a>'
             f'<div class="panel p-chart">{img}<p class="note">{html.escape(block.note)}</p></div>'
@@ -434,15 +485,16 @@ def parse(text: str, values: dict[str, str], root: Path) -> Page:
                 target[-1] = target[-1][: -len("</div>")] + f'<div class="card">{card}</div></div>'
             else:
                 target.append(f'<div class="cards"><div class="card">{card}</div></div>')
-        elif m := re.fullmatch(r"\[SCHEMATIC: (.+)\]", first):
+        elif re.fullmatch(r"\[SCHEMATIC: (.+)\]", first):
             target.append(f'<figure class="block schematic-block">'
-                          f"<figcaption>{html.escape(caption(m.group(1)))}</figcaption>"
+                          f"<figcaption>{block_title(lines, values)}</figcaption>"
                           f"{schematic_svg()}</figure>")
         elif m := re.fullmatch(r"\[CHART: (.+)\]", first):
             desc = m.group(1)
             if desc not in CHARTS:
                 raise KeyError(f"no chart for [CHART: {desc}]")
-            target.append(("CHART", desc))  # type: ignore[arg-type]  # filled below
+            # filled below, when the takeaway that follows is known
+            target.append(("CHART", desc, block_title(lines, values)))  # type: ignore[arg-type]
         elif first.startswith("[TAKEAWAY] "):
             body = " ".join(lines)[len("[TAKEAWAY] "):]
             keys = PLACEHOLDER.findall(body)
@@ -457,8 +509,15 @@ def parse(text: str, values: dict[str, str], root: Path) -> Page:
     return page
 
 
-def caption(desc: str) -> str:
-    return desc[0].upper() + desc[1:]
+TITLE_PREFIX = "Title: "
+
+
+def block_title(lines: list[str], values: dict[str, str]) -> str:
+    """HTML of the 'Title: ' line that follows a [CHART: ...] or [SCHEMATIC: ...] marker; the
+    text in brackets only says what to draw and is not shown."""
+    if len(lines) != 2 or not lines[1].startswith(TITLE_PREFIX):
+        raise ValueError(f"{lines[0]} needs one line '{TITLE_PREFIX}...' under it")
+    return inline(lines[1][len(TITLE_PREFIX):].strip(), values)
 
 
 def resolve_blocks(parts: list, values: dict[str, str], root: Path) -> None:
@@ -468,7 +527,7 @@ def resolve_blocks(parts: list, values: dict[str, str], root: Path) -> None:
         if isinstance(part, tuple) and part[0] == "CHART":
             nxt = parts[i + 1] if i + 1 < len(parts) else None
             keys = nxt[2] if isinstance(nxt, tuple) and nxt[0] == "TAKEAWAY" else []
-            parts[i] = block_html(CHARTS[part[1]](root), caption(part[1]), keys, root)
+            parts[i] = block_html(CHARTS[part[1]](root), part[2], keys, root)
     for i, part in enumerate(parts):
         if isinstance(part, tuple) and part[0] == "TAKEAWAY":
             parts[i] = (f'<div class="takeaway"><span class="takeaway-label">Takeaway</span>'
@@ -502,7 +561,8 @@ background:#f3f3f3;padding:1px 4px;border-radius:3px}
 padding:12px 14px;font-size:.95rem;line-height:1.45}
 .card .value{font-size:1.05rem}
 figure{margin:24px 0}
-figcaption{font-weight:600;margin-bottom:6px}
+figcaption{font-weight:650;font-size:1.08rem;margin-bottom:6px}
+math.hat{font-family:inherit;font-size:1em}
 .schematic{width:100%;height:auto;font-size:13px;fill:#333}
 .schematic .stamp{font-style:italic;fill:#8c8c8c}
 .tabs{display:flex;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--line)}
@@ -545,7 +605,7 @@ def render(page: Page, root: Path) -> str:
     sections = "".join(f'<section id="{sid}"><h2>{html.escape(title)}</h2>{"".join(parts)}'
                        "</section>" for sid, title, parts in page.sections)
     commit = html.escape(dd.git_commit(root) or "unknown")
-    return (
+    return html_hats(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{html.escape(page.title)}</title>\n<style>{CSS}</style>\n</head>\n<body>\n"
