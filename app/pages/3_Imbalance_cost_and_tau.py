@@ -1,0 +1,173 @@
+"""Imbalance cost and tau, 2025 validation and 2026 pre-registered test: saved summaries of
+reports/test/ (decision totals, comparisons, sensitivity, tau by hour), the post-hoc files of
+reports/test/posthoc/ and an exploratory what-if on the exported hourly 2025 files."""
+
+import dashboard_common as common
+import streamlit as st
+
+from src.app import dashboard_charts as charts
+from src.app import dashboard_data as dd
+
+common.header("Imbalance cost and τ (2025 and 2026)", "Imbalance cost and tau")
+st.caption(f"Periods: {dd.PERIODS[2025]} and {dd.PERIODS[2026]}. Saved summaries of "
+           "reports/test/; nothing is recomputed. " + dd.NO_HOURLY_2026)
+
+pct = st.column_config.NumberColumn(format="percent")
+tl = st.column_config.NumberColumn(format="localized")
+
+# ---------------------------------------------------------------- decision totals
+st.subheader("Decision totals")
+totals = dd.decision_totals_long(common.report(dd.DECISION_TOTALS.as_posix()))
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    family = st.segmented_control("Family", options=["lightgbm", "linear"], key="ic_family",
+                                  default="lightgbm", required=True)
+    case = st.segmented_control("Case", options=["wind", "solar"], key="ic_case",
+                                default="wind", required=True, format_func=str.capitalize)
+    track = st.segmented_control("Track", options=["B", "A"], key="ic_track", default="B",
+                                 required=True,
+                                 format_func=lambda t: {"B": "B (weather)",
+                                                        "A": "A long (no weather)"}[t])
+sel = totals[(totals["family"] == family) & (totals["case"] == case)
+             & (totals["track"] == track)]
+name = f"{family} {case} {track}"
+left, right = st.columns(2)
+with left:
+    st.altair_chart(charts.totals_chart(sel, f"Total imbalance cost per arm, {name}"),
+                    alt="Total imbalance cost of each bidding arm in both periods")
+with right:
+    st.altair_chart(charts.reduction_chart(sel, f"Reduction against median_uncal, {name}"),
+                    alt="Cost reduction of each arm relative to the uncalibrated median bid")
+st.dataframe(
+    sel[["period", "arm", "hours", "total_cost_tl", "total_cost_eur", "cost_per_mwh_tl",
+         "cost_share_of_ptf_revenue", "reduction_vs_median_uncal", "share_hours_tau_clipped",
+         "hours_bid_set_to_zero"]],
+    hide_index=True,
+    column_config={"total_cost_tl": tl, "total_cost_eur": tl,
+                   "cost_per_mwh_tl": st.column_config.NumberColumn(format="%.2f"),
+                   "cost_share_of_ptf_revenue": pct, "reduction_vs_median_uncal": pct,
+                   "share_hours_tau_clipped": pct},
+    alt="Decision totals per arm and period")
+st.caption("Reduction = 1 − arm cost / median_uncal cost. The periods cover different "
+           "numbers of hours (column hours), so their totals are not comparable directly. "
+           "oracle_cal bids at the realized τ* and is a bound, not a usable rule. "
+           "Source: reports/test/decision_totals.csv.")
+
+# ---------------------------------------------------------------- comparisons
+st.subheader("Pre-registered comparisons")
+comp = dd.comparisons_long(common.report(dd.COMPARISONS.as_posix()))
+st.dataframe(
+    comp[["role", "comparison", "family", "case", "track", "period", "days", "reduction",
+          "reduction_ci_low_1d", "reduction_ci_high_1d", "reduction_ci_low_7d",
+          "reduction_ci_high_7d", "category_1d", "category_7d", "fragile"]],
+    hide_index=True,
+    column_config={"reduction": pct, "reduction_ci_low_1d": pct, "reduction_ci_high_1d": pct,
+                   "reduction_ci_low_7d": pct, "reduction_ci_high_7d": pct,
+                   "category_1d": "Reading (1-day blocks)",
+                   "category_7d": "Reading (7-day blocks)"},
+    alt="Pre-registered comparisons with 95 percent intervals and their reading")
+st.altair_chart(
+    charts.interval_chart(comp, "Cost reduction with 95% paired bootstrap intervals",
+                          "Reduction (1 − compared arm / reference arm)"),
+    alt="Point estimates and 95 percent intervals of each comparison relative to zero")
+st.caption("Thick bar: 95% interval with 1-day blocks; thin line: 7-day blocks; dot: point "
+           "estimate. Intervals entirely right of zero read as a lower cost of the first arm "
+           "named in the comparison. Source: reports/test/comparisons.csv (reading rule of "
+           "TEST_PLAN).")
+
+# ---------------------------------------------------------------- sensitivity
+st.subheader("Sensitivity analyses")
+sens = dd.sensitivity_long(common.report(dd.SENSITIVITY.as_posix()))
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    analysis = st.segmented_control("Analysis", options=list(dict.fromkeys(sens["analysis"])),
+                                    key="ic_analysis", default="tau_window", required=True)
+    s_family = st.segmented_control("Family", options=["lightgbm", "linear"],
+                                    key="ic_sens_family", default="lightgbm", required=True)
+s_sel = sens[(sens["analysis"] == analysis) & (sens["family"] == s_family)]
+st.altair_chart(
+    charts.interval_chart(s_sel, f"Reduction 1 − tau_cal / median_uncal, {analysis}, "
+                                 f"{s_family}", "Reduction (1 − tau_cal / median_uncal)"),
+    alt="Cost reduction of the calibrated tau bid for each setting with 95 percent intervals")
+st.dataframe(
+    s_sel[["analysis", "setting", "family", "case", "track", "period", "main_setting", "hours",
+           "diff_tl", "reduction", "reduction_ci_low_1d", "reduction_ci_high_1d",
+           "reduction_ci_low_7d", "reduction_ci_high_7d"]],
+    hide_index=True,
+    column_config={"diff_tl": tl, "reduction": pct, "reduction_ci_low_1d": pct,
+                   "reduction_ci_high_1d": pct, "reduction_ci_low_7d": pct,
+                   "reduction_ci_high_7d": pct},
+    alt="Sensitivity analyses of the decision result per setting and period")
+st.caption("One setting is varied at a time; main_setting marks the setting of the main run. "
+           "Source: reports/test/sensitivity.csv.")
+
+# ---------------------------------------------------------------- tau by hour
+st.subheader("τ by delivery hour")
+tau = common.tau_by_hour()
+tau_case = st.segmented_control("Case", options=["wind", "solar"], key="ic_tau_case",
+                                default="wind", required=True, format_func=str.capitalize)
+st.altair_chart(
+    charts.tau_hour_chart(tau[tau["case"] == tau_case],
+                          f"Mean estimated and realized τ by hour, {tau_case}"),
+    alt="Mean estimated and mean realized tau for each delivery hour in both periods")
+st.caption(f"Dashed: {dd.PERIODS[2025]}; solid: {dd.PERIODS[2026]}. τ̂: from the 30-day mean "
+           "costs up to D-2; τ*: from the realized costs of the hour. Sources: "
+           "reports/test/validation_2025/tau_by_hour.csv and "
+           "reports/test/test_2026/tau_by_hour.csv.")
+
+# ---------------------------------------------------------------- post-hoc
+with st.expander("Post-hoc diagnostics (not pre-registered)", expanded=False,
+                 icon=":material/science:"):
+    st.warning(f"Label: {dd.POSTHOC_LABEL}. Added after the test run; they do not change "
+               "the pre-registered results.", icon=":material/info:")
+    csvs, pngs = dd.posthoc_files()
+    picked = st.selectbox("Post-hoc table", options=[p.as_posix() for p in csvs],
+                          key="ic_posthoc_file")
+    st.dataframe(common.report(picked), hide_index=True,
+                 alt="Selected post-hoc table, not pre-registered")
+    for png in pngs:
+        st.image(str(dd.ROOT / png), caption=f"{png.as_posix()} ({dd.POSTHOC_LABEL})",
+                 alt=f"Post-hoc figure {png.stem.replace('_', ' ')}, not pre-registered")
+
+# ---------------------------------------------------------------- what-if
+st.subheader("What-if: a fixed τ against the τ̂ rule")
+st.warning(f"{dd.WHATIF_LABEL}. A fixed τ chosen after seeing the 2025 outcomes is not a rule "
+           "known in advance.", icon=":material/experiment:")
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    w_case = st.segmented_control("Case", options=["wind", "solar"], key="ic_whatif_case",
+                                  default="wind", required=True,
+                                  format_func=lambda c: dd.CASES[c].title)
+    lo, hi, step = dd.TAU_SLIDER
+    fixed = st.slider("Fixed quantile level τ", min_value=lo, max_value=hi, value=0.5,
+                      step=step, key="ic_whatif_tau", format="%.2f")
+kind = dd.WHATIF_KIND[w_case]
+arm = dd.CASES[w_case].tau_arm
+fan, dec = common.hourly(w_case)
+rule_total = dd.tau_hat_total(fan, dec, kind)
+fixed_total = dd.fixed_tau_total(fan, dec, kind, fixed)
+saved, saved_hours = dd.saved_total(arm, w_case)
+matches = dd.same_at_saved_precision(rule_total, saved) and saved_hours == len(dec)
+
+m1, m2, m3 = st.columns(3)
+m1.metric("τ̂ rule, total 2025 (TL)", f"{rule_total:,.0f}", border=True,
+          help=f"Bid: {dd.VARIANTS[kind]} quantile at the estimated τ̂ of each hour")
+m2.metric(f"Fixed τ = {fixed:.2f}, total 2025 (TL)", f"{fixed_total:,.0f}", border=True,
+          delta=f"{fixed_total - rule_total:,.0f} TL vs τ̂ rule", delta_color="inverse")
+m3.metric(f"Saved total of {arm} (TL)", f"{saved:,.0f}", border=True,
+          help=f"{dd.SAVED_TOTALS_2025.as_posix()}, 6 significant digits")
+if matches:
+    st.success(f"τ̂ rule recomputed from the hourly files = saved total of {arm} at the saved "
+               f"precision (6 significant digits), {saved_hours} hours.",
+               icon=":material/check_circle:")
+else:
+    st.error(f"τ̂ rule recomputed from the hourly files differs from the saved total of {arm}.",
+             icon=":material/error:")
+st.altair_chart(
+    charts.whatif_chart(common.fixed_tau_curve(w_case), rule_total, fixed, fixed_total,
+                        f"{dd.CASES[w_case].title}, {dd.VARIANTS[kind]} quantiles, "
+                        f"{dd.PERIODS[2025]}"),
+    alt="Total 2025 cost of a fixed quantile level across levels, with the tau-hat rule "
+        "as a horizontal line and the chosen level as a point")
+st.caption("Bids: the quantile at τ, interpolated between the 19 levels and set to zero below "
+           "zero; cost with src/decision/costs.py from the exported hourly files "
+           f"(reports/dashboard/). Quantiles: {dd.VARIANTS[kind]}, as in the arm {arm}.")
+
+common.footer()

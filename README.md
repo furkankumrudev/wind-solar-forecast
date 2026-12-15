@@ -50,6 +50,24 @@ python -m src.evaluation.solver_stall    # stall rule of the solver on the Devia
 
 Downloads are saved as monthly raw files and checked by row count (`reports/data_audit/fetch_log.csv`). Results (tables and figures) are written to `reports/`, which is in the repository. Until the end of the project, the model scripts read data up to 2025 only; the test year 2026 is used once at the end (`docs/DECISIONS.md`, D-38).
 
+## Dashboard
+
+A read-only Streamlit dashboard (D-52, D-53) shows the saved results. It needs only the environment of the setup above (`streamlit` is in `requirements.txt`) and the files under `reports/`, which are in the repository; it does not need `data/` or `.env`.
+
+```
+streamlit run app/streamlit_app.py
+```
+
+Run it from the repository root; Streamlit prints the local address (by default http://localhost:8501).
+
+- **Hourly forecast (2025 validation):** forecast fan (5–95%, 10–90%, 25–75% intervals and median), realized generation and the bids `median_uncal` and `tau_cal` (solar: `tau_uncal`) for up to 31 days; the decision of one hour; the worked example of 2025-08-01 02:00 next to the hourly files.
+- **Calibration and reliability (2025 and 2026):** forecast quality, reliability of the quantiles, monthly coverage, frozen calibration windows.
+- **Imbalance cost and τ (2025 and 2026):** decision totals, pre-registered comparisons, sensitivity analyses, τ by hour, post-hoc diagnostics (labelled "post-hoc, not pre-registered") and an exploratory what-if of a fixed τ (2025 only).
+
+Data scope: the hourly view covers the validation year 2025 only, LightGBM B, wind and solar (`reports/dashboard/`, written by `python -m src.app.export_dashboard_data`; solar uncalibrated only). The hourly outputs of 2026 were not stored, so 2026 is shown only through the saved summaries in `reports/test/` (DATA_NOTES 27.1).
+
+Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every view and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (pages and a thin caching layer) and `src/app/` (data and chart functions).
+
 ## Layout
 
 - `src/data/`: download, audits, master table, weather alignment.
@@ -57,13 +75,14 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 - `src/models/`: baselines, linear quantile regression, LightGBM, calibration.
 - `src/decision/`: imbalance cost and decision simulation.
 - `src/evaluation/`: reliability and crossing of quantiles.
+- `src/app/` and `app/`: export of the hourly dashboard data and the read-only dashboard.
 - `tests/`: `pytest` tests (data checks, leakage, quantile order, decision functions).
 - `reports/`: tables and figures produced by the scripts.
 - `docs/`: `PLAN.md` (plan), `FORECAST_SETUP.md` (what is forecast, when and with which information), `DECISIONS.md` (decisions), `TEST_PLAN.md` (pre-registered test plan for 2026), `DATA_NOTES.md` (data notes and results), `AI_USAGE.md` (use of AI tools).
 
 ## Status
 
-Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25); Deviation 1 closed without a corrected result (D-50); post-hoc diagnostics and code safety checks in DATA_NOTES section 26. Modelling is closed. Not done yet: the dashboard and the report.
+Validation year 2025: data, baselines, linear quantile regression, LightGBM, calibration, decision simulation, crossing size, seasonal calibration for solar and sensitivity analyses (tau window, weather run, solar daytime threshold) are done. Test year 2026: run once by `docs/TEST_PLAN.md` (`reports/test/`, DATA_NOTES section 25); Deviation 1 closed without a corrected result (D-50); post-hoc diagnostics and code safety checks in DATA_NOTES section 26. Modelling is closed. Read-only dashboard in `app/` (see Dashboard). Not done yet: the report.
 
 ## Attribution
 

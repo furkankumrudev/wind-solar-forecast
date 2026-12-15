@@ -5,7 +5,7 @@ equals run_baselines.pinball, the checks catch crossing, wrong offsets and total
 Output tests: the committed files in reports/dashboard/ against the manifest, run_info.csv,
 forecast_quality.csv and the saved totals (they read only committed files).
 Read-only guard: no module under src/app imports LightGBM, model code or run_test, directly or
-through the modules it imports.
+through the modules it imports; no file of the dashboard (app/) imports them directly.
 """
 
 from __future__ import annotations
@@ -55,8 +55,10 @@ def is_forbidden(name: str) -> bool:
 
 
 def test_app_modules_import_no_model_code_directly() -> None:
-    modules = sorted(APP_DIR.glob("*.py"))
-    assert modules
+    """src/app and the Streamlit pages of app/ (the views are also run in
+    tests/test_dashboard_app.py to check what they load indirectly)."""
+    modules = sorted(APP_DIR.glob("*.py")) + sorted((ROOT / "app").rglob("*.py"))
+    assert any(p.parent.name == "pages" for p in modules)
     bad = {p.name: sorted(n for n in imported_modules(p) if is_forbidden(n)) for p in modules}
     assert not any(bad.values()), bad
 
