@@ -52,21 +52,24 @@ Downloads are saved as monthly raw files and checked by row count (`reports/data
 
 ## Dashboard
 
-A read-only Streamlit dashboard (D-52 to D-54) shows the saved results. It needs only the environment of the setup above (`streamlit` is in `requirements.txt`) and the files under `reports/`, which are in the repository; it does not need `data/` or `.env`.
+A read-only Streamlit dashboard (D-52 to D-55) shows the saved results. It needs only the environment of the setup above (`streamlit` is in `requirements.txt`) and the files under `reports/`, which are in the repository; it does not need `data/` or `.env`.
 
 ```
-streamlit run app/Overview.py
+streamlit run app/Summary.py
 ```
 
-Run it from the repository root: Streamlit then also reads `.streamlit/config.toml` (viewer toolbar, no Deploy button) and prints the local address (by default http://localhost:8501). The entry page `app/Overview.py` appears as "Overview" in the sidebar.
+Run it from the repository root: Streamlit then also reads `.streamlit/config.toml` (viewer toolbar, no Deploy button) and prints the local address (by default http://localhost:8501). The entry page `app/Summary.py` appears as "Summary" in the sidebar.
 
-- **Hourly forecast (2025 validation):** forecast fan (5–95%, 10–90%, 25–75% intervals and median), realized generation and the bids `median_uncal` and `tau_cal` (solar: `tau_uncal`) for up to 31 days; the decision of one hour; the worked example of 2025-08-01 02:00 next to the hourly files.
-- **Calibration and reliability (2025 and 2026):** forecast quality, reliability of the quantiles, monthly coverage, frozen calibration windows.
-- **Imbalance cost and τ (2025 and 2026):** decision totals, pre-registered comparisons, sensitivity analyses, τ by hour, post-hoc diagnostics (labelled "post-hoc, not pre-registered") and an exploratory what-if of a fixed τ (2025 only).
+Four pages in story order (D-55). Each asks a question, answers it in one sentence built from the saved files, shows one main chart (LightGBM B) and keeps everything else in closed "Details" sections. The bids have plain names (technical name in the tooltip): point-forecast bid (median) = `median_uncal`, our rule: τ̂ bid (calibrated) = `tau_cal`, τ̂ bid (uncalibrated) = `tau_uncal`, median bid (calibrated) = `median_cal`, perfect-foresight bound (not achievable) = `oracle_cal`.
+
+- **Summary: did the τ̂ bid reduce imbalance cost?** Three cards of the 2026 pre-registered test (primary result, weather forecasts, solar calibration) and the five main comparisons with their 95% intervals. Details: the numbers and how to read the dashboard.
+- **One hour step by step (2025 validation):** the cost ratio τ̂, the bids and the outcome of one hour, the forecast distribution of the hour with the bids read off it, and the day around it; default 2025-08-01 02:00, the hour of the worked example. Details: all bids of the hour, the worked example check and a view of up to 31 days.
+- **Reliability (2025 and 2026):** reliability of the quantiles, uncalibrated and calibrated. Details: other models, monthly coverage, forecast quality, frozen calibration windows.
+- **Cost saving (2025 and 2026):** total cost of the five bids. Details: all models and tracks, all pre-registered comparisons, sensitivity analyses, τ by hour, post-hoc diagnostics (labelled "post-hoc, not pre-registered") and an exploratory what-if of a fixed τ (2025 only).
 
 Data scope: the hourly view covers the validation year 2025 only, LightGBM B, wind and solar (`reports/dashboard/`, written by `python -m src.app.export_dashboard_data`; solar uncalibrated only). The hourly outputs of 2026 were not stored, so 2026 is shown only through the saved summaries in `reports/test/` (DATA_NOTES 27.1).
 
-Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every view and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (entry page, pages and a thin caching layer) and `src/app/` (data and chart functions).
+Read-only: the dashboard reads only files under `reports/` (and the git HEAD for the commit id in the footer). It trains no model, produces no forecast and computes nothing for 2026. `tests/test_dashboard_app.py` runs every page and checks that no model code is loaded, even indirectly, and that no file is written. Code: `app/` (entry page, pages and a thin caching layer) and `src/app/` (data, sentence and chart functions).
 
 ## Layout
 

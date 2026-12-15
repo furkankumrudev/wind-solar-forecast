@@ -1,6 +1,7 @@
-"""Thin Streamlit layer of the read-only dashboard (D-52, D-53): import path, cached readers of
-the saved files (st.cache_data around the pure functions of src/app/dashboard_data.py) and the
-frame of every page (disclaimer at the top, attribution and sources at the bottom).
+"""Thin Streamlit layer of the read-only dashboard (D-52, D-53, D-55): import path, cached
+readers of the saved files (st.cache_data around the pure functions of src/app/dashboard_data.py)
+and the frame of every page: the question as title with the disclaimer, the short answer, closed
+"Details" expanders, the link to the next page, and attribution and sources at the bottom.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:  # `streamlit run app/Overview.py` puts only app/ on the path
+if str(ROOT) not in sys.path:  # `streamlit run app/Summary.py` puts only app/ on the path
     sys.path.insert(0, str(ROOT))
 
 import pandas as pd
@@ -96,6 +97,37 @@ def header(title: str, page_title: str) -> None:
     st.set_page_config(page_title=page_title, page_icon=":material/wind_power:", layout="wide")
     st.title(title)
     st.info(dd.DISCLAIMER, icon=":material/info:")
+
+
+ANSWER_PREFIX = "**Short answer.** "
+
+
+def answer(text: str) -> None:
+    """The one-sentence answer under the question; `text` is built from saved files."""
+    st.markdown(ANSWER_PREFIX + text)
+
+
+DETAILS_PREFIX = "Details: "
+
+
+def details(topic: str, icon: str = ":material/expand_content:"):
+    """A closed expander for everything below the main chart (D-55)."""
+    return st.expander(DETAILS_PREFIX + topic, expanded=False, icon=icon)
+
+
+# story order of the pages (D-55)
+STORY = (("Summary.py", "Did the τ̂ bid reduce imbalance cost?"),
+         ("pages/1_One_hour_step_by_step.py", "How does the bidding rule decide in one hour?"),
+         ("pages/2_Reliability.py", "Can the forecast probabilities be trusted?"),
+         ("pages/3_Cost_saving.py", "Where does the saving come from?"))
+
+
+def next_page(current: str) -> None:
+    names = [p for p, _ in STORY]
+    i = names.index(current)
+    if i + 1 < len(STORY):
+        page, question = STORY[i + 1]
+        st.page_link(page, label=f"Next: {question}", icon=":material/arrow_forward:")
 
 
 def footer() -> None:

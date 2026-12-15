@@ -65,6 +65,15 @@ PERIODS = {2025: "2025 validation", 2026: "2026 pre-registered test"}
 # the period column of reports/test/monthly_coverage.csv
 PERIOD_TEXT = {"2025 (validation)": PERIODS[2025], "2026 (test)": PERIODS[2026]}
 VARIANTS = {"uncal": "uncalibrated", "cal": "calibrated"}
+# plain names of the bidding arms (D-55); the technical name stays in tooltips and tables
+ARM_NAMES = {
+    "median_uncal": "Point-forecast bid (median)",
+    "tau_cal": "Our rule: τ̂ bid (calibrated)",
+    "tau_uncal": "τ̂ bid (uncalibrated)",
+    "median_cal": "Median bid (calibrated)",
+    "oracle_cal": "Perfect-foresight bound (not achievable)",
+}
+REALIZED = "Realized generation"
 
 
 @dataclass(frozen=True)
@@ -152,21 +161,29 @@ def band_frame(fan: pd.DataFrame, kind: str) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def line_series(case: str, kind: str) -> dict[str, str]:
-    """Series name -> column, in drawing order."""
-    c = CASES[case]
-    return {"Realized generation": "y_mwh",
-            "Median (shown quantiles)": f"{kind}_0.5",
-            "Bid median_uncal": "bid_median_uncal",
-            f"Bid {c.tau_arm}": f"bid_{c.tau_arm}"}
+def median_name(kind: str) -> str:
+    return f"Median of the forecast ({VARIANTS[kind]})"
 
 
-def line_frame(fan: pd.DataFrame, dec: pd.DataFrame, case: str, kind: str) -> pd.DataFrame:
+def line_series(case: str, kind: str, with_median: bool = True) -> dict[str, str]:
+    """Series name -> column, in drawing order: realized generation, optionally the median of
+    the shown quantiles, the point-forecast bid and the tau-hat bid of the case."""
+    tau_arm = CASES[case].tau_arm
+    out = {REALIZED: "y_mwh"}
+    if with_median:
+        out[median_name(kind)] = f"{kind}_0.5"
+    out[ARM_NAMES["median_uncal"]] = "bid_median_uncal"
+    out[ARM_NAMES[tau_arm]] = f"bid_{tau_arm}"
+    return out
+
+
+def line_frame(fan: pd.DataFrame, dec: pd.DataFrame, case: str, kind: str,
+               with_median: bool = True) -> pd.DataFrame:
     """Long table: time, series, mwh (realized, median forecast and the two bids)."""
     both = pd.concat([fan, dec.drop(columns=["label", "time", "y_mwh"])], axis=1)
     t = wall_time(both.index)
     parts = [pd.DataFrame({"time": t, "series": name, "mwh": both[col].to_numpy()})
-             for name, col in line_series(case, kind).items()]
+             for name, col in line_series(case, kind, with_median).items()]
     return pd.concat(parts, ignore_index=True)
 
 
@@ -185,7 +202,8 @@ def hour_quantities(dec: pd.DataFrame, ts: pd.Timestamp) -> pd.DataFrame:
 def hour_arms(dec: pd.DataFrame, ts: pd.Timestamp, case: str) -> pd.DataFrame:
     """Bid and imbalance cost of each arm of the case in one hour."""
     r = dec.loc[ts]
-    return pd.DataFrame({"arm": list(CASES[case].arms),
+    return pd.DataFrame({"bid": [ARM_NAMES[a] for a in CASES[case].arms],
+                         "arm": list(CASES[case].arms),
                          "bid_mwh": [float(r[f"bid_{a}"]) for a in CASES[case].arms],
                          "cost_tl": [float(r[f"cost_{a}"]) for a in CASES[case].arms]})
 
