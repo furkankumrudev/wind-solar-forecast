@@ -61,7 +61,7 @@ with common.details("all models and tracks", icon=":material/bar_chart:"):
                        "total_cost_tl": common.tl(), "total_cost_eur": common.tl(),
                        "cost_per_mwh_tl": common.price(),
                        "cost_share_of_ptf_revenue": common.share(),
-                       "reduction_vs_median_uncal": common.share(),
+                       "reduction_vs_median_uncal": common.reduction(),
                        "share_hours_tau_clipped": common.share(),
                        "hours_bid_set_to_zero": common.count()},
         alt="Decision totals per bid and period")
@@ -75,11 +75,11 @@ with common.details("all pre-registered comparisons", icon=":material/compare_ar
               "reduction_ci_low_1d", "reduction_ci_high_1d", "reduction_ci_low_7d",
               "reduction_ci_high_7d", "category_1d", "category_7d", "fragile"]],
         hide_index=True,
-        column_config={"days": common.count(), "reduction": common.share(),
-                       "reduction_ci_low_1d": common.share(),
-                       "reduction_ci_high_1d": common.share(),
-                       "reduction_ci_low_7d": common.share(),
-                       "reduction_ci_high_7d": common.share(),
+        column_config={"days": common.count(), "reduction": common.reduction(),
+                       "reduction_ci_low_1d": common.reduction(),
+                       "reduction_ci_high_1d": common.reduction(),
+                       "reduction_ci_low_7d": common.reduction(),
+                       "reduction_ci_high_7d": common.reduction(),
                        "category_1d": "Reading (1-day blocks)",
                        "category_7d": "Reading (7-day blocks)"},
         alt="Pre-registered comparisons with 95 percent intervals and their reading")
@@ -114,10 +114,10 @@ with common.details("sensitivity analyses", icon=":material/tune:"):
                "reduction_ci_low_7d", "reduction_ci_high_7d"]],
         hide_index=True,
         column_config={"hours": common.count(), "diff_tl": common.tl(),
-                       "reduction": common.share(), "reduction_ci_low_1d": common.share(),
-                       "reduction_ci_high_1d": common.share(),
-                       "reduction_ci_low_7d": common.share(),
-                       "reduction_ci_high_7d": common.share()},
+                       "reduction": common.reduction(), "reduction_ci_low_1d": common.reduction(),
+                       "reduction_ci_high_1d": common.reduction(),
+                       "reduction_ci_low_7d": common.reduction(),
+                       "reduction_ci_high_7d": common.reduction()},
         alt="Sensitivity analyses of the decision result per setting and period")
     st.caption("One setting is varied at a time; main_setting marks the setting of the main "
                "run. Rows: by model (wind before solar, track B before A), then by setting. "

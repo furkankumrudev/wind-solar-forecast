@@ -94,10 +94,26 @@ with s2, st.container(border=True, height="stretch"):
 with s3, st.container(border=True, height="stretch"):
     st.markdown("**3 · Outcome**")
     st.metric("Realized generation", f"{step.y:,.1f} MWh")
-    st.metric(f"Imbalance cost, {point_name.lower()}", f"{step.cost_point:,.2f} TL")
     st.metric(f"Imbalance cost, {rule_name.split(':')[0].lower()}", f"{step.cost_rule:,.2f} TL",
-              delta=f"{step.diff:+,.2f} TL vs point-forecast bid", delta_color="inverse",
-              help=f"Technical names: cost_{step.tau_arm} and cost_median_uncal")
+              help=f"Technical name: cost_{step.tau_arm}")
+    st.metric("vs point-forecast bid (uncalibrated median)", story.signed_tl(step.diff),
+              help=f"Our rule minus the point-forecast bid: {step.cost_rule:,.2f} − "
+                   f"{step.cost_point:,.2f} TL (bid {step.bid_point:,.1f} MWh, median_uncal). "
+                   "The comparison of the primary hypothesis.")
+    variant = dd.VARIANTS[step.kind]
+    st.metric(f"vs median of the same {variant} distribution", story.signed_tl(step.diff_same),
+              help=f"Our rule minus the median of the {variant} quantiles: "
+                   f"{step.cost_rule:,.2f} − {step.cost_same:,.2f} TL (bid "
+                   f"{step.bid_same:,.1f} MWh, {step.same_arm})."
+                   + ("" if step.same_is_point else
+                      " The comparison of Progress Report 2, Table 5.1."))
+    st.caption("Positive: our rule cost more than the reference in this hour."
+               + (" Solar: the τ̂ bid uses the uncalibrated quantiles, so both references are "
+                  "the point-forecast bid." if step.same_is_point else ""))
+
+note = story.worked_note(step, common.worked_example())
+if note is not None:
+    st.caption(note)
 
 # ---------------------------------------------------------------- main chart
 curves, paths, x_range = story.hour_curves(fan, step)
@@ -159,7 +175,7 @@ with common.details(f"worked example check ({dd.WORKED_LABEL})", icon=":material
                "Right: the same hour in the exported hourly files. Tolerance: half a unit of "
                "the last decimal written by the export, so this table keeps 6 decimals. The "
                "worked example compares our rule with the calibrated median (median_cal); the "
-               "steps above compare it with the point-forecast bid (median_uncal).")
+               "outcome card above shows it and the point-forecast bid (median_uncal).")
     wind_fan, wind_dec = common.hourly("wind")
     comparison = dd.worked_example_comparison(common.worked_example(), wind_fan, wind_dec)
     n_match = int(comparison["match"].sum())

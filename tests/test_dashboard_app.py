@@ -65,8 +65,18 @@ def specs(at: AppTest) -> list[dict]:
     return [json.loads(e.proto.spec) for e in at.get("vega_lite_chart")]
 
 
-def pct(x: float) -> str:
-    return f"{x * 100:.1f}%".replace("-", "−")
+def pct(x: float) -> str:  # cost reductions: 2 decimals, as in Progress Report 2
+    return f"{x * 100:.2f}%".replace("-", "−")
+
+
+def category(comp: pd.DataFrame, case: str, name: str) -> str:
+    rows = comp[(comp["family"] == "lightgbm") & (comp["case"] == case)
+                & (comp["track"] == "B") & (comp["comparison"] == name)]
+    if rows.empty:
+        return "point estimate; not a pre-registered comparison"
+    assert len(rows) == 1
+    r = rows.iloc[0]
+    return r["category_1d_2026"] + (", fragile" if r["fragile_2026"] else "")
 
 
 def comparison(comp: pd.DataFrame, role: str, case: str, track: str, name: str) -> pd.Series:
@@ -162,7 +172,7 @@ def test_summary_cards_and_answer_match_comparisons_csv() -> None:
     for r in rows:
         red = r["reduction_2026"]
         word = "fell" if red > 0 else "rose"
-        assert any(c.startswith(f"Cost {word} by {abs(red) * 100:.1f}%") for c in text)
+        assert any(c.startswith(f"Cost {word} by {abs(red) * 100:.2f}%") for c in text)
         assert f":{colors[r['category_1d_2026']]}-badge[{r['category_1d_2026']}]" in badges
     n_fragile = sum(bool(r["fragile_2026"]) for r in rows)
     assert sum("fragile" in b for b in badges) == n_fragile
@@ -170,7 +180,7 @@ def test_summary_cards_and_answer_match_comparisons_csv() -> None:
     expected = (
         f"In the 2026 pre-registered test, our rule "
         f"{'cut' if primary['reduction_2026'] > 0 else 'raised'} the wind imbalance cost by "
-        f"{abs(primary['reduction_2026']) * 100:.1f}% against the point-forecast bid "
+        f"{abs(primary['reduction_2026']) * 100:.2f}% against the point-forecast bid "
         f"(LightGBM, track B; reading: {primary['category_1d_2026']}).")
     assert answers(at) == [expected]
 
@@ -181,8 +191,20 @@ def test_card_marks_fragile_and_rising_cost() -> None:
     comp.loc[mask, ["fragile_2026", "reduction_2026", "category_1d_2026"]] = [
         True, -0.123, "contradicted"]
     c = story.card(comp, "wind_rule")
-    assert c.fragile and c.value == "−12.3%" and c.category_color == "red"
-    assert c.sentence.startswith("Cost rose by 12.3%")
+    assert c.fragile and c.value == "−12.30%" and c.category_color == "red"
+    assert c.sentence.startswith("Cost rose by 12.30%")
+
+
+def test_reductions_have_two_decimals_as_in_progress_report_2() -> None:
+    at = open_app()
+    # the values printed in Progress Report 2 (Table 6.2) for the three cards
+    assert [m.value for m in at.metric] == ["7.53%", "37.66%", "−10.99%"]
+    tables = [d for d in at.dataframe if "reduction_ci_low_1d" in d.value.columns]
+    assert len(tables) == 1
+    config = json.loads(tables[0].proto.columns)
+    for col in ("reduction", "reduction_ci_low_1d", "reduction_ci_high_7d"):
+        assert config[col]["type_config"]["format"] == "percent"
+        assert config[col]["type_config"]["step"] == 0.0001  # 2 decimals in percent
 
 
 def test_summary_chart_has_the_five_main_comparisons() -> None:
@@ -219,23 +241,32 @@ def test_cost_answer_matches_saved_csvs(case: str) -> None:
     t = pd.read_csv(dd.ROOT / dd.DECISION_TOTALS)
     t = t[(t["family"] == "lightgbm") & (t["case"] == case) & (t["track"] == "B")]
     t = t.set_index("arm")["reduction_vs_median_uncal_2026"]
+    comp = pd.read_csv(dd.ROOT / dd.COMPARISONS)
     role = {"wind": "secondary_1_calibration", "solar": "secondary_3_solar"}[case]
-    cal = comparison(pd.read_csv(dd.ROOT / dd.COMPARISONS), role, case, "B",
-                     "tau_cal_vs_tau_uncal")["reduction_2026"]
+    cal = comparison(comp, role, case, "B", "tau_cal_vs_tau_uncal")["reduction_2026"]
+    rule = comparison(comp, "primary" if case == "wind" else "secondary_3_solar", case, "B",
+                      "tau_cal_vs_median_uncal")["reduction_2026"]
     at = open_app("cost")
     at.segmented_control(key="cs_case").set_value(case).run()
     assert not at.exception
 
-    def verb(x: float) -> str:
-        return "cut" if x > 0 else "raised"
+    def change(reduction: float) -> str:  # cost change = -reduction, signed
+        return f"{-reduction * 100:+.2f}%".replace("-", "−")
 
     expected = (
         f"In the 2026 pre-registered test (LightGBM B, {case}), bidding at τ̂ instead of the "
-        f"median {verb(t['tau_uncal'])} the cost by {abs(t['tau_uncal']) * 100:.1f}%; "
-        f"calibrating the quantiles then {verb(cal)} it by {abs(cal) * 100:.1f}%, so our rule "
-        f"ended {abs(t['tau_cal']) * 100:.1f}% {'below' if t['tau_cal'] > 0 else 'above'} the "
-        "point-forecast bid.")
+        f"median changed the cost by {change(t['tau_uncal'])} "
+        f"({category(comp, case, 'tau_uncal_vs_median_uncal')}); calibrating the quantiles "
+        f"then changed it by {change(cal)} ({category(comp, case, 'tau_cal_vs_tau_uncal')}); "
+        f"our rule ended {abs(rule) * 100:.2f}% {'below' if rule > 0 else 'above'} the "
+        f"point-forecast bid ({category(comp, case, 'tau_cal_vs_median_uncal')}).")
     assert answers(at) == [expected]
+    # statuses as read in comparisons.csv for 2026
+    status = {"wind": ("point estimate; not a pre-registered comparison",
+                       "no clear difference", "supported"),
+              "solar": ("point estimate; not a pre-registered comparison", "contradicted",
+                        "no clear difference")}[case]
+    assert all(f"({s})" in expected for s in status)
 
 
 # ---------------------------------------------------------------- one hour
@@ -322,6 +353,46 @@ def test_default_hour_is_the_worked_example() -> None:
     assert answers(at)[0].startswith(
         f"In this hour τ̂ = {r['tau_hat']:.3f}, so our rule bids {r['bid_tau_cal']:,.1f} MWh "
         f"instead of the point-forecast bid of {r['bid_median_uncal']:,.1f} MWh")
+    assert answers(at)[0].endswith(
+        f"it cost {r['cost_tau_cal'] - r['cost_median_uncal']:,.2f} TL more than the "
+        f"point-forecast bid and {r['cost_tau_cal'] - r['cost_median_cal']:,.2f} TL more than "
+        "the median of the same calibrated distribution.")
+
+
+def test_outcome_card_shows_both_references_of_the_worked_hour() -> None:
+    fan, dec = dd.read_case("wind")
+    w = dd.read_worked_example().set_index("item")["value"]
+    r = dec.loc[dd.WORKED_HOUR]
+    step = story.hour_step(fan, dec, dd.WORKED_HOUR, "wind", dd.read_worked_example())
+    # reference of Progress Report 2, Table 5.1: the calibrated median (worked_example.csv)
+    assert step.same_arm == "median_cal"
+    assert abs(step.diff_same - float(w["cost_tau_hat_minus_cost_median"])) <= 0.01
+    assert abs(step.cost_same - float(w["cost_median"])) <= 0.005
+    assert abs(step.bid_same - float(w["bid_median"])) <= 0.0005
+    # reference of the primary hypothesis: the uncalibrated median (hourly decision file)
+    assert step.diff == r["cost_tau_cal"] - r["cost_median_uncal"]
+    at = open_app("one_hour")
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["vs point-forecast bid (uncalibrated median)"] == \
+        f"{r['cost_tau_cal'] - r['cost_median_uncal']:+,.2f} TL"
+    assert metrics["vs median of the same calibrated distribution"] == \
+        f"{float(w['cost_tau_hat_minus_cost_median']):+,.2f} TL"
+    note = ("Progress Report 2 (Table 5.1) compares our rule with the calibrated median "
+            f"({float(w['bid_median']):,.1f} MWh, {float(w['cost_median']):,.2f} TL); the "
+            "primary hypothesis compares it with the uncalibrated median "
+            f"({r['bid_median_uncal']:,.1f} MWh, {r['cost_median_uncal']:,.2f} TL).")
+    assert note in captions(at)
+    # another hour: no note
+    at.selectbox(key="oh_hour").set_value("03:00").run()
+    assert not any(c.startswith("Progress Report 2") for c in captions(at))
+
+
+def test_solar_references_coincide() -> None:
+    fan, dec = dd.read_case("solar")
+    for ts in dec.index[::500]:
+        step = story.hour_step(fan, dec, ts, "solar")
+        assert step.same_is_point and step.diff_same == step.diff
+        assert "same calibrated distribution" not in story.hour_answer(step)
 
 
 def test_worked_example_button_and_check() -> None:
@@ -438,6 +509,27 @@ def test_every_chart_has_at_most_one_legend(page: str | None, case: str | None) 
         assert "resolve" not in spec, spec.get("resolve")
         assert len(legend_fields(spec)) <= 1, legend_fields(spec)
     assert len(legend_fields(found[0])) == 1  # the main chart names its series or periods
+
+
+SORTED_CHANNELS = {"opacity", "fillOpacity", "strokeOpacity", "strokeWidth", "size"}
+
+
+@pytest.mark.parametrize("page", [None, *PAGES])
+def test_legend_labels_are_not_cut_and_discrete_opacity_is_sorted(page: str | None) -> None:
+    """Every legend allows long labels (labelLimit), and nominal fields on opacity-like
+    channels carry their order (Vega-Lite warns about unsorted discrete fields otherwise)."""
+    at = open_app(page)
+    n_legends = 0
+    for spec in specs(at):
+        for channel, enc in walk_encodings(spec):
+            if not isinstance(enc, dict) or "field" not in enc:
+                continue
+            if channel in LEGEND_CHANNELS and enc.get("legend", {}) is not None:
+                n_legends += 1
+                assert enc.get("legend", {}).get("labelLimit", 0) >= 400, (channel, enc)
+            if channel in SORTED_CHANNELS and enc.get("type") == "nominal":
+                assert enc.get("sort"), (channel, enc)
+    assert n_legends > 0
 
 
 def test_fixed_colors() -> None:

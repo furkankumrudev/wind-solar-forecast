@@ -42,13 +42,19 @@ CATEGORY_COLORS = {"supported": "green", "contradicted": "red", "no clear differ
 TEST_YEAR = 2026
 
 
-def pct(x: float, digits: int = 1) -> str:
-    """Share as a percentage with a typographic minus, e.g. 0.0753 -> '7.5%'."""
+# Cost reductions and cost changes with 2 decimals, as in Progress Report 2; coverage with 1.
+def pct(x: float, digits: int = 2) -> str:
+    """Share as a percentage with a typographic minus, e.g. 0.07528 -> '7.53%'."""
     return f"{x * 100:.{digits}f}%".replace("-", "−")
 
 
-def amount(x: float, digits: int = 1) -> str:
+def amount(x: float, digits: int = 2) -> str:
     return f"{abs(x) * 100:.{digits}f}%"
+
+
+def signed(x: float, digits: int = 2) -> str:
+    """Signed percentage, e.g. 0.00873 -> '+0.87%', -0.0833 -> '−8.33%'."""
+    return f"{x * 100:+.{digits}f}%".replace("-", "−")
 
 
 def technical_label(sel: dict[str, str]) -> str:
@@ -83,9 +89,9 @@ def main_comparisons(comp: pd.DataFrame) -> pd.DataFrame:
 
 
 def change_words(reduction: float, noun: str = "cost") -> str:
-    """'cost fell by 7.5%' / 'cost rose by 11.0%' from a reduction 1 - new / old."""
-    if round(abs(reduction) * 100, 1) == 0:
-        return f"{noun} changed by less than 0.05%"
+    """'cost fell by 7.53%' / 'cost rose by 10.99%' from a reduction 1 - new / old."""
+    if round(abs(reduction) * 100, 2) == 0:
+        return f"{noun} changed by less than 0.005%"
     return f"{noun} {'fell' if reduction > 0 else 'rose'} by {amount(reduction)}"
 
 
@@ -133,21 +139,46 @@ def reliability_answer(quality: pd.DataFrame, case: str, year: int = TEST_YEAR) 
     q = quality[quality["case"] == case].set_index("method")
     unc = float(q.loc["lightgbm_B_uncal", f"coverage_80_{year}"])
     cal = float(q.loc["lightgbm_B_cal", f"coverage_80_{year}"])
-    return (f"In the {dd.PERIODS[year]}, the 80% interval of LightGBM B covered {pct(unc)} of "
-            f"the {case} hours uncalibrated and {pct(cal)} calibrated (nominal 80%).")
+    return (f"In the {dd.PERIODS[year]}, the 80% interval of LightGBM B covered {pct(unc, 1)} "
+            f"of the {case} hours uncalibrated and {pct(cal, 1)} calibrated (nominal 80%).")
+
+
+RULE_KEY = {"wind": "wind_rule", "solar": "solar_rule"}
+NOT_PRE_REGISTERED = "point estimate; not a pre-registered comparison"
+
+
+def step_status(comp: pd.DataFrame, case: str, comparison: str,
+                year: int = TEST_YEAR) -> str:
+    """Reading of a LightGBM B comparison in comparisons.csv (with ', fragile' if so), or
+    NOT_PRE_REGISTERED if the file has no such comparison."""
+    rows = comp[(comp["family"] == "lightgbm") & (comp["case"] == case)
+                & (comp["track"] == "B") & (comp["comparison"] == comparison)]
+    if rows.empty:
+        return NOT_PRE_REGISTERED
+    if len(rows) != 1:
+        raise ValueError(f"{comparison}, {case}: {len(rows)} rows in comparisons.csv")
+    r = rows.iloc[0]
+    return reading(str(r[f"category_1d_{year}"]), bool(r[f"fragile_{year}"]))
 
 
 def cost_answer(totals: pd.DataFrame, comp: pd.DataFrame, case: str,
                 year: int = TEST_YEAR) -> str:
+    """The two steps from the point-forecast bid to our rule, each with its status: bidding
+    at tau-hat (tau_uncal vs median_uncal, from decision_totals.csv), then calibrating
+    (tau_cal vs tau_uncal), and the total (tau_cal vs median_uncal) from comparisons.csv.
+    Steps as cost changes (+: cost rose), the total as a reduction."""
     t = totals[(totals["family"] == "lightgbm") & (totals["case"] == case)
                & (totals["track"] == "B")].set_index("arm")
     tau_step = float(t.loc["tau_uncal", f"reduction_vs_median_uncal_{year}"])
-    rule = float(t.loc["tau_cal", f"reduction_vs_median_uncal_{year}"])
     cal_step = float(comparison_row(comp, CALIBRATION_KEY[case])[f"reduction_{year}"])
+    rule = float(comparison_row(comp, RULE_KEY[case])[f"reduction_{year}"])
     return (f"In the {dd.PERIODS[year]} (LightGBM B, {case}), bidding at τ̂ instead of the "
-            f"median {cut_or_raised(tau_step)} the cost by {amount(tau_step)}; calibrating the "
-            f"quantiles then {cut_or_raised(cal_step)} it by {amount(cal_step)}, so our rule "
-            f"ended {amount(rule)} {'below' if rule > 0 else 'above'} the point-forecast bid.")
+            f"median changed the cost by {signed(-tau_step)} "
+            f"({step_status(comp, case, 'tau_uncal_vs_median_uncal', year)}); calibrating the "
+            f"quantiles then changed it by {signed(-cal_step)} "
+            f"({step_status(comp, case, 'tau_cal_vs_tau_uncal', year)}); our rule ended "
+            f"{amount(rule)} {'below' if rule > 0 else 'above'} the point-forecast bid "
+            f"({step_status(comp, case, 'tau_cal_vs_median_uncal', year)}).")
 
 
 # ---------------------------------------------------------------- one hour (2025 validation)
@@ -175,11 +206,25 @@ class HourStep:
     bid_rule_curve: float  # interpolated on the saved quantiles at tau_used, clipped at zero
     bid_point_curve: float
     window_means: dict[str, float] | None  # 30-day means from worked_example.csv, if stored
+    same_arm: str  # median of the distribution of the tau-hat bid: median_cal or median_uncal
+    bid_same: float
+    cost_same: float
 
     @property
     def diff(self) -> float:
-        """Cost of the tau-hat bid minus cost of the point-forecast bid (TL)."""
+        """Cost of the tau-hat bid minus cost of the point-forecast bid (TL); the reference of
+        the primary hypothesis (median_uncal)."""
         return self.cost_rule - self.cost_point
+
+    @property
+    def diff_same(self) -> float:
+        """Cost of the tau-hat bid minus cost of the median of the same distribution (TL); for
+        wind median_cal, the reference of Progress Report 2, Table 5.1."""
+        return self.cost_rule - self.cost_same
+
+    @property
+    def same_is_point(self) -> bool:
+        return self.same_arm == "median_uncal"
 
 
 def interpolated_bid(fan: pd.DataFrame, ts: pd.Timestamp, kind: str, tau: float) -> float:
@@ -208,6 +253,7 @@ def hour_step(fan: pd.DataFrame, dec: pd.DataFrame, ts: pd.Timestamp, case: str,
     r = dec.loc[ts]
     tau_hat = float(r["tau_hat"])
     tau_used = float(np.clip(tau_hat, dc.TAU_MIN, dc.TAU_MAX))
+    same_arm = f"median_{kind}"
     return HourStep(
         ts=ts, case=case, kind=kind, tau_arm=tau_arm, tau_hat=tau_hat, tau_used=tau_used,
         tau_star=float(r["tau_star"]), c_surplus=float(r["c_surplus"]),
@@ -216,20 +262,45 @@ def hour_step(fan: pd.DataFrame, dec: pd.DataFrame, ts: pd.Timestamp, case: str,
         cost_rule=float(r[f"cost_{tau_arm}"]), cost_point=float(r["cost_median_uncal"]),
         bid_rule_curve=interpolated_bid(fan, ts, kind, tau_used),
         bid_point_curve=interpolated_bid(fan, ts, "uncal", 0.5),
-        window_means=worked_window_means(worked, ts, case))
+        window_means=worked_window_means(worked, ts, case), same_arm=same_arm,
+        bid_same=float(r[f"bid_{same_arm}"]), cost_same=float(r[f"cost_{same_arm}"]))
 
 
 RULE_SUBJECT = {"tau_cal": "our rule", "tau_uncal": "the uncalibrated τ̂ rule"}
 
 
+def signed_tl(x: float) -> str:
+    """Signed TL amount with a typographic minus, e.g. '+1,806.05 TL', '−426,818.08 TL'."""
+    return f"{x:+,.2f} TL".replace("-", "−")
+
+
+def cost_gap(diff: float) -> str:
+    """'1,806.05 TL more than' / '... less than' / 'the same as'."""
+    if diff == 0:
+        return "the same as"
+    return f"{abs(diff):,.2f} TL {'more' if diff > 0 else 'less'} than"
+
+
 def hour_answer(step: HourStep) -> str:
-    more = ("more than" if step.diff > 0 else "less than" if step.diff < 0 else
-            "the same as")
-    gap = "" if step.diff == 0 else f"{abs(step.diff):,.0f} TL "
+    same = ("" if step.same_is_point else
+            f" and {cost_gap(step.diff_same)} the median of the same calibrated distribution")
     return (f"In this hour τ̂ = {step.tau_hat:.3f}, so {RULE_SUBJECT[step.tau_arm]} bids "
             f"{step.bid_rule:,.1f} MWh instead of the point-forecast bid of "
-            f"{step.bid_point:,.1f} MWh; with {step.y:,.1f} MWh realized, it cost {gap}{more} "
-            "the point-forecast bid.")
+            f"{step.bid_point:,.1f} MWh; with {step.y:,.1f} MWh realized, it cost "
+            f"{cost_gap(step.diff)} the point-forecast bid{same}.")
+
+
+def worked_note(step: HourStep, worked: pd.DataFrame) -> str | None:
+    """The two references of the worked-example hour: the calibrated median of Progress
+    Report 2, Table 5.1 (worked_example.csv) and the uncalibrated median of the primary
+    hypothesis (hourly decision file), each as bid and cost."""
+    if step.case != "wind" or step.ts != dd.WORKED_HOUR:
+        return None
+    v = worked.set_index("item")["value"]
+    return (f"Progress Report 2 (Table 5.1) compares our rule with the calibrated median "
+            f"({float(v['bid_median']):,.1f} MWh, {float(v['cost_median']):,.2f} TL); the "
+            f"primary hypothesis compares it with the uncalibrated median "
+            f"({step.bid_point:,.1f} MWh, {step.cost_point:,.2f} TL).")
 
 
 def hour_curves(fan: pd.DataFrame, step: HourStep) -> tuple[pd.DataFrame, pd.DataFrame,

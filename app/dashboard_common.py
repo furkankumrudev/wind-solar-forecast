@@ -83,6 +83,12 @@ def share(label: str | None = None, help: str | None = None):
     return st.column_config.NumberColumn(label, format="percent", help=help)
 
 
+def reduction(label: str | None = None, help: str | None = None):
+    """Cost reductions with exactly 2 decimals, as in Progress Report 2 (the step sets the
+    precision of the percent format)."""
+    return st.column_config.NumberColumn(label, format="percent", step=0.0001, help=help)
+
+
 def count(label: str | None = None, help: str | None = None):
     return st.column_config.NumberColumn(label, format="%,d", help=help)
 

@@ -19,11 +19,18 @@ from src.app.dashboard_data import ARM_NAMES, ARM_ORDER, PERIODS, REALIZED
 TIME_TITLE = "Time (Europe/Istanbul, UTC+3)"
 PERIOD_DOMAIN = [PERIODS[2025], PERIODS[2026]]
 PERIOD_DASHES = {PERIODS[2025]: [6, 4], PERIODS[2026]: [1, 0]}
-PERIOD_OPACITY = alt.Opacity("period:N", title="Period",
-                             scale=alt.Scale(domain=PERIOD_DOMAIN, range=[0.35, 1.0]))
-PERIOD_FILL = alt.FillOpacity("period:N", title="Period",
-                              scale=alt.Scale(domain=PERIOD_DOMAIN, range=[0.25, 1.0]))
-STROKE_LEGEND = {"symbolType": "stroke", "symbolStrokeWidth": 2.5, "symbolSize": 400}
+# Legend labels are long ("calibrated · 2026 pre-registered test"): no cut below 420 px.
+LABEL_LIMIT = 420
+# Opacity channels get the field order (sort), so Vega-Lite does not warn about an unsorted
+# discrete field.
+PERIOD_OPACITY = alt.Opacity("period:N", title="Period", sort=PERIOD_DOMAIN,
+                             scale=alt.Scale(domain=PERIOD_DOMAIN, range=[0.35, 1.0]),
+                             legend=alt.Legend(labelLimit=LABEL_LIMIT))
+PERIOD_FILL = alt.FillOpacity("period:N", title="Period", sort=PERIOD_DOMAIN,
+                              scale=alt.Scale(domain=PERIOD_DOMAIN, range=[0.25, 1.0]),
+                              legend=alt.Legend(labelLimit=LABEL_LIMIT))
+STROKE_LEGEND = {"symbolType": "stroke", "symbolStrokeWidth": 2.5, "symbolSize": 400,
+                 "labelLimit": LABEL_LIMIT}
 
 REALIZED_COLOR = "#000000"
 ARM_COLORS = {"median_uncal": "#737373", "tau_cal": "#238b45", "tau_uncal": "#74c476",
@@ -88,7 +95,8 @@ def fan_chart(bands: pd.DataFrame, lines: pd.DataFrame,
     scale = alt.Scale(domain=domain, range=BAND_COLORS[: len(band_names)]
                       + [series_color(n) for n in line_names])
     color = alt.Color("series:N", title="Series", sort=domain, scale=scale,
-                      legend=alt.Legend(symbolType="square", symbolSize=150))
+                      legend=alt.Legend(symbolType="square", symbolSize=150,
+                                        labelLimit=LABEL_LIMIT))
     b = bands.rename(columns={"band": "series"})
     layers: list = [  # widest band first, so narrower bands are drawn on top
         alt.Chart(b[b["series"] == name]).mark_area(opacity=1).encode(
@@ -190,7 +198,7 @@ def totals_chart(totals: pd.DataFrame) -> alt.Chart:
         tooltip=["bid:N", alt.Tooltip("arm:N", title="technical name"), "period:N",
                  alt.Tooltip("hours:Q", format=","),
                  alt.Tooltip("total_cost_million_tl:Q", format=",.1f"),
-                 alt.Tooltip("reduction_vs_median_uncal:Q", format=".1%")],
+                 alt.Tooltip("reduction_vs_median_uncal:Q", format=".2%")],
     ).properties(height=60 * len(arms))
 
 
@@ -209,7 +217,7 @@ def reduction_chart(totals: pd.DataFrame) -> alt.LayerChart:
                           scale=alt.Scale(domain=names, range=[ARM_COLORS[a] for a in arms])),
         fillOpacity=PERIOD_FILL,
         tooltip=["bid:N", alt.Tooltip("arm:N", title="technical name"), "period:N",
-                 alt.Tooltip("reduction_vs_median_uncal:Q", format=".1%")])
+                 alt.Tooltip("reduction_vs_median_uncal:Q", format=".2%")])
     return alt.layer(_rule(0, "x"), bars).properties(height=60 * len(arms))
 
 
@@ -221,11 +229,11 @@ def interval_chart(frame: pd.DataFrame, x_title: str) -> alt.LayerChart:
     rows = list(dict.fromkeys(frame["row"]))
     y = alt.Y("row:N", sort=rows, title=None, axis=alt.Axis(labelLimit=420))
     y_off = alt.YOffset("period:N", sort=PERIOD_DOMAIN)
-    tip = ["row:N", "period:N", alt.Tooltip("reduction:Q", format=".1%"),
-           alt.Tooltip("reduction_ci_low_1d:Q", format=".1%"),
-           alt.Tooltip("reduction_ci_high_1d:Q", format=".1%"),
-           alt.Tooltip("reduction_ci_low_7d:Q", format=".1%"),
-           alt.Tooltip("reduction_ci_high_7d:Q", format=".1%")]
+    tip = ["row:N", "period:N", alt.Tooltip("reduction:Q", format=".2%"),
+           alt.Tooltip("reduction_ci_low_1d:Q", format=".2%"),
+           alt.Tooltip("reduction_ci_high_1d:Q", format=".2%"),
+           alt.Tooltip("reduction_ci_low_7d:Q", format=".2%"),
+           alt.Tooltip("reduction_ci_high_7d:Q", format=".2%")]
     if "technical" in frame.columns:
         tip.insert(1, alt.Tooltip("technical:N", title="technical name"))
     base = alt.Chart(frame).encode(y=y, yOffset=y_off, opacity=PERIOD_OPACITY, tooltip=tip)
