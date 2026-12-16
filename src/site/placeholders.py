@@ -264,11 +264,6 @@ def one(fmt: Callable[[Any], str]) -> Render:
 def _placeholders() -> dict[str, Placeholder]:
     y = TEST_YEAR
     items = [
-        Placeholder("primary.reduction_2026",
-                    {"reduction": comparison("wind_rule", f"reduction_{y}")},
-                    positive_reduction, "reduction, 2 decimals; must be positive"),
-        Placeholder("primary.verdict_2026", verdict_cells("wind_rule"), verdict,
-                    "reading with 1-day blocks, ', fragile' if fragile"),
         Placeholder("weather_wind.reduction_2026",
                     {"reduction": comparison("wind_weather", f"reduction_{y}")},
                     positive_reduction, "reduction, 2 decimals; must be positive"),

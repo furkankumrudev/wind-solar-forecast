@@ -1,59 +1,18 @@
-Site: Wind & Solar Forecast Value
+Site: Wind and solar forecast value
 
-Tagline: YTÜ · Mathematical Engineering
-
-=== home | Home
-
-Kicker: Multidisciplinary design project · YTÜ Mathematical Engineering
+=== story | The story
 
 # Do honest forecast ranges make cheaper bids?
 
 Subtitle: Probabilistic forecasting of wind and solar generation in Türkiye and the decision value of prediction intervals
 
+[HERO]
+
+Note: The pre-registered test compares the rule with the median of the uncalibrated forecast ({we.bid_point} MWh); in this hour the rule cost {we.diff_vs_point} TL more than that bid.
+
 Intro: A wind or solar producer has to fix tomorrow's bid today. This project forecasts a range of outcomes for every hour, corrects its probabilities, and bids the point that balances the cost of producing too much against the cost of producing too little. The approach was then tested once, on data the models had never seen, to find out whether it lowers the imbalance cost.
 
-[BUTTON #/problem] Read the story
-
-[BUTTON-OUTLINE #/results] See the results
-
-> Retrospective analysis of historical data. Not a trading system or investment advice.
-
-## Key numbers, 2026 test
-
-[CARD wind] {primary.reduction_2026} lower imbalance cost for wind in the 2026 test, using our bidding rule instead of the point-forecast bid. Reading: {primary.verdict_2026}.
-
-[CARD wind] {weather_wind.reduction_2026} lower wind cost when weather forecasts are added to the model. Reading: {weather_wind.verdict_2026}.
-
-[CARD solar] Calibrating the solar forecasts raised the 2026 solar cost by {solar_cal.cost_increase_2026}. Reading: {solar_cal.verdict_2026}.
-
-## How it works
-
-[STEP] Forecast a range
-For every hour of tomorrow, the models give 19 quantiles, from 5% to 95%, using weather forecasts available at bidding time.
-
-[STEP] Make the probabilities honest
-Conformal calibration shifts each quantile so that, for example, an 80% range really contains about 80% of outcomes.
-
-[STEP] Bid the right quantile
-The bid is the quantile τ̂ set by recent surplus and shortfall costs, not the middle of the forecast.
-
-## Featured charts
-
-[FEATURED results comparisons] Five key results with 95% intervals
-The pre-registered comparisons of the 2026 test, each with its interval and reading.
-
-[FEATURED problem worked_hour] The rule in one hour
-How τ̂ turns the forecast of one hour into a bid, and what that bid cost.
-
-[FEATURED forecasts reliability_wind] Are the wind forecast probabilities right?
-How often the outcome fell below each forecast quantile, before and after calibration.
-
-[FEATURED results what-did-not-work-solar] What did not work: solar
-How the solar case differed from the wind result, and what the post-hoc diagnostics show.
-
-=== problem | The problem
-
-Intro: Why a single best guess is not enough when tomorrow's bid has to be fixed today, and which bid the costs call for.
+Answer: {primary.sentence_2026} Adding weather forecasts to the model lowered the 2026 wind cost by {weather_wind.reduction_2026} (reading: {weather_wind.verdict_2026}). For solar, calibrating the forecasts raised the 2026 cost by {solar_cal.cost_increase_2026} (reading: {solar_cal.verdict_2026}).
 
 ## 1. The problem: a bid made a day too early
 
@@ -70,10 +29,6 @@ When a surplus MWh and a missing MWh cost different amounts, the best bid is not
 Title: The rule in one hour: {we.hour} (wind)
 
 [TAKEAWAY] On {we.datetime}, τ̂ = {we.tau_hat}, so the rule bid {we.bid_tau} MWh instead of the point-forecast bid of {we.bid_point} MWh. Generation came in at {we.realized} MWh, and in this hour the rule cost {we.diff_vs_point} TL more. One hour is only an illustration; the rule aims at a lower cost over many hours.
-
-=== forecasts | Forecasts
-
-Intro: How the models forecast a range for every hour of tomorrow, and how the probabilities of that range were checked and corrected.
 
 ## 3. The forecasts: 19 quantiles for every hour
 
@@ -96,10 +51,6 @@ Title: Are the wind forecast probabilities right?
 Solar title: Are the solar forecast probabilities right?
 
 [TAKEAWAY] In 2026, the 80% range of the wind model covered {cov.wind_uncal_2026} of hours before calibration and {cov.wind_cal_2026} after (target 80%). For solar it went from {cov.solar_uncal_2026} to {cov.solar_cal_2026}.
-
-=== results | Results
-
-Intro: What the single test on the 2026 data showed: the pre-registered results, where the saving came from, and what did not work.
 
 ## 5. The test: did the rule save money?
 
@@ -131,6 +82,15 @@ Title: Are the solar forecast probabilities right?
 
 [TAKEAWAY] Calibration changed the 2026 solar cost by {solar_cal.cost_change_2026} ({solar_cal.verdict_2026}), and the 80% range of the solar model covered {cov.solar_cal_2026} of hours after calibration against {cov.solar_uncal_2026} before. Hours with a price of at most 1 TL/MWh: {posthoc.zero_hours_2025} in 2025 and {posthoc.zero_hours_2026} in 2026 (post-hoc).
 
+## 8. Limitations
+
+- The analysis replays history; no real bids were placed.
+- Market rules are simplified: costs come from the published hourly prices, and other settlement details are not modelled.
+- There is one test period ({test.period}); other years may behave differently.
+- τ̂ follows the general cost level more than hour-to-hour changes: its hourly correlation with the realized τ* was low ({posthoc.corr_2025} in 2025, {posthoc.corr_2026} in 2026; post-hoc).
+- The 2026 hourly forecasts were not stored, so the hourly views show 2025 only.
+- Weather inputs are forecasts issued two days before delivery (D−2 12 UTC), as they would be available at bidding time; some days have no weather forecast.
+
 === data | Data
 
 Intro: Every chart on this site, with the numbers behind it. Each chart has a table, its source files and a CSV download.
@@ -147,7 +107,7 @@ The files under `reports/` that the charts and numbers of this site are read fro
 
 === about | About
 
-Intro: Who made this project, what it cannot show, and how every number on this site can be checked.
+Intro: Who made this project, and how every number on this site can be checked.
 
 ## About this project
 
@@ -157,20 +117,11 @@ This site summarises a Multidisciplinary Design Project in the Department of Mat
 
 Author: Furkan Kumru (25058604). Advisor: Doç. Dr. Melih Çınar.
 
-## 8. Limitations
-
-- The analysis replays history; no real bids were placed.
-- Market rules are simplified: costs come from the published hourly prices, and other settlement details are not modelled.
-- There is one test period ({test.period}); other years may behave differently.
-- τ̂ follows the general cost level more than hour-to-hour changes: its hourly correlation with the realized τ* was low ({posthoc.corr_2025} in 2025, {posthoc.corr_2026} in 2026; post-hoc).
-- The 2026 hourly forecasts were not stored, so the hourly views show 2025 only.
-- Weather inputs are forecasts issued two days before delivery (D−2 12 UTC), as they would be available at bidding time; some days have no weather forecast.
-
-## 9. Explore further
+## Explore further
 
 The interactive dashboard lets you pick any hour of 2025 and see the forecast, the two bids and their cost, and check every result behind this site. It runs locally with `streamlit run app/Summary.py` (see README).
 
-## 10. Data, methods and sources
+## Data, methods and sources
 
 - Generation, day-ahead prices and imbalance prices: EPİAŞ Transparency Platform.
 - Weather forecasts: ECMWF IFS through Open-Meteo. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -183,19 +134,8 @@ Kumru, F. (2026). Probabilistic Forecasting of Wind and Solar Generation in Tür
 
 === footer
 
-## Project
+Furkan Kumru (25058604), advised by Doç. Dr. Melih Çınar. Multidisciplinary Design Project, Department of Mathematical Engineering, Yıldız Technical University, Fall 2026–2027.
 
-- Furkan Kumru (25058604)
-- Advisor: Doç. Dr. Melih Çınar
-- Multidisciplinary Design Project, Department of Mathematical Engineering, Yıldız Technical University, Fall 2026–2027
+Generation, day-ahead prices and imbalance prices: EPİAŞ Transparency Platform. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Every chart with its numbers: [Data](#/data).
 
-## Data
-
-- Generation, day-ahead prices and imbalance prices: EPİAŞ Transparency Platform.
-- Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- Every chart with its numbers: [Data](#/data).
-
-## Note
-
-- Retrospective course-project analysis. Not a trading system or investment advice.
-- Code version {git.commit}. Built from the files under `reports/` by `python -m src.site.build_site`; it works offline.
+Retrospective course-project analysis. Not a trading system or investment advice. Code version {git.commit}. Built from the files under `reports/` by `python -m src.site.build_site`; it works offline.

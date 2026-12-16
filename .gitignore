@@ -9,3 +9,7 @@ __pycache__/
 data/processed/*.parquet
 *.parquet
 .streamlit/secrets.toml
+
+# design previews of the site (src/site, D-58); not part of the build
+reports/site/preview_hero.html
+reports/site/preview_hero_*.png

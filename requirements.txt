@@ -7,3 +7,5 @@ matplotlib
 lightgbm
 streamlit==1.68.0
 vl-convert-python==1.9.0.post1
+fonttools==4.66.1
+brotli==1.2.1

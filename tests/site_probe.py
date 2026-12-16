@@ -1,26 +1,32 @@
-"""Headless-browser check of the static site (D-57), used by tests/test_site.py and by hand.
+"""Headless-browser check of the static site (D-58), used by tests/test_site.py and by hand.
 
-A copy of the page gets one extra script that, after the page has loaded, visits every route
-(#/home, #/problem, ...) and reports, as JSON in a <pre id="probe"> element:
+A copy of the page gets one extra script that, after the page has loaded, visits every view of
+the menu (#/ the story, #/data, #/about) and reports, as JSON in a <pre id="probe"> element:
 
-- the window width, and per route: which pages are shown, the text length and the page height;
+- the window width, and per view: which views are shown, the text length, the page height, the
+  menu link marked current and the document title;
 - horizontal overflow (document wider than the window) with the Chart, Table and Sources tabs
   of every block open, and with every Wind | Solar switch on solar, and the elements that
   stick out;
-- per Wind | Solar switch: the text of the takeaways shown with solar and with wind;
-- the menu: shown or folded behind the 'Menu' button, and after a click on the button;
-- the Data page: a click on a chart card opens the dialog with the chart block.
+- per chapter with a Wind | Solar switch: the text of the takeaways shown with solar and with
+  wind;
+- the Data view: a click on a chart title opens the dialog with the chart block;
+- the story: the figure column of the pinball chapter (sticky or not, where it stands when its
+  takeaway is read), and which chart marks stay undimmed when the takeaway is read and when the
+  first text step is read;
+- keyboard focus: a focused menu link and the hero handle show an outline or ring.
 
 Edge (or Chrome) runs it with --headless --dump-dom; the JSON is read from the dumped DOM.
 Headless Edge does not make a window narrower than about 500 px, so the page is opened in an
 iframe of the wanted width (its media queries follow the iframe) inside a wrapper page; the
 probe posts its JSON to the wrapper. Screenshots use the same wrapper and are cropped.
 
-    python -m tests.site_probe reports/site/index.html 375     # prints the JSON
+    python -m tests.site_probe reports/site/index.html 390     # prints the JSON
 """
 
 from __future__ import annotations
 
+import functools
 import html
 import json
 import os
@@ -32,10 +38,12 @@ from pathlib import Path
 
 PROBE = r"""
 <script>
-window.addEventListener("load", function () { setTimeout(function () {
+window.addEventListener("load", function () { setTimeout(main, 50); });
+function main() {
   var d = document, de = d.documentElement, out = {width: window.innerWidth, routes: {}};
   function all(s, r) { return Array.prototype.slice.call((r || d).querySelectorAll(s)); }
   function shown(el) { return !!el && el.getClientRects().length > 0; }
+  function text(el) { return el.textContent.replace(/\s+/g, " ").trim(); }
   function go(hash) {
     history.replaceState(null, "", hash);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -43,7 +51,8 @@ window.addEventListener("load", function () { setTimeout(function () {
   function offenders() {
     var w = de.clientWidth, bad = [];
     all("body *").forEach(function (el) {
-      if (bad.length >= 6 || !shown(el) || el.closest(".table-wrap")) return;
+      if (bad.length >= 6 || !shown(el) || el.closest(".table-wrap") || el.closest("dialog"))
+        return;
       var r = el.getBoundingClientRect();
       if (r.right > w + 1 || r.left < -1) {
         bad.push(el.tagName.toLowerCase() + "." + (el.className.baseVal === undefined ?
@@ -56,72 +65,102 @@ window.addEventListener("load", function () { setTimeout(function () {
   function overflow() {
     return {scroll: de.scrollWidth, client: de.clientWidth, wide: offenders()};
   }
-  function takeaways(g) {  // shown takeaways of a switch: inside it or right after it
-    var boxes = all(":scope > .takeaway", g), next = g.nextElementSibling;
-    if (next && next.classList.contains("takeaway")) boxes.push(next);
-    return boxes.filter(shown).map(function (t) {
-      return t.querySelector("p").textContent.replace(/\s+/g, " ").trim(); });
+  function takeaways(c) {
+    return all(".takeaway", c).filter(shown).map(function (t) { return text(t.querySelector("p")); });
   }
-  var routes = all(".site-nav a[data-route]").map(function (a) {
-    return a.getAttribute("data-route"); });
-  out.menu_routes = routes;
-  routes.forEach(function (r) {
-    go("#/" + r);
-    var page = d.querySelector('.page[data-route="' + r + '"]');
+  var links = all(".masthead nav a[data-route]");
+  out.menu_routes = links.map(function (a) { return a.getAttribute("data-route"); });
+  out.menu_hrefs = links.map(function (a) { return a.getAttribute("href"); });
+  out.links_shown = links.filter(shown).length;
+  links.forEach(function (a) {
+    var r = a.getAttribute("data-route");
+    go(a.getAttribute("href"));
+    var view = d.querySelector('.view[data-route="' + r + '"]');
     var res = {
-      shown: all(".page").filter(shown).map(function (p) {
-        return p.getAttribute("data-route"); }),
-      text: page ? page.innerText.trim().length : 0,
+      shown: all(".view").filter(shown).map(function (v) { return v.getAttribute("data-route"); }),
+      text: view ? view.innerText.trim().length : 0,
       height: de.scrollHeight,
-      current: (d.querySelector(".menu a[aria-current=page]") || {}).textContent || "",
+      current: (d.querySelector(".masthead nav a[aria-current=page]") || {}).textContent || "",
       title: d.title, overflow: {}};
     ["table", "sources", "chart"].forEach(function (t) {
       all("input.t-" + t).forEach(function (i) { i.checked = true; });
       res.overflow[t] = overflow();
     });
-    var groups = all(".switch-group", page);
-    res.switches = groups.length;
-    groups.forEach(function (g) {
-      var b = g.querySelector('.case-switch button[data-case="solar"]');
-      if (b) b.click();
-    });
-    res.solar_shown = groups.filter(function (g) {
-      return shown(g.querySelector('figure[data-case="solar"]')) &&
-        !shown(g.querySelector('figure[data-case="wind"]')); }).length;
+    var chapters = all(".chapter[data-show]", view);
+    res.switches = chapters.length;
+    chapters.forEach(function (c) { c.querySelector('.case-switch button[data-case="solar"]').click(); });
+    res.solar_shown = chapters.filter(function (c) {
+      return shown(c.querySelector('figure[data-case="solar"]')) &&
+        !shown(c.querySelector('figure[data-case="wind"]')) &&
+        c.querySelector('button[data-case="solar"]').getAttribute("aria-pressed") === "true";
+    }).length;
     res.overflow.solar = overflow();
-    var texts = groups.map(function (g) { return {id: g.id, solar: takeaways(g)}; });
-    groups.forEach(function (g) {
-      var b = g.querySelector('.case-switch button[data-case="wind"]');
-      if (b) b.click();
-    });
-    groups.forEach(function (g, k) { texts[k].wind = takeaways(g); });
+    var texts = chapters.map(function (c) {
+      return {id: c.id, grp: c.querySelector(".figure-col[id]").id, solar: takeaways(c)}; });
+    chapters.forEach(function (c) { c.querySelector('.case-switch button[data-case="wind"]').click(); });
+    chapters.forEach(function (c, k) { texts[k].wind = takeaways(c); });
     res.switch_takeaways = texts;
     out.routes[r] = res;
   });
-  go("#/" + routes[0]);
-  var nav = d.querySelector(".site-nav"), button = d.querySelector(".menu-button");
-  function links() { return all(".site-nav a").filter(shown).length; }
-  out.menu = {nav_shown: shown(nav), button_shown: shown(button), links_shown: links()};
-  if (shown(button)) {
-    button.click();
-    out.menu.after_click = {nav_shown: shown(nav), links_shown: links(),
-      expanded: button.getAttribute("aria-expanded"), overflow: overflow()};
-    button.click();
-    out.menu.after_second_click = {nav_shown: shown(nav)};
-  }
+
   go("#/data");
-  var card = d.querySelector("a.data-card"), dlg = d.getElementById("chart-dialog");
-  if (card && dlg) {
-    card.click();
+  var opener = d.querySelector("a[data-open]"), dlg = d.getElementById("chart-dialog");
+  if (opener && dlg) {
+    opener.click();
     var box = dlg.getBoundingClientRect();
-    out.dialog = {open: dlg.open, figure: shown(dlg.querySelector("figure img")),
+    out.dialog = {open: dlg.open, uid: opener.getAttribute("data-open"),
+      chart: all("svg.marks", dlg).filter(shown).length,
       takeaway: !!dlg.querySelector(".takeaway"), left: Math.round(box.left),
-      right: Math.round(box.right), hash: location.hash};
+      right: Math.round(box.right), hash: location.hash,
+      ids: all("[id]", dlg).map(function (n) { return n.id; })};
     dlg.close();
     out.dialog.closed = !dlg.open;
   }
-  parent.postMessage(JSON.stringify(out), "*");
-}, 0); });
+
+  go("#/");
+  window.scrollTo(0, 0);
+  var ch = d.getElementById("fig-pinball_wind").closest(".chapter");
+  var col = ch.querySelector(".figure-col"), tk = ch.querySelector('.takeaway[data-case="wind"]');
+  function kept() {
+    var svg = all("svg.marks", ch).filter(shown)[0];
+    if (!svg) return null;
+    return {kept: all(".role-mark > [aria-label]", svg).filter(function (m) {
+              return !m.classList.contains("dim"); }).map(function (m) {
+              return m.getAttribute("aria-label"); }),
+            dimmed: all(".dim", svg).length};
+  }
+  /* headless with virtual time draws no frames, so the IntersectionObserver never reports:
+     after each scroll a resize event runs the same update of the active step */
+  function settle() { window.dispatchEvent(new Event("resize")); }
+  tk.querySelector("p").scrollIntoView({block: "center"});  // the text, not its room below
+  settle();
+  setTimeout(function () {
+    out.story = {position: getComputedStyle(col).position, top: getComputedStyle(col).top,
+                 col_top: col.getBoundingClientRect().top, chapter_top: ch.getBoundingClientRect().top,
+                 active: ch.getAttribute("data-active"), takeaway_step: tk.getAttribute("data-step"),
+                 at_takeaway: kept()};
+    ch.querySelector(".step p").scrollIntoView({block: "center"});
+    settle();
+    setTimeout(function () {
+      out.story.active_text = ch.getAttribute("data-active");
+      out.story.at_text = kept();
+      window.scrollTo(0, 0);
+      var first = links[0];
+      first.focus();
+      var cs = getComputedStyle(first);
+      out.focus = {link: first === d.activeElement, visible: first.matches(":focus-visible"),
+                   outline: cs.outlineStyle + " " + cs.outlineWidth};
+      var plot = d.getElementById("plot");
+      plot.focus();
+      var ring = plot.querySelector(".ring");
+      out.focus.plot = plot === d.activeElement;
+      out.focus.plot_visible = plot.matches(":focus-visible");
+      out.focus.ring = ring ? getComputedStyle(ring).visibility : "none";
+      out.focus.plot_outline = getComputedStyle(plot).outlineStyle;
+      parent.postMessage(JSON.stringify(out), "*");
+    }, 400);
+  }, 400);
+}
 </script>
 """
 
@@ -134,6 +173,15 @@ CANDIDATES = (
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 )
+
+
+@functools.cache
+def built_page() -> str:
+    """The site as src.site.build_site builds it, built once per test run (tests/test_site.py
+    and tests/test_site_hero.py share it; the build-twice test builds its own)."""
+    from src.site import build_site
+
+    return build_site.build()
 
 
 def browser() -> str | None:
@@ -198,7 +246,7 @@ def probe(page_html: str, width: int, exe: str | None = None, height: int = 800)
         tmp = Path(name)
         (tmp / "site.html").write_text(page_html.replace("</body>", PROBE + "</body>", 1),
                                        encoding="utf-8")
-        run = headless(exe, tmp, "site.html#/home", width, height, ["--dump-dom"])
+        run = headless(exe, tmp, "site.html", width, height, ["--dump-dom"])
     start = run.stdout.find('<pre id="probe">')
     if start < 0:
         raise RuntimeError(f"probe gave no result: {run.stderr[-800:]}")
@@ -224,14 +272,15 @@ def main() -> None:
     """python -m tests.site_probe PAGE WIDTH [OUT_DIR]: print the probe; with OUT_DIR also
     save a full-page screenshot of every route."""
     page = Path(sys.argv[1])
-    width = int(sys.argv[2]) if len(sys.argv) > 2 else 375
+    width = int(sys.argv[2]) if len(sys.argv) > 2 else 390
     result = probe(page.read_text(encoding="utf-8"), width)
     print(json.dumps(result, indent=1))
     if len(sys.argv) > 3:
         out = Path(sys.argv[3])
         out.mkdir(parents=True, exist_ok=True)
         for route, res in result["routes"].items():
-            screenshot(page, route, width, res["height"], out / f"{route}_{width}.png")
+            screenshot(page, "" if route == "story" else route, width, res["height"],
+                       (out / f"{route}_{width}.png").resolve())
 
 
 if __name__ == "__main__":

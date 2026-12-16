@@ -1,26 +1,30 @@
-"""Static project site (D-56, D-57): src/site/content.md, src/site/placeholders.py and
-src/site/build_site.py.
+"""Static project site (D-56, D-58): src/site/content.md, src/site/placeholders.py,
+src/site/chart_theme.py and src/site/build_site.py.
 
 Placeholders: every {group.name} of content.md has a source; every cell is read again here
 with the csv module (independent of pandas and of src/site) and equals the value used, and the
 text shown equals the cell formatted by the rules of Progress Report 2 (reductions 2 decimals,
 coverage 1 decimal, TL with thousands separator, tau 3 decimals). content.md has no
-hand-written result number. The HTML is self-contained (no outside script, stylesheet, font or
-image; one inline script), carries the Open-Meteo attribution and the disclaimer, is the same
-byte for byte when built twice, and its takeaways agree with the CSVs (values and the directions
-stated in the fixed text). Every chart has a short title from content.md, not the description in
-its marker. τ̂ appears nowhere as τ + combining circumflex (U+0302): MathML in the text, a
-positioned circumflex in the charts, 'τ-hat' in attributes. No chart is wider than the text and
-no x-axis labels touch. The site loads no model code.
+hand-written result number. The HTML is self-contained (no outside script, stylesheet, image
+or request; the fonts are embedded WOFF2; the charts are inline SVG), carries the Open-Meteo
+attribution and the disclaimer, is the same byte for byte when built twice, and its takeaways
+agree with the CSVs (values and the directions stated in the fixed text). Every chart has a
+short title from content.md, not the description in its marker. τ̂ appears nowhere as τ +
+combining circumflex (U+0302): MathML in the text, a positioned circumflex in the charts,
+'τ-hat' in attributes. Every chart fits its column (640 px wide, 360 px on phones) and no
+x-axis labels touch. The site loads no model code and uses none of the banned patterns of
+docs/SITE_DESIGN.md (arrows in links, all-caps labels).
 
-Pages (D-57): every menu link goes to a page with content, every #/route/<id> link to an element
-of that page (featured cards, data cards, on-this-page lists, pagers); the Data page lists every
-chart and every file read with its rows; Wind | Solar switches hold a wind and a solar chart,
-and where content.md has a [TAKEAWAY SOLAR] block, a takeaway per case with the values of that
-case (shown with its chart after a switch, checked in the browser too).
-In headless Edge or Chrome (skipped without one; tests/site_probe.py) at 375 px no page is wider
-than the window with any tab or switch, the menu folds behind its button and opens, and a data
-card opens its chart in a dialog; at 1280 px the menu is shown.
+Views (D-58): the menu links go to the story (#/), Data and About; every #/view/<id> link to an
+element of that view; the story holds the hero and chapters 1–8 in the order of content.md;
+the Data view lists every chart of the story and every file read with its rows; Wind | Solar
+switches hold a wind and a solar chart, and where content.md has a [TAKEAWAY SOLAR] block, a
+takeaway per case with the values of that case. The marks a takeaway keeps when it is read
+exist in its chart and are fewer than all.
+In headless Edge or Chrome (skipped without one; tests/site_probe.py) at 1280, 1024, 768 and
+390 px no view is wider than the window with any tab or switch, a switch shows the takeaway of
+its case, a chart title of the Data view opens the chart in a dialog, focus is visible, and on
+wide screens the figure stays in place while its takeaway is read and dims the other marks.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ import hashlib
 import html
 import io
 import itertools
+import json
 import re
 import subprocess
 import sys
@@ -46,6 +51,7 @@ import pytest
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
 from src.site import build_site as bs
+from src.site import chart_theme as theme
 from src.site import placeholders as ph
 from tests import site_probe
 from tests.test_dashboard_data import imported_modules, is_forbidden
@@ -57,7 +63,7 @@ KEYS = bs.content_keys(CONTENT_TEXT)
 
 @pytest.fixture(scope="module")
 def page() -> str:
-    return bs.build()
+    return site_probe.built_page()
 
 
 # ---------------------------------------------------------------- independent reading
@@ -99,8 +105,6 @@ def best_baseline_reduction(r: dict[str, str]) -> float:
 
 # key -> the text expected from the raw cells, formatted here independently
 EXPECTED = {
-    "primary.reduction_2026": lambda r: pct(float(r["reduction"])),
-    "primary.verdict_2026": reading,
     "weather_wind.reduction_2026": lambda r: pct(float(r["reduction"])),
     "weather_wind.verdict_2026": reading,
     "solar_cal.cost_increase_2026": lambda r: pct(-float(r["reduction"])),
@@ -262,7 +266,7 @@ def hand_written_numbers(text: str) -> list[str]:
     t = re.sub(r"^## \d+\. ", "## ", t, flags=re.MULTILINE)
     for s in sorted(METHOD_CONSTANTS + NOT_RESULTS, key=len, reverse=True):
         t = re.sub(r"(?<![\w.])" + re.escape(s) + r"(?![\w.]*\d)", " ", t)
-    t = re.sub(r"(?<![\w.])20\d\d(?![\w.])", " ", t)
+    t = re.sub(r"(?<![\w.])20\d\d(?!\w|\.\d)", " ", t)  # a year, also before a full stop
     return re.findall(r"\d[\d.,:]*%?", t)
 
 
@@ -274,6 +278,7 @@ def test_hand_written_number_check_is_not_vacuous() -> None:
     assert hand_written_numbers("our rule cut the cost by 7.53% in 2026") == ["7.53%"]
     assert hand_written_numbers("it was 95.1% and 19 levels") == ["95.1%"]
     assert hand_written_numbers("a 0.53 correlation") == ["0.53"]
+    assert hand_written_numbers("Fall 2026–2027. It was 2026.5") == ["2026.5"]
 
 
 def test_every_chart_has_a_block_and_a_takeaway() -> None:
@@ -303,37 +308,56 @@ def decode(uri: str) -> bytes:
     return base64.b64decode(uri.split(",", 1)[1])
 
 
+SVG = re.compile(r'<svg[^>]* class="marks (chart-wide|chart-narrow)".*?</svg>', flags=re.DOTALL)
+
+
+def chart_svgs(page: str) -> list[str]:
+    return [m.group(0) for m in SVG.finditer(page)]
+
+
+SVG_NS = '"http://www.w3.org/2000/svg"'  # a namespace name in the script, not a request
+
+
 def test_html_loads_nothing_from_outside(page: str) -> None:
     scripts = re.findall(r"<script([^>]*)>(.*?)</script>", page,
                          flags=re.DOTALL | re.IGNORECASE)
-    assert len(scripts) == page.lower().count("<script") == 1
-    attrs, code = scripts[0]
-    assert attrs == ""  # inline, no src
+    assert len(scripts) == page.lower().count("<script") == 2
+    assert [a for a, _ in scripts] == [' type="application/json" id="hour-data"', ""]
+    code = scripts[1][1]
+    assert code.count(SVG_NS) == 1
+    code = code.replace(SVG_NS, "")
     for bad in ("http", "//", "fetch", "XMLHttpRequest", "import", "eval", "Worker",
                 "localStorage", "sessionStorage", "cookie", "src", "url("):
         assert bad not in code, bad
     assert "<link" not in page.lower()
-    for bad in ("@import", "@font-face", "<iframe", "<object", "<embed"):
+    for bad in ("@import", "<iframe", "<object", "<embed", "<img", "<image", "<video",
+                "<audio", "<source"):
         assert bad not in page, bad
-    assert not re.search(r"url\(\s*['\"]?(?!#)", page)  # only url(#id) of the schematic
-    srcs = re.findall(r'\ssrc="([^"]*)"', page)
-    assert srcs and all(s.startswith("data:image/svg+xml;base64,") for s in srcs)
+    faces = re.findall(r"@font-face\{(.*?)\}", page)
+    assert len(faces) == 2
+    assert all(re.search(r"src:url\(data:font/woff2;base64,[A-Za-z0-9+/=]+\) format", f)
+               for f in faces)
+    for url in re.findall(r"url\(\s*['\"]?([^)'\"]{0,30})", page):
+        assert url.startswith(("#", "data:font/woff2;")), url  # url(#id) of the schematic
+    assert not re.search(r"\ssrc=", page)
     hrefs = re.findall(r'\shref="([^"]*)"', page)
     outside = {h for h in hrefs if not h.startswith(("#", "data:text/csv"))}
     assert outside == {"https://open-meteo.com/", "https://creativecommons.org/licenses/by/4.0/"}
-    for uri in data_uris(page, "src"):
-        svg = decode(uri).decode("utf-8")
+    svgs = chart_svgs(page)
+    assert len(svgs) == 2 * len(re.findall(r'<figure class="block" id="fig-', page))
+    for svg in svgs:
         links = set(re.findall(r"https?://[^\"'\s)]+", svg))
-        assert links <= {"http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"}, links
-        assert "@import" not in svg and "@font-face" not in svg and "<image" not in svg
+        assert links <= {"http://www.w3.org/1999/xlink"}, links
+        assert "@import" not in svg and "<image" not in svg and "<foreignObject" not in svg
 
 
 def test_html_has_attribution_and_disclaimer(page: str) -> None:
+    footer = re.search(r'<footer class="site-footer">(.*?)</footer>', page,
+                       flags=re.DOTALL).group(1)
     assert ('Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a>, licensed '
-            'under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>') in page
-    assert "Retrospective analysis of historical data. Not a trading system or investment advice."\
-        in page
-    assert html.escape(dd.DISCLAIMER, quote=False) in page
+            'under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>') \
+        in footer
+    assert html.escape(dd.DISCLAIMER, quote=False) in footer
 
 
 def test_build_twice_gives_the_same_bytes(page: str, tmp_path: Path) -> None:
@@ -366,7 +390,7 @@ def test_every_chart_block_has_tabs_and_an_embedded_csv(page: str) -> None:
         assert list(got.columns) == list(block.table.columns), key
         assert len(got) == len(block.table) > 0, key
         assert takeaway and re.search(rf'<div class="takeaway" id="{takeaway}"'
-                                      rf'(?: data-case="{case}")?>', page), uid
+                                      rf'(?: data-case="{case}")? data-step="\d+"', page), uid
 
 
 def plain(fragment: str) -> str:
@@ -392,21 +416,19 @@ def sentences(text: str) -> list[str]:
 
 
 def test_no_takeaway_is_shown_twice(page: str) -> None:
-    """No sentence is in two takeaway boxes of a page (Results: the solar decomposition
-    sentence only under the switch of section 6, not again in 7), and in the whole site no box
-    repeats another or holds the solar decomposition sentence but the one of section 6."""
-    for route in ROUTES:  # defined below, read at run time
-        seen: dict[str, int] = {}
-        for i, text in enumerate(takeaways(page_section(page, route))):
-            for s in sentences(text):
-                assert seen.setdefault(s, i) == i, (route, s)
+    """No sentence is in two takeaway boxes of the story (the solar decomposition sentence
+    only under the switch of chapter 6, not again in 7), and no box repeats another."""
+    seen: dict[str, int] = {}
+    for i, text in enumerate(takeaways(view_section(page, "story"))):
+        for s in sentences(text):
+            assert seen.setdefault(s, i) == i, s
     texts = takeaways(page)
     assert len(texts) == len(set(texts))
     solar = ph.resolve("decomposition.solar_2026")
     assert sum(solar in t for t in texts) == 1
-    assert re.search(r'<div class="takeaway" id="tk-totals_solar" data-case="solar">'
-                     r'<span class="takeaway-label">Takeaway</span><p>In the 2026 '
-                     r'pre-registered test \(LightGBM B, solar\)', page)
+    box = re.search(r'<div class="takeaway" id="tk-totals_solar" data-case="solar"[^>]*><p>'
+                    r"(.*?)</p>", page).group(1)
+    assert plain(box).startswith("In the 2026 pre-registered test (LightGBM B, solar)")
 
 
 def test_solar_section_takeaway_is_built_from_the_csvs(page: str) -> None:
@@ -420,9 +442,9 @@ def test_solar_section_takeaway_is_built_from_the_csvs(page: str) -> None:
                 f" before. Hours with a price of at most 1 TL/MWh: "
                 f"{int(raw('posthoc.zero_hours_2025')['value']):,} in 2025 and "
                 f"{int(raw('posthoc.zero_hours_2026')['value']):,} in 2026 (post-hoc).")
-    box = re.search(r'<div class="takeaway" id="tk-reliability_solar_2">.*?<p>(.*?)</p></div>',
+    box = re.search(r'<div class="takeaway" id="tk-reliability_solar_2"[^>]*>.*?<p>(.*?)</p></div>',
                     page, flags=re.DOTALL)
-    assert box and "tk-reliability_solar_2" in page_section(page, "results")
+    assert box and "tk-reliability_solar_2" in view_section(page, "story")
     assert plain(box.group(1)) == expected
     # the same step and reading as in the decomposition sentence of section 6
     sentence, _ = decomposition_expected("solar")
@@ -431,22 +453,14 @@ def test_solar_section_takeaway_is_built_from_the_csvs(page: str) -> None:
     assert f"then changed it by {signed(-change)} ({reading(d, 'calibration_')})" in sentence
 
 
-def test_cards_show_the_saved_values(page: str) -> None:
-    cards = re.findall(r'<div class="card" data-case="(?:wind|solar)">(.*?)</div>', page,
-                       flags=re.DOTALL)
-    assert len(cards) == 3
-    for key in ("primary.reduction_2026", "weather_wind.reduction_2026",
-                "solar_cal.cost_increase_2026", "solar_cal.verdict_2026"):
-        assert any(ph.resolve(key) in plain(c) for c in cards), key
-
-
 def test_fixed_text_agrees_with_the_csvs() -> None:
-    """The directions written in content.md (cards, takeaways and prose)."""
+    """The directions written in content.md (the answer under the hero, takeaways and
+    prose)."""
     wind = raw("primary.sentence_2026")
-    assert float(wind["reduction"]) > 0  # card 1, section 5: lower cost, 'cut'
-    assert float(raw("weather_wind.reduction_2026")["reduction"]) > 0  # card 2: lower cost
+    assert float(wind["reduction"]) > 0  # answer, chapter 5: lower cost, 'cut'
+    assert float(raw("weather_wind.reduction_2026")["reduction"]) > 0  # answer: 'lowered'
     solar_cal = raw("decomposition.solar_2026")
-    assert float(solar_cal["calibration"]) < 0  # card 3, section 7: calibration raised the cost
+    assert float(solar_cal["calibration"]) < 0  # answer, 7: calibration raised the cost
     assert solar_cal["calibration_category"] == "contradicted"
     assert solar_cal["rule_category"] != "supported"  # 7: not clearly better
     hour = raw("we.diff_vs_point")
@@ -513,8 +527,10 @@ def test_a_chart_marker_needs_a_title() -> None:
 # ---------------------------------------------------------------- τ̂ and widths
 
 
-def chart_svgs(page: str) -> list[str]:
-    return [decode(u).decode("utf-8") for u in data_uris(page, "src")]
+def svg_hat(part: str) -> str:
+    back, forward = theme.hat_shifts()
+    return (f'<tspan font-style="italic">τ</tspan><tspan font-style="italic" dx="{back}em">ˆ'
+            f'</tspan><tspan dx="{forward}em">{part}')
 
 
 def test_no_bare_combining_hat_in_the_page_or_the_charts(page: str) -> None:
@@ -527,46 +543,54 @@ def test_no_bare_combining_hat_in_the_page_or_the_charts(page: str) -> None:
     assert f"the rule estimates {bs.HAT_MATHML} from the average" in page
     assert f"{bs.HAT_MATHML} = {ph.resolve('we.tau_hat')}, so the rule" in page
     assert f"from the median to {bs.HAT_MATHML}, and calibrating" in page
-    hat = f'τ<tspan dx="{bs.SVG_HAT_BACK}em">ˆ</tspan><tspan dx="{bs.SVG_HAT_FORWARD}em"> bid'
-    assert sum(svg.count(hat) for svg in svgs) >= 4  # legend, five results, total cost
+    hat = svg_hat(" bid")
+    assert sum(svg.count(hat) for svg in svgs) >= 8  # legend, five results, total cost; x2
 
 
 def test_hat_replacements() -> None:
-    assert (bs.html_hats('<p>at τ̂ from, τ̂, and <img alt="the τ̂ bid"> τ̂</p>')
-            == f'<p>at {bs.HAT_MATHML} from, {bs.HAT_MATHML}, and <img alt="the τ-hat bid"> '
-               f"{bs.HAT_MATHML}</p>")
+    assert (bs.html_hats('<p>at τ̂ from, τ̂, and <svg aria-label="the τ̂ bid"></svg> τ̂</p>')
+            == f'<p>at {bs.HAT_MATHML} from, {bs.HAT_MATHML}, and '
+               f'<svg aria-label="the τ-hat bid"></svg> {bs.HAT_MATHML}</p>')
     with pytest.raises(ValueError, match="title"):
         bs.html_hats("<title>τ̂</title>")
-    back, fwd = bs.SVG_HAT_BACK, bs.SVG_HAT_FORWARD
-    assert (bs.svg_hats('<text x="1">a τ̂ b</text><path aria-label="τ̂ x"/><text>τ̂</text>')
-            == f'<text x="1">a τ<tspan dx="{back}em">ˆ</tspan><tspan dx="{fwd}em"> b</tspan>'
-               '</text><path aria-label="τ-hat x"/>'
-               f'<text>τ<tspan dx="{back}em">ˆ</tspan></text>')
+    assert (theme.hats('<text x="1">a τ̂ b</text><path aria-label="τ̂ x"/><text>τ̂</text>')
+            == f'<text x="1">a {svg_hat(" b")}</tspan></text><path aria-label="τ-hat x"/>'
+               f"<text>{svg_hat('')}</tspan></text>")
 
 
 def test_hat_shifts_keep_the_advance_of_tau() -> None:
-    """Back by (advance of τ + centre of ˆ − centre of τ), forward by (back − advance of ˆ);
-    Arial metrics in em (see build_site)."""
-    tau_adv, tau_centre, hat_adv, hat_centre = 0.395, 0.1973, 0.333, 0.1668
-    back = tau_adv + hat_centre - tau_centre
-    assert bs.SVG_HAT_BACK == pytest.approx(-back, abs=0.001)
-    assert bs.SVG_HAT_FORWARD == pytest.approx(back - hat_adv, abs=0.001)
-    assert bs.SVG_HAT_BACK + bs.SVG_HAT_FORWARD + hat_adv == pytest.approx(0, abs=0.001)
+    """After the italic τ and its circumflex the pen stands where a regular τ ends (the chart
+    labels were measured with it), and the circumflex is moved back over the τ."""
+    back, forward = theme.hat_shifts()
+    tau_regular = theme.glyph_metrics("normal", "τ")[0]
+    tau_italic = theme.glyph_metrics("italic", "τ")[0]
+    hat = theme.glyph_metrics("italic", "ˆ")[0]
+    assert tau_italic + back + hat + forward == pytest.approx(tau_regular, abs=0.002)
+    assert -tau_italic - hat < back < 0  # back over the τ, not past its left edge
 
 
-def test_no_chart_is_wider_than_the_text_and_five_results_fill_it(page: str) -> None:
-    widths = {key: int(re.search(r'<img src="data:[^"]*" width="(\d+)"', body).group(1))
-              for _, key, _, _, body in figures(page)}
-    assert set(widths) == set(bs.BLOCKS)
-    assert all(w <= bs.TEXT_WIDTH for w in widths.values()), widths
-    assert bs.TEXT_WIDTH - 40 <= widths["comparisons"] <= bs.TEXT_WIDTH
+def svg_width(svg: str) -> int:
+    return int(re.search(r'<svg[^>]*\swidth="(\d+)"', svg).group(1))
 
 
-# Arial advance widths (em) of the characters of axis labels (Arial is the sans-serif of the
-# charts on Windows).
-ARIAL = {**dict.fromkeys("0123456789", 0.556), ",": 0.278, ".": 0.278, "%": 0.889,
-         "−": 0.584, "-": 0.333, " ": 0.278}
+def test_every_chart_fits_its_column(page: str) -> None:
+    """Wide charts are drawn for the 640 px figure column, phone charts for 360 px; each is
+    fitted to within 4 px of its width so that their text has the same size everywhere."""
+    for uid, key, _, _, body in figures(page):
+        wide, narrow = chart_svgs(body)
+        assert 'class="marks chart-wide"' in wide and 'class="marks chart-narrow"' in narrow
+        assert bs.FIG_WIDTH - 4 <= svg_width(wide) <= bs.FIG_WIDTH, uid
+        assert bs.NARROW_WIDTH - 4 <= svg_width(narrow) <= bs.NARROW_WIDTH, uid
+        assert 'font-family="Literata"' in wide and 'font-family="Literata"' in narrow, uid
+
+
 MIN_GAP_PX = 4
+
+
+def advance(text: str, px: float) -> float:
+    """Width of a label in the embedded Literata (regular, the font the charts are measured
+    and shown in)."""
+    return px * sum(theme.glyph_metrics("normal", c)[0] for c in html.unescape(text))
 
 
 def x_label_gaps(svg: str) -> list[tuple[str, str, float]]:
@@ -581,7 +605,7 @@ def x_label_gaps(svg: str) -> list[tuple[str, str, float]]:
             x, y = map(float, re.search(r"translate\(([^,]+),([^)]+)\)", attrs).groups())
             anchor = re.search(r'text-anchor="(\w+)"', attrs)
             px = float(re.search(r'font-size="([\d.]+)px"', attrs).group(1))
-            w = px * sum(ARIAL.get(c, 0.6) for c in html.unescape(text))
+            w = advance(text, px)
             shift = {"start": 0, "middle": w / 2, "end": w}[anchor.group(1) if anchor
                                                               else "start"]
             labels.append((x - shift, x - shift + w, y, text))
@@ -593,24 +617,26 @@ def x_label_gaps(svg: str) -> list[tuple[str, str, float]]:
 
 
 def test_no_x_axis_labels_touch(page: str) -> None:
-    svgs = {key: decode(re.search(r'<img src="(data:[^"]*)"', body).group(1)).decode("utf-8")
-            for _, key, _, _, body in figures(page)}
-    for key, svg in svgs.items():
-        gaps = x_label_gaps(svg)
-        assert gaps, key
-        assert all(g >= MIN_GAP_PX for _, _, g in gaps), (key, gaps)
+    for uid, _, _, _, body in figures(page):
+        for svg in chart_svgs(body):
+            gaps = x_label_gaps(svg)
+            assert gaps, uid
+            assert all(g >= MIN_GAP_PX for _, _, g in gaps), (uid, gaps)
 
 
-def test_x_label_check_finds_the_old_totals_axis() -> None:
-    """src/app/dashboard_charts.totals_chart (site and dashboard) sets five x ticks; with the
-    default count the last two labels of the wind totals nearly touch."""
+def test_x_label_check_finds_touching_labels() -> None:
+    """The check is not vacuous: the wind totals with the default tick count (before the
+    dashboard set five ticks), drawn 160 px wide without the label separation of the site
+    theme, have labels 2 px apart; with the separation, Vega hides one of them."""
     block = bs.totals_block(ROOT, "wind")
     assert block.chart.to_dict()["encoding"]["x"]["axis"]["tickCount"] == 5
     old = block.chart.encode(x=alt.X("total_cost_million_tl:Q", axis=alt.Axis(format=",.0f"),
                                      title="Total imbalance cost (million TL)"))
-    assert min(g for _, _, g in x_label_gaps(bs.chart_svg(old, block.width))) < MIN_GAP_PX
-    assert min(g for _, _, g in x_label_gaps(bs.chart_svg(block.chart, block.width))) \
-        >= MIN_GAP_PX
+    spec = theme.spec(old, 160)
+    assert spec["config"]["axis"]["labelSeparation"] == 6
+    assert min(g for _, _, g in x_label_gaps(theme.render(spec))) >= MIN_GAP_PX
+    del spec["config"]["axis"]["labelSeparation"]
+    assert min(g for _, _, g in x_label_gaps(theme.render(spec))) < MIN_GAP_PX
 
 
 def test_note_of_the_five_results_names_no_color_for_the_zero_line(page: str) -> None:
@@ -634,22 +660,24 @@ def test_site_imports_no_model_code() -> None:
     assert [m for m in out if is_forbidden(m)] == []
 
 
-# ---------------------------------------------------------------- pages (D-57)
+# ---------------------------------------------------------------- views (D-58)
 
-ROUTES = ["home", "problem", "forecasts", "results", "data", "about"]
-LABELS = ["Home", "The problem", "Forecasts", "Results", "Data", "About"]
+ROUTES = ["story", "data", "about"]
+LABELS = ["The story", "Data", "About"]
+HREFS = ["#/", "#/data", "#/about"]
+SITE_NAME = "Wind and solar forecast value"
 
 
 class Index(HTMLParser):
-    """Ids and links of the page by route: the route of an element is the data-route of the
-    <section class="page"> around it (None outside the pages)."""
+    """Ids and links of the page by view: the view of an element is the data-route of the
+    <section class="view"> around it (None outside the views)."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[str | None] = []  # one entry per open <section>
         self.ids: dict[str, str | None] = {}
-        self.links: list[tuple[str, dict[str, str], str | None]] = []  # href, attrs, route
-        self.pages: list[str] = []
+        self.links: list[tuple[str, dict[str, str], str | None]] = []  # href, attrs, view
+        self.views: list[str] = []
 
     @property
     def route(self) -> str | None:
@@ -658,10 +686,10 @@ class Index(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
         if tag == "section":
-            page = a.get("data-route") if "page" in a.get("class", "").split() else None
-            if page:
-                self.pages.append(page)
-            self.stack.append(page)
+            view = a.get("data-route") if "view" in a.get("class", "").split() else None
+            if view:
+                self.views.append(view)
+            self.stack.append(view)
         if "id" in a:
             self.ids[a["id"]] = self.route
         if tag == "a" and "href" in a:
@@ -679,90 +707,103 @@ def index(page: str) -> Index:
     return ix
 
 
-def page_section(page: str, route: str) -> str:
-    start = re.search(rf'<section class="page[^"]*" id="page-{route}" data-route="{route}">',
+def view_section(page: str, route: str) -> str:
+    start = re.search(rf'<section class="view" id="view-{route}" data-route="{route}">',
                       page).start()
-    nxt = page.find('<section class="page', start + 1)
+    nxt = page.find('<section class="view"', start + 1)
     return page[start:nxt if nxt > 0 else page.index("</main>")]
 
 
-def test_menu_links_go_to_existing_routes(page: str, index: Index) -> None:
-    menu = re.search(r'<ul class="menu">(.*?)</ul>', page).group(1)
-    links = re.findall(r'<a href="#/(\w+)" data-route="(\w+)">([^<]+)</a>', menu)
-    assert [r for r, _, _ in links] == ROUTES == index.pages
-    assert all(r == d for r, d, _ in links)
+def test_menu_links_go_to_the_views(page: str, index: Index) -> None:
+    menu = re.search(r'<nav aria-label="Site">(.*?)</nav>', page).group(1)
+    links = re.findall(r'<a href="([^"]+)" data-route="(\w+)"(?: aria-current="page")?>'
+                       r"([^<]+)</a>", menu)
+    assert [h for h, _, _ in links] == HREFS
+    assert [r for _, r, _ in links] == ROUTES == index.views
     assert [html.unescape(t) for _, _, t in links] == LABELS
+    assert re.search(rf'<a class="site-name" href="#/">{SITE_NAME}</a>', page)
+    assert f"<title>{SITE_NAME}</title>" in page
 
 
-def test_every_route_has_content(page: str) -> None:
-    for route in ROUTES:
-        body = page_section(page, route)
-        assert re.search(r"<h1>[^<]+", body), route
-        assert len(plain(body)) > 500, route
-        assert "<h2>" in body, route
-        if route != "home":
-            assert '<nav class="crumbs"' in body and 'href="#/home"' in body, route
-            assert '<p class="page-intro">' in body, route
-            assert '<aside class="otp"' in body and '<nav class="pager"' in body, route
+def chapters(page: str) -> list[tuple[str, str, str]]:
+    """(id, number, title) of the chapters of the story."""
+    return re.findall(r'<section class="chapter[^"]*" id="([\w-]+)"[^>]*><h2><span '
+                      r'class="ch-num">(\d+)</span>([^<]+)</h2>', page)
 
 
-def test_every_site_link_goes_to_a_route_and_an_element_of_it(index: Index) -> None:
+def test_every_view_has_content(page: str) -> None:
+    story = view_section(page, "story")
+    assert story.count('<section class="hero"') == 1
+    assert re.search(r'<h1 id="title" tabindex="-1">Do honest forecast ranges make cheaper '
+                     r"bids\?</h1>", story)
+    found = chapters(story)
+    titles = [t[3:].strip() for t in re.findall(r"^## (.+)$", CONTENT_TEXT, flags=re.MULTILINE)]
+    assert [n for _, n, _ in found] == [str(i) for i in range(1, 9)]
+    assert [html.unescape(t) for _, _, t in found] == [re.sub(r"^\d+\.\s*", "", t)
+                                                       for t in titles[:8]]
+    assert found[-1][2] == "Limitations"
+    for route, label in zip(ROUTES[1:], LABELS[1:], strict=True):
+        body = view_section(page, route)
+        assert f'<h1 tabindex="-1">{label}</h1>' in body, route
+        assert '<p class="intro">' in body and "<h2>" in body, route
+        assert len(plain(body)) > 1000, route
+    about = [h for h in re.findall(r"<h2>([^<]+)</h2>", view_section(page, "about"))]
+    assert about == ["About this project", "People", "Explore further",
+                     "Data, methods and sources", "Cite this work"]
+
+
+def test_every_site_link_goes_to_a_view_and_an_element_of_it(index: Index) -> None:
     site_links = [(h, r) for h, _, r in index.links if h.startswith("#")]
-    assert len(site_links) > 40
+    assert len(site_links) > 15
     for href, _ in site_links:
-        assert href.startswith("#/"), href
+        if not href.startswith("#/"):  # the skip link
+            assert href == "#main" and "main" in index.ids, href
+            continue
         route, _, anchor = href[2:].partition("/")
+        if route == "" and not anchor:
+            continue  # the story
         assert route in ROUTES, href
         if anchor:
             assert index.ids.get(anchor) == route, href
 
 
-def test_pager_and_on_this_page_lists(page: str) -> None:
-    for i, route in enumerate(ROUTES[1:], start=1):
-        body = page_section(page, route)
-        pager = re.search(r'<nav class="pager"[^>]*>(.*?)</nav>', body).group(1)
-        want = [f"#/{ROUTES[i - 1]}"] + ([f"#/{ROUTES[i + 1]}"] if i + 1 < len(ROUTES) else [])
-        assert re.findall(r'href="([^"]+)"', pager) == want, route
-        toc = re.search(r'<aside class="otp".*?</aside>', body).group(0)
-        sections = re.findall(r'<section id="([\w-]+)"><h2>', body)
-        assert re.findall(rf'href="#/{route}/([\w-]+)"', toc) == sections and sections, route
+def test_no_banned_patterns(page: str) -> None:
+    """docs/SITE_DESIGN.md: no arrows in links or buttons, no all-caps labels, no cards with a
+    coloured top border; no ' · ' meta line in the text shown."""
+    assert "→" not in page and "&rarr;" not in page
+    style = re.search(r"<style>(.*?)</style>", page, flags=re.DOTALL).group(1)
+    assert "uppercase" not in style and "border-top:3px" not in style
+    body = re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.DOTALL)
+    assert " · " not in html.unescape(re.sub(r"<[^>]+>", "", body))
 
 
-FEATURED = {"Five key results with 95% intervals": "results",
-            "The rule in one hour": "problem",
-            "Are the wind forecast probabilities right?": "forecasts",
-            "What did not work: solar": "results"}
+def index_rows(page: str) -> list[tuple[str, str, str]]:
+    """(uid in the link, uid opened, the files part) of every row of the chart index."""
+    return re.findall(r'<li class="ix-row" data-case="\w+"><p class="ix-title"><a '
+                      r'href="#/story/fig-(\w+)" data-open="(\w+)">.*?<ul class="ix-files">'
+                      r"(.*?)</ul>", view_section(page, "data"))
 
 
-def test_featured_cards_have_target_blocks(page: str, index: Index) -> None:
-    cards = re.findall(r'<a class="feature" href="#/(\w+)/([\w-]+)"><span class="thumb">'
-                       r'<img src="([^"]+)"[^>]*></span>.*?<span class="feature-title">(.*?)'
-                       r'</span><span class="feature-text">(.*?)</span>', page)
-    assert {plain(t): r for r, _, _, t, _ in cards} == FEATURED
-    figs = {uid: body for uid, _, _, _, body in figures(page)}
-    for route, anchor, img, title, text in cards:
-        assert index.ids.get(anchor) == route, anchor
-        assert plain(text).strip(), title
-        if anchor.startswith("fig-"):  # the preview is the chart itself
-            assert f'<img src="{img}"' in figs[anchor[4:]], title
-        else:  # a section: the preview is its first chart
-            section = re.search(rf'<section id="{anchor}">(.*?)</section>', page,
-                                flags=re.DOTALL).group(1)
-            assert img == re.search(r'<img src="([^"]+)"', section).group(1), title
-    assert "featured-charts" in index.ids and index.ids["featured-charts"] == "home"
-
-
-def test_data_page_lists_every_chart(page: str, index: Index) -> None:
-    body = page_section(page, "data")
-    cards = re.findall(r'<a class="data-card" href="#/(\w+)/fig-(\w+)" data-open="(\w+)">', body)
+def test_data_view_lists_every_chart_of_the_story(page: str, index: Index) -> None:
+    rows = index_rows(page)
+    uids = [uid for uid, _, _, _, _ in figures(view_section(page, "story"))]
+    assert [u for u, _, _ in rows] == uids and len(uids) == len(set(uids))
     keys = {uid: key for uid, key, _, _, _ in figures(page)}
-    assert sorted(keys[u] for _, u, _ in cards) == sorted(bs.BLOCKS)
-    for route, uid, opened in cards:
-        assert uid == opened and index.ids[f"fig-{uid}"] == route
+    assert {keys[u] for u in uids} == set(bs.BLOCKS)
+    for uid, opened, files in rows:
+        assert uid == opened and index.ids[f"fig-{uid}"] == "story"
+        listed = re.findall(r"<code>(.*?)</code> <span class=\"rows\">([\d,]+) rows</span>",
+                            files)
+        block = bs.BLOCKS[keys[uid]](ROOT)
+        assert [re.sub("<wbr>", "", f) for f, _ in listed] == [p.as_posix() for p in block.files]
+        for name, n in listed:
+            path = ROOT / re.sub("<wbr>", "", name)
+            with open(path, encoding="utf-8", newline="") as fh:
+                assert int(n.replace(",", "")) == sum(1 for _ in csv.DictReader(fh)) > 0
 
 
 def test_data_files_list_the_files_read_and_their_rows(page: str) -> None:
-    body = page_section(page, "data")
+    body = view_section(page, "data")
     rows = re.findall(r'<tr><td><code>(.*?)</code></td><td>.*?</td><td class="num">([\d,]+)'
                       r"</td></tr>", body)
     listed = {re.sub(r"<wbr>", "", f): int(n.replace(",", "")) for f, n in rows}
@@ -776,23 +817,25 @@ def test_data_files_list_the_files_read_and_their_rows(page: str) -> None:
 
 
 def test_wind_solar_switches(page: str, index: Index) -> None:
-    groups = re.findall(r'<div class="switch-group" id="grp-(\w+)" data-show="wind">'
-                        r'<div class="case-switch"[^>]*>(.*?)</div>', page)
+    groups = re.findall(r'<section class="chapter" id="([\w-]+)" data-show="wind"><h2>.*?'
+                        r'<div class="figure-col" id="grp-(\w+)"><div class="case-switch"[^>]*>'
+                        r"(.*?)</div>", page)
     assert len(groups) == len(bs.SOLAR_CHARTS) == 3
-    assert [index.ids[f"grp-{g}"] for g, _ in groups] == ["forecasts", "forecasts", "results"]
-    for uid, buttons in groups:
+    assert all(index.ids[f"grp-{g}"] == "story" for _, g, _ in groups)
+    for _, uid, buttons in groups:
         assert re.findall(r'data-case="(\w+)" aria-pressed="(\w+)">(\w+)<', buttons) == [
             ("wind", "true", "Wind"), ("solar", "false", "Solar")]
         start = page.index(f'id="grp-{uid}"')
         inside = figures(page[start:])[:2]
         assert [c for _, _, c, _, _ in inside] == ["wind", "solar"], uid
         assert inside[0][1] == uid and inside[1][1] == uid[:-5] + "_solar"
-        if SWITCH_TAKEAWAYS[uid][1] is None:  # one takeaway for both, after the switch
+        if SWITCH_TAKEAWAYS[uid][1] is None:  # one takeaway for both cases
             assert inside[0][3] == inside[1][3] == f"tk-{uid}"
-        else:  # a takeaway per case, inside the switch
+            assert re.search(rf'<div class="takeaway" id="tk-{uid}" data-step=', page)
+        else:  # a takeaway per case
             assert (inside[0][3], inside[1][3]) == (f"tk-{inside[0][0]}", f"tk-{inside[1][0]}")
             for _, _, case, tid, _ in inside:
-                assert f'<div class="takeaway" id="{tid}" data-case="{case}">' in page
+                assert f'<div class="takeaway" id="{tid}" data-case="{case}" data-step=' in page
 
 
 def switch_takeaways() -> dict[str, tuple[str, str | None]]:
@@ -845,14 +888,59 @@ def test_switch_takeaways_have_the_values_of_their_case(page: str) -> None:
     assert raw("pinball.lgbm_b_solar_2026")["value"][:3] in solar.replace(",", "")
 
 
-def test_footer_has_three_columns(page: str) -> None:
+def focus_of(page: str) -> dict[str, list[list[str]]]:
+    """Takeaway id -> the groups of mark-label fragments it keeps (data-focus)."""
+    return {tid: json.loads(html.unescape(f)) for tid, f in re.findall(
+        r'<div class="takeaway" id="([\w-]+)"[^>]*? data-focus="([^"]+)"', page)}
+
+
+def mark_labels(svg: str) -> list[str]:
+    return [html.unescape(lab) for lab in re.findall(
+        r'<g class="mark-[\w-]+ role-mark[^"]*"[^>]*>(.*?)</g>', svg, flags=re.DOTALL)
+        for lab in re.findall(r'aria-label="([^"]*)"', lab)]
+
+
+def kept(labels: list[str], groups: list[list[str]]) -> list[str]:
+    """The labels the page script keeps (site JS: highlight)."""
+    return [lab for lab in labels if lab.startswith("v: ")
+            or any(all(f in lab for f in g) for g in groups)]
+
+
+def test_takeaways_keep_marks_that_exist_and_dim_the_others(page: str) -> None:
+    """Every group of a takeaway's focus matches a mark of its chart (wide and phone), and
+    some marks are dimmed. The pinball takeaways keep LightGBM B calibrated and the best
+    baseline of the CSV (and, for solar, the uncalibrated model the takeaway names)."""
+    focus = focus_of(page)
+    figs = {tid: body for _, _, _, tid, body in figures(page) if tid}
+    assert set(focus) == {"tk-pinball_wind", "tk-pinball_solar", "tk-reliability_wind",
+                          "tk-comparisons", "tk-totals_wind", "tk-totals_solar",
+                          "tk-reliability_solar_2"}
+    for tid, groups in focus.items():
+        for svg in chart_svgs(figs[tid]):
+            labels = mark_labels(svg)
+            keep = kept(labels, groups)
+            assert all(any(all(f in lab for f in g) for lab in labels) for g in groups), tid
+            assert 0 < len(keep) < len(labels), tid
+    for case, key in (("wind", "pinball.lgbm_b_vs_best_baseline_2026"),
+                      ("solar", "pinball.lgbm_b_vs_best_baseline_solar_2026")):
+        r = raw(key)
+        best = min(ph.BASELINES, key=lambda b: float(r[b]))
+        names = [g[0] for g in focus[f"tk-pinball_{case}"]]
+        assert names[:2] == ["name: LightGBM, B, calibrated;",
+                             f"name: {bs.METHOD_NAMES[best]};"], case
+    assert "name: LightGBM, B, uncalibrated;" in [g[0] for g in focus["tk-pinball_solar"]]
+
+
+def test_footer_holds_project_data_and_note(page: str) -> None:
     footer = re.search(r'<footer class="site-footer">(.*?)</footer>', page,
                        flags=re.DOTALL).group(1)
-    assert re.findall(r"<h2>(\w+)</h2>", footer) == ["Project", "Data", "Note"]
-    for text in ("Furkan Kumru", "Melih Çınar", "EPİAŞ", "Open-Meteo.com", "CC BY 4.0",
-                 html.escape(dd.DISCLAIMER, quote=False),
-                 f"Code version {dd.git_commit() or 'unknown'}"):
-        assert text in footer, text
+    paras = re.findall(r"<p>(.*?)</p>", footer)
+    assert len(paras) == 3 and "<h2>" not in footer
+    for i, text in ((0, "Furkan Kumru"), (0, "Melih Çınar"), (1, "EPİAŞ"),
+                    (1, "Open-Meteo.com"), (1, "CC BY 4.0"),
+                    (2, html.escape(dd.DISCLAIMER, quote=False)),
+                    (2, f"Code version {dd.git_commit() or 'unknown'}")):
+        assert text in paras[i], text
 
 
 def test_ids_are_unique(page: str) -> None:
@@ -865,31 +953,31 @@ def test_ids_are_unique(page: str) -> None:
 
 BROWSER = site_probe.browser()
 needs_browser = pytest.mark.skipif(BROWSER is None, reason="no Edge or Chrome")
+WIDTHS = [1280, 1024, 768, 390]
 
 
-@pytest.fixture(scope="module")
-def narrow(page: str) -> dict:
-    return site_probe.probe(page, 375, BROWSER)
+@pytest.fixture(scope="module", params=WIDTHS, ids=[f"{w}px" for w in WIDTHS])
+def probed(request: pytest.FixtureRequest, page: str) -> dict:
+    if BROWSER is None:
+        pytest.skip("no Edge or Chrome")
+    return site_probe.probe(page, request.param, BROWSER)
 
 
-@pytest.fixture(scope="module")
-def desktop(page: str) -> dict:
-    return site_probe.probe(page, 1280, BROWSER)
-
-
-def check_routes(result: dict, width: int) -> None:
-    assert result["width"] == width
-    assert result["menu_routes"] == ROUTES
+@needs_browser
+def test_views_shown_one_at_a_time_without_overflow(probed: dict) -> None:
+    width = probed["width"]
+    assert probed["menu_routes"] == ROUTES and probed["menu_hrefs"] == HREFS
+    assert probed["links_shown"] == len(ROUTES)
     for route, label in zip(ROUTES, LABELS, strict=True):
-        res = result["routes"][route]
-        assert res["shown"] == [route], route  # one page at a time
-        assert res["text"] > 500 and res["current"] == label, route
+        res = probed["routes"][route]
+        assert res["shown"] == [route], route  # one view at a time
+        assert res["text"] > 1000 and res["current"] == label, route
+        assert res["title"] == (SITE_NAME if route == "story" else f"{label} – {SITE_NAME}")
         for state, o in res["overflow"].items():
             assert o["scroll"] <= o["client"] == width and o["wide"] == [], (route, state, o)
-    switches = {r: result["routes"][r]["switches"] for r in ROUTES}
-    assert switches == {"home": 0, "problem": 0, "forecasts": 2, "results": 1, "data": 0,
-                        "about": 0}
-    assert all(result["routes"][r]["solar_shown"] == n for r, n in switches.items())
+    switches = {r: probed["routes"][r]["switches"] for r in ROUTES}
+    assert switches == {"story": 3, "data": 0, "about": 0}
+    assert all(probed["routes"][r]["solar_shown"] == n for r, n in switches.items())
 
 
 def shown_takeaway(line: str) -> str:
@@ -897,10 +985,9 @@ def shown_takeaway(line: str) -> str:
     return re.sub(r"\s+", " ", expected_text(line).replace(bs.HAT, "τˆ")).strip()
 
 
-def check_switch_takeaways(result: dict) -> None:
-    """After a click on Solar (Wind) the one takeaway shown is the one of that case."""
-    shown = {g["id"]: g for r in ("forecasts", "results")
-             for g in result["routes"][r]["switch_takeaways"]}
+@needs_browser
+def test_switch_shows_the_takeaway_of_its_case(probed: dict) -> None:
+    shown = {g["grp"]: g for g in probed["routes"]["story"]["switch_takeaways"]}
     assert set(shown) == {f"grp-{k}" for k in SWITCH_TAKEAWAYS}
     for key, (wind_line, solar_line) in SWITCH_TAKEAWAYS.items():
         g = shown[f"grp-{key}"]
@@ -911,37 +998,44 @@ def check_switch_takeaways(result: dict) -> None:
 
 
 @needs_browser
-def test_switch_shows_the_takeaway_of_its_case(narrow: dict, desktop: dict) -> None:
-    check_switch_takeaways(narrow)
-    check_switch_takeaways(desktop)
+def test_data_view_opens_a_chart_in_a_dialog(probed: dict) -> None:
+    dialog = probed["dialog"]
+    assert dialog["open"] and dialog["chart"] == 1 and dialog["takeaway"] and dialog["closed"]
+    assert 0 <= dialog["left"] < dialog["right"] <= probed["width"]
+    assert dialog["hash"] == "#/data"  # the title opens the dialog, not the story
+    assert dialog["ids"] and all(i.endswith("-dlg") for i in dialog["ids"])
 
 
 @needs_browser
-def test_narrow_screen_no_overflow_and_the_menu_folds(narrow: dict) -> None:
-    check_routes(narrow, 375)
-    menu = narrow["menu"]
-    assert not menu["nav_shown"] and menu["button_shown"] and menu["links_shown"] == 0
-    opened = menu["after_click"]
-    assert opened["nav_shown"] and opened["links_shown"] == len(ROUTES)
-    assert opened["expanded"] == "true" and opened["overflow"]["wide"] == []
-    assert not menu["after_second_click"]["nav_shown"]
-    dialog = narrow["dialog"]
-    assert dialog["open"] and dialog["figure"] and dialog["takeaway"] and dialog["closed"]
-    assert 0 <= dialog["left"] < dialog["right"] <= 375
-    assert dialog["hash"] == "#/data"  # the card opens the dialog, not the other page
+def test_figure_stays_and_the_takeaway_dims_other_marks_on_wide_screens(
+        probed: dict, page: str) -> None:
+    story = probed["story"]
+    groups = focus_of(page)["tk-pinball_wind"]
+    if probed["width"] >= 900:
+        assert story["position"] == "sticky"
+        assert story["col_top"] == pytest.approx(float(story["top"].removesuffix("px")), abs=1)
+        assert story["chapter_top"] < story["col_top"]  # the chapter has moved on, not the figure
+        assert story["active"] == story["takeaway_step"] == "2"
+        at = story["at_takeaway"]
+        assert at["dimmed"] > 0 and at["kept"]
+        assert all(any(all(f in lab for f in g) for g in groups) for lab in at["kept"])
+        assert story["active_text"] == "1" and story["at_text"]["dimmed"] == 0
+    else:  # phones: the figure is in the text, nothing dimmed
+        assert story["position"] == "static"
+        assert story["at_takeaway"]["dimmed"] == story["at_text"]["dimmed"] == 0
 
 
 @needs_browser
-def test_desktop_shows_the_menu(desktop: dict) -> None:
-    check_routes(desktop, 1280)
-    assert desktop["menu"] == {"nav_shown": True, "button_shown": False,
-                               "links_shown": len(ROUTES)}
-    assert desktop["dialog"]["open"] and desktop["dialog"]["right"] <= 1280
+def test_focus_is_visible(probed: dict) -> None:
+    focus = probed["focus"]
+    assert focus["link"] and focus["visible"] and focus["outline"] == "solid 2px"
+    assert focus["plot"] and focus["plot_visible"] and focus["ring"] == "visible"
+    assert focus["plot_outline"] == "none"  # the ring around the handle instead
 
 
 @needs_browser
 def test_probe_sees_overflow(page: str) -> None:
-    """The overflow check is not vacuous: a 600 px box on the About page is found."""
+    """The overflow check is not vacuous: a 600 px box in the About view is found."""
     wide = page.replace("<h2>People</h2>", '<h2>People</h2><div style="width:600px">x</div>', 1)
-    res = site_probe.probe(wide, 375, BROWSER)["routes"]["about"]["overflow"]["chart"]
+    res = site_probe.probe(wide, 390, BROWSER)["routes"]["about"]["overflow"]["chart"]
     assert res["scroll"] > res["client"] and res["wide"]

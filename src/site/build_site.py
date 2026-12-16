@@ -1,32 +1,42 @@
-"""Static project site (D-56, D-57): one self-contained HTML file for the CD, opened by double
-click, without internet.
+"""Static project site (D-56, D-57, D-58): one self-contained HTML file for the CD, opened by
+double click, without internet.
 
     python -m src.site.build_site            # writes reports/site/index.html
 
-The site has six pages in one file (D-57): Home, The problem, Forecasts, Results, Data and About,
-shown one at a time by a small inline script from the address hash (#/home, #/problem,
-#/forecasts, #/results, #/data, #/about; #/results/<id> opens a page at a block or section).
-Without the script every page is shown, one under the other.
+Structure (D-58, docs/SITE_DESIGN.md): one story page (#/) that opens with the figure of one wind
+hour (src/site/hero.py) and runs through chapters 1–8, and two reference views: Data (#/data:
+every chart with its table, sources and CSV, and the files read with their rows) and About
+(#/about). A small inline script shows one view at a time from the address hash; #/story/<id>,
+#/data/<id> and #/about/<id> open a view at an element, and the routes of D-57 (#/home,
+#/problem, #/forecasts, #/results and #/<route>/<id>) still lead to the same text. Without the
+script every view is shown, one under the other.
 
-The text is src/site/content.md: '=== route | Label' starts a page; every {group.name}
+On screens of 900 px and more, the figure of a chapter stays in view (position: sticky) while
+its text moves on; when the takeaway reaches the middle of the window, the marks it speaks about
+stay and the others are dimmed (IntersectionObserver). The marks are found by the labels Vega
+writes into the SVG, so nothing is added to the numbers. Below 900 px the figures sit in the
+text.
+
+The text is src/site/content.md: '=== route | Label' starts a view; every {group.name}
 placeholder in it is read from a saved CSV under reports/ by src/site/placeholders.py. The
-charts are the Altair charts of src/app/dashboard_charts.py (same colors as the dashboard) on the
-tables of src/app/dashboard_data.py and src/app/dashboard_story.py, rendered to SVG with
-vl-convert and embedded as data URIs. Each chart has a short title (the 'Title: ' line under its
-marker in content.md), the tabs Chart | Table | Sources | Download CSV (the CSV is embedded as a
-data URI) and a one-sentence takeaway built from the saved files. A chart with a
-'Solar title: ' line also has its solar version, and a Wind | Solar switch shows one of the two;
-a '[TAKEAWAY SOLAR] ' block after its takeaway is the takeaway of the solar version, shown with
-it (without one, the takeaway is shared and names both cases).
+charts are the Altair charts of src/app/dashboard_charts.py on the tables of
+src/app/dashboard_data.py and src/app/dashboard_story.py, drawn by src/site/chart_theme.py in the
+site's font and colours and inlined as SVG (a version for wide screens and one for phones). Each
+chart has a short title (the 'Title: ' line under its marker in content.md), the tabs
+Chart | Table | Sources | Download CSV (the CSV is embedded as a data URI) and a takeaway built
+from the saved files. A chart with a 'Solar title: ' line also has its solar version, and a
+Wind | Solar switch shows one of the two; a '[TAKEAWAY SOLAR] ' block after its takeaway is the
+takeaway of the solar version, shown with it (without one, the takeaway is shared and names both
+cases).
 
 τ̂ (τ with a combining circumflex, U+0302) is drawn so that the hat cannot drift onto the next
-character: as MathML in the page text, as a circumflex centred over τ in the chart labels, and
-as 'τ-hat' in attribute values (alt texts), which cannot hold markup.
+character: as MathML in the page text, as a circumflex placed over an italic τ in the chart
+labels, and as 'τ-hat' in attribute values, which cannot hold markup.
 
 Nothing is fitted or forecast and nothing of 2026 is computed: only files under reports/ are read
 (and the git HEAD for the code version). The output depends only on these files and the code, so
 two builds give the same bytes. No script, stylesheet, font or image is loaded from outside the
-file; the only script is inline.
+file: the font (Literata, SIL OFL 1.1, src/site/fonts/) is embedded, the scripts are inline.
 """
 
 from __future__ import annotations
@@ -45,23 +55,26 @@ from pathlib import Path
 import altair as alt
 import numpy as np
 import pandas as pd
-import vl_convert as vlc
 
 from src.app import dashboard_charts as ch
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
+from src.site import chart_theme as theme
+from src.site import hero
 from src.site import placeholders as ph
 
 ROOT = dd.ROOT
 CONTENT = Path(__file__).with_name("content.md")
 OUT = Path("reports/site/index.html")
-VL_VERSION = ".".join(alt.SCHEMA_VERSION.lstrip("v").split(".")[:2])  # e.g. '6.4'
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
-CHART_WIDTH = 560  # width of the plot area; with axes and labels the SVG stays near 700 px
-COMPARISONS_WIDTH = 495  # plot area of the five key results; with its row labels about 715 px
-TEXT_WIDTH = 720  # width of the text column (CSS .content); no chart is wider
+FIG_WIDTH = 640  # chart SVG in the figure column of a 1280 px window (columns 6-12)
+NARROW_WIDTH = 360  # chart SVG on phones (below 560 px)
 P25, P26 = dd.PERIODS[2025], dd.PERIODS[2026]
 CASE_LABELS = {"wind": "Wind", "solar": "Solar", "both": "Wind and solar"}
+VIEWS = ("story", "data", "about")
+# routes of the multi-page site (D-57) -> number of the story chapter they lead to (0: the top)
+ALIASES = {"home": 0, "problem": 1, "forecasts": 3, "results": 5}
+STATUS = ("pre-registered test", "post-hoc")  # set in italic where they qualify a claim
 
 # ---------------------------------------------------------------- chart blocks
 
@@ -77,7 +90,7 @@ class Block:
     alt_text: str  # also the one-line description on the Data page
     files: tuple[Path, ...]  # the files under reports/ the chart and table are read from
     case: str  # 'wind', 'solar' or 'both'
-    width: int = CHART_WIDTH
+    solar_rows: bool = False  # rows named 'Solar: ...' drawn in ochre (chart_theme)
 
 
 def _f(fmt: str) -> Callable[[object], str]:
@@ -161,7 +174,7 @@ def pinball_block(root: Path, case: str = "wind") -> Block:
     table = long[["name", "method", "period", "hours", "pinball_mwh"]]
     return Block(
         key=f"pinball_{case}", chart=ch.pinball_chart(long), table=table,
-        formats={"hours": INT, "pinball_mwh": MWH}, width=470,
+        formats={"hours": INT, "pinball_mwh": MWH},
         sources=[f"{dd.FORECAST_QUALITY.as_posix()}: column pinball_mwh of each {case} method",
                  "Chart: src/app/dashboard_charts.pinball_chart"],
         note=(f"{case.capitalize()}. Lower is better. QR: quantile regression; A: no weather "
@@ -201,7 +214,7 @@ def comparisons_block(root: Path) -> Block:
     return Block(
         key="comparisons",
         chart=ch.interval_chart(main, "Cost reduction (positive: lower cost)"), table=table,
-        formats=dict.fromkeys(pct_cols, PCT2), width=COMPARISONS_WIDTH,
+        formats=dict.fromkeys(pct_cols, PCT2), solar_rows=True,
         sources=[(f"{dd.COMPARISONS.as_posix()}: the five main comparisons of the test plan "
                   "(LightGBM)"),
                  ("Chart: src/app/dashboard_charts.interval_chart on "
@@ -209,7 +222,7 @@ def comparisons_block(root: Path) -> Block:
         # the zero line is thin and runs under the intervals, so the note does not name its color
         note=("Dot: estimate of the cost reduction. Thick bar: 95% interval with 1-day blocks; "
               f"thin line: 7-day blocks. Solid: {P26}; pale: {P25}. Right of the vertical line "
-              "at zero: the first-named bid or track cost less."),
+              "at zero: the first-named bid or track cost less. Solar rows in ochre."),
         alt_text="Cost reduction of the five main comparisons with 95 percent intervals",
         files=(dd.COMPARISONS,), case="both")
 
@@ -226,7 +239,6 @@ def totals_block(root: Path, case: str = "wind") -> Block:
     return Block(
         key=f"totals_{case}", chart=ch.totals_chart(sel), table=table,
         formats={"hours": INT, "total_cost_tl": TL0, "reduction_vs_median_uncal": PCT2},
-        width=420,
         sources=[(f"{dd.DECISION_TOTALS.as_posix()}: total imbalance cost of each bid, "
                   f"{case}, LightGBM B"),
                  ("Chart: src/app/dashboard_charts.totals_chart on "
@@ -294,52 +306,23 @@ FILE_NOTES: dict[Path, str] = {
                                "τ*, the bid and imbalance cost of every arm."),
 }
 
+
 # ---------------------------------------------------------------- rendering of charts
 
-
-def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
-    """SVG of a dashboard chart at the page width, with the legend below the plot."""
-    spec = (chart.properties(width=width)
-            .configure_legend(orient="bottom", direction="vertical", columns=2,
-                              columnPadding=24, labelLimit=320, titleLimit=320,
-                              labelFontSize=12, titleFontSize=12)
-            .configure_axis(labelFontSize=12, titleFontSize=13)
-            .configure_view(stroke="#d9d9d9"))
-    svg = vlc.vegalite_to_svg(spec.to_json(), vl_version=VL_VERSION)
-    if re.search(r"(?:href|src)\s*=\s*[\"']https?:|@import|@font-face|url\(\s*['\"]?https?:",
-                 svg):
-        raise ValueError("chart SVG refers to an outside resource")
-    return svg_hats(svg)
-
-
-HAT = "τ̂"  # τ̂: tau with a combining circumflex
-# MathML in the font of the text (CSS math.hat), so τ̂ looks like the other τ of the page; the
-# accent is a spacing circumflex (U+02C6) that does not stretch: '<mo>^</mo>' is drawn as a tall
-# arrow-like hat in Edge.
-HAT_MATHML = ('<math class="hat"><mover accent="true"><mi mathvariant="normal">τ</mi>'
+HAT = theme.HAT  # τ̂: tau with a combining circumflex
+# MathML in the font of the text: an italic τ (class sym; mathvariant="normal" keeps the letter
+# itself, not the mathematical italic τ of another font) under a spacing circumflex (U+02C6)
+# that does not stretch: '<mo>^</mo>' is drawn as a tall arrow-like hat in Edge.
+HAT_MATHML = ('<math class="hat"><mover accent="true"><mi mathvariant="normal" class="sym">τ</mi>'
               '<mo stretchy="false">ˆ</mo></mover></math>')
-HAT_PLAIN = "τ-hat"  # in attribute values, which cannot hold markup
-# Chart labels: a spacing circumflex (U+02C6) after τ, moved back over the centre of τ, then the
-# pen moved forward so the text after it starts where it would after τ (net advance of τ). The
-# shifts (em) come from the glyph metrics of Arial, the 'sans-serif' of the charts on Windows:
-# centre of τ 0.197, advance 0.395; centre of the circumflex 0.167, advance 0.333; the
-# circumflex sits just above the x-height, so no vertical shift is needed.
-SVG_HAT_BACK, SVG_HAT_FORWARD = -0.365, 0.032
+HAT_PLAIN = theme.HAT_PLAIN  # in attribute values, which cannot hold markup
 
 
-def svg_hats(svg: str) -> str:
-    """τ̂ in the text of a chart SVG as τ with a positioned circumflex; elsewhere (aria labels
-    of the marks) as 'τ-hat'."""
-    def text_node(m: re.Match[str]) -> str:
-        first, *rest = m.group(2).split(HAT)
-        out = first
-        for part in rest:
-            out += f'τ<tspan dx="{SVG_HAT_BACK}em">ˆ</tspan>'
-            if part:
-                out += f'<tspan dx="{SVG_HAT_FORWARD}em">{part}</tspan>'
-        return m.group(1) + out + "</text>"
-    svg = re.sub(r"(<text\b[^>]*>)([^<]*)</text>", text_node, svg)
-    return svg.replace(HAT, HAT_PLAIN)
+def chart_svgs(block: Block) -> tuple[str, str]:
+    """The chart of a block for wide screens and for phones, τ̂ placed (chart_theme)."""
+    return (theme.hats(theme.fitted_svg(block.chart, FIG_WIDTH, solar_rows=block.solar_rows)),
+            theme.hats(theme.fitted_svg(block.chart, NARROW_WIDTH, narrow=True,
+                                        solar_rows=block.solar_rows)))
 
 
 def html_hats(page: str) -> str:
@@ -353,11 +336,7 @@ def html_hats(page: str) -> str:
     return page.replace(HAT, HAT_MATHML)
 
 
-def svg_size(svg: str) -> tuple[int, int]:
-    m = re.search(r'<svg[^>]*\swidth="(\d+(?:\.\d+)?)"[^>]*\sheight="(\d+(?:\.\d+)?)"', svg)
-    if not m:
-        raise ValueError("SVG without width and height")
-    return round(float(m.group(1))), round(float(m.group(2)))
+svg_size = theme.svg_size
 
 
 def data_uri(data: bytes, mime: str) -> str:
@@ -370,7 +349,7 @@ def csv_bytes(table: pd.DataFrame) -> bytes:
 
 
 def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]]) -> str:
-    head = "".join(f"<th>{html.escape(str(c))}</th>" for c in table.columns)
+    head = "".join(f'<th scope="col">{html.escape(str(c))}</th>' for c in table.columns)
     rows = []
     for rec in table.itertuples(index=False):
         cells = []
@@ -400,66 +379,91 @@ def sources_html(block: Block, takeaway_keys: list[str], root: Path) -> str:
                   f"{html.escape(dd.git_commit(root) or 'unknown')}.</p>")
 
 
+PERIOD_2026 = f"period: {P26}"
+
+
+def focus(block: Block, root: Path) -> list[list[str]]:
+    """What the takeaway of a chart speaks about, as groups of fragments of the marks' labels
+    (a mark stays when its label holds every fragment of a group; the others are dimmed when the
+    takeaway is read). Read from the same cells as the takeaway; [] dims nothing."""
+    key = block.key
+    if key.startswith("pinball_"):
+        case = block.case
+        cells = ph.read_cells("pinball.lgbm_b_vs_best_baseline_2026" if case == "wind"
+                              else "pinball.lgbm_b_vs_best_baseline_solar_2026", root)
+        best = min(ph.BASELINES, key=lambda b: float(cells[b]))
+        names = [ph.LGBM_B, best]
+        if case == "solar" and ph.resolve("pinball.uncal_lower_solar_2026", root):
+            names.append("lightgbm_B_uncal")
+        return [[f"name: {METHOD_NAMES[n]};", PERIOD_2026] for n in names]
+    if key == "comparisons":
+        primary = block.table.loc[block.table["technical"].str.startswith("primary"), "row"]
+        return [[f"row: {primary.iloc[0]};", PERIOD_2026]]
+    if key.startswith(("reliability_", "totals_")):
+        return [[PERIOD_2026]]
+    return []
+
+
 @dataclass
 class Figure:
-    """One chart block placed in the page. `uid` is unique in the page; a block shown twice
-    (the solar reliability, on Forecasts and on Results) has one uid per place."""
+    """One chart block placed in the story. `uid` is unique in the page; a block shown twice
+    (the solar reliability, in chapters 4 and 7) has one uid per place."""
 
     uid: str
     block: Block
     title: str  # HTML (the 'Title: ' or 'Solar title: ' line of content.md)
-    route: str
     section: str
-    img: str  # data URI of the SVG
-    width: int
-    height: int
+    wide: str  # SVG for the figure column
+    narrow: str  # SVG for phones
     takeaway_id: str = ""
     takeaway_keys: list[str] = field(default_factory=list)
 
 
 def block_html(fig: Figure, root: Path) -> str:
-    """A chart block: title, the tabs Chart | Table | Sources | Download CSV and the panels."""
+    """A chart block: title, then the panel shown (chart with its note, table or sources) and
+    under it the line Chart | Table | Sources | Download CSV (radio buttons: no script)."""
     block, uid = fig.block, fig.uid
-    img = (f'<img src="{fig.img}" width="{fig.width}" height="{fig.height}" '
-           f'alt="{html.escape(block.alt_text)}">')
+    label = html.escape(block.alt_text)
+    charts = (theme.inline(fig.wide, f"{uid}-w", "chart-wide", label)
+              + theme.inline(fig.narrow, f"{uid}-n", "chart-narrow", label))
     csv = data_uri(csv_bytes(block.table), "text/csv;charset=utf-8")
     tabs = []
-    for i, (name, label) in enumerate((("chart", "Chart"), ("table", "Table"),
-                                       ("sources", "Sources"))):
+    for i, (name, text) in enumerate((("chart", "Chart"), ("table", "Table"),
+                                      ("sources", "Sources"))):
         checked = " checked" if i == 0 else ""
         tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{uid}" '
-                    f'id="tab-{uid}-{name}"{checked}><label for="tab-{uid}-{name}">{label}</label>')
+                    f'id="tab-{uid}-{name}"{checked}><label for="tab-{uid}-{name}">{text}</label>')
     takeaway = f' data-takeaway="{fig.takeaway_id}"' if fig.takeaway_id else ""
     return (f'<figure class="block" id="fig-{uid}" data-key="{block.key}" '
             f'data-case="{block.case}"{takeaway}>'
             f"<figcaption>{fig.title}</figcaption>"
             f'<div class="tabs">{"".join(tabs)}'
             f'<a class="tab-link" href="{csv}" download="{block.key}.csv">Download CSV</a>'
-            f'<div class="panel p-chart">{img}<p class="note">{html.escape(block.note)}</p></div>'
+            f'<div class="panel p-chart">{charts}<p class="note">{html.escape(block.note)}</p>'
+            "</div>"
             f'<div class="panel p-table">{table_html(block.table, block.formats)}</div>'
             f'<div class="panel p-sources">'
             f"{sources_html(block, fig.takeaway_keys, root)}</div>"
             "</div></figure>")
 
 
-def takeaway_html(body: str, values: dict[str, str], tid: str = "", case: str = "") -> str:
-    attrs = (f' id="{tid}"' if tid else "") + (f' data-case="{case}"' if case else "")
-    return (f'<div class="takeaway"{attrs}><span class="takeaway-label">Takeaway</span>'
-            f"<p>{inline(body, values)}</p></div>")
+def takeaway_html(body: str, values: dict[str, str], tid: str, case: str, step: int,
+                  groups: list[list[str]]) -> str:
+    attrs = f' id="{tid}"' if tid else ""
+    attrs += f' data-case="{case}"' if case else ""
+    attrs += f' data-step="{step}"'
+    if groups:
+        attrs += f' data-focus="{html.escape(json.dumps(groups, ensure_ascii=False))}"'
+    return f'<div class="takeaway"{attrs}><p>{inline(body, values)}</p></div>'
 
 
-def switch_html(figs: list[Figure], root: Path, takeaways: list[str] | None = None) -> str:
-    """Wind and solar version of a chart, each followed by its own takeaway when `takeaways` is
-    given; the buttons show one of them (all without script)."""
+def switch_html(figs: list[Figure]) -> str:
     buttons = "".join(
         f'<button type="button" data-case="{f.block.case}" '
         f'aria-pressed="{"true" if i == 0 else "false"}">{CASE_LABELS[f.block.case]}</button>'
         for i, f in enumerate(figs))
-    return (f'<div class="switch-group" id="grp-{figs[0].uid}" data-show="{figs[0].block.case}">'
-            '<div class="case-switch" role="group" aria-label="Show the wind or the solar '
-            f'chart">{buttons}</div>'
-            + "".join(block_html(f, root) + (takeaways[i] if takeaways else "")
-                      for i, f in enumerate(figs)) + "</div>")
+    return ('<div class="case-switch" role="group" aria-label="Show the wind or the solar '
+            f'chart">{buttons}</div>')
 
 
 # ---------------------------------------------------------------- schematic (no data)
@@ -470,7 +474,7 @@ SURPLUS_COLOR, SHORTFALL_COLOR = "#fee391", "#d4b9da"
 def schematic_svg() -> str:
     """A made-up generation curve around a flat bid: surplus above the bid, shortfall below.
     No data; the shape is a fixed sum of two sines."""
-    w, h, left, right, top, bottom = 680, 250, 40, 650, 16, 196
+    w, h, left, right, top, bottom = 640, 250, 40, 620, 16, 196
     bid = top + 0.52 * (bottom - top)
     t = np.linspace(0, 1, 121)
     shape = 0.55 * np.sin(2 * np.pi * (0.9 * t + 0.05)) + 0.3 * np.sin(2 * np.pi * (2.3 * t))
@@ -486,13 +490,13 @@ def schematic_svg() -> str:
 
     legend = "".join([
         key(left, f'<line x1="{left}" y1="{ly}" x2="{left + 20}" y2="{ly}" stroke="{black}" '
-                  'stroke-width="2.5"/>', "Realized generation"),
-        key(left + 175, f'<line x1="{left + 175}" y1="{ly}" x2="{left + 195}" y2="{ly}" '
+                  'stroke-width="2.5"/>', "Realized"),
+        key(left + 110, f'<line x1="{left + 110}" y1="{ly}" x2="{left + 130}" y2="{ly}" '
                         f'stroke="{gray}" stroke-width="2.5" stroke-dasharray="6 4"/>', "Bid"),
-        key(left + 245, f'<rect x="{left + 245}" y="{ly - 7}" width="20" height="14" '
-                        f'fill="{SURPLUS_COLOR}"/>', "Surplus: more than the bid"),
-        key(left + 450, f'<rect x="{left + 450}" y="{ly - 7}" width="20" height="14" '
-                        f'fill="{SHORTFALL_COLOR}"/>', "Shortfall: less than the bid"),
+        key(left + 180, f'<rect x="{left + 180}" y="{ly - 7}" width="20" height="14" '
+                        f'fill="{SURPLUS_COLOR}"/>', "Surplus: above the bid"),
+        key(left + 375, f'<rect x="{left + 375}" y="{ly - 7}" width="20" height="14" '
+                        f'fill="{SHORTFALL_COLOR}"/>', "Shortfall: below the bid"),
     ])
     return (
         f'<svg class="schematic" viewBox="0 0 {w} {h}" role="img" '
@@ -505,84 +509,43 @@ def schematic_svg() -> str:
         f'<line x1="{left}" y1="{bid:.1f}" x2="{right}" y2="{bid:.1f}" stroke="{gray}" '
         'stroke-width="2.5" stroke-dasharray="6 4"/>'
         f'<polyline points="{curve}" fill="none" stroke="{black}" stroke-width="2.5"/>'
-        f'<line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" stroke="#636363"/>'
-        f'<line x1="{left}" y1="{top}" x2="{left}" y2="{bottom}" stroke="#636363"/>'
-        f'<text x="{right}" y="{bottom + 18}" text-anchor="end">Hours of the delivery day'
-        " →</text>"
-        f'<text x="{left - 8}" y="{top + 4}" text-anchor="end" transform="rotate(-90 '
-        f'{left - 8} {top + 4})">Generation →</text>'
+        f'<line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" stroke="{theme.GRAPHITE}"/>'
+        f'<line x1="{left}" y1="{top}" x2="{left}" y2="{bottom}" stroke="{theme.GRAPHITE}"/>'
+        f'<text x="{right}" y="{bottom + 18}" text-anchor="end" class="axis-label">Hours of the '
+        "delivery day</text>"
+        f'<text x="{left - 8}" y="{top + 4}" text-anchor="end" class="axis-label" '
+        f'transform="rotate(-90 {left - 8} {top + 4})">Generation</text>'
         f'<text x="{right}" y="{top + 4}" text-anchor="end" class="stamp">'
         "Schematic, no data</text>"
         f"{legend}</svg>")
 
 
-# Original drawings (no data): a three-bladed turbine and a sun, in the site colors.
-BRAND, AMBER = "#0B3D3A", "#E3A21A"
-
-
-def turbine(x: float, y: float, blade: float, base: float, color: str, turn: float = 0,
-            hub: str = "") -> str:
-    """Tower from the hub (x, y) down to `base`, three blades of length `blade`."""
-    w, t = blade * 0.14, max(blade * 0.05, 0.7)
-    tower = (f'<path d="M{x - t * 0.6:.2f} {y:.2f}H{x + t * 0.6:.2f}L{x + t * 1.4:.2f} '
-             f'{base:.2f}H{x - t * 1.4:.2f}z" fill="{color}"/>')
-    shape = (f"M0 0C{w:.2f} {-blade * 0.22:.2f} {w * 0.9:.2f} {-blade * 0.72:.2f} 0 "
-             f"{-blade:.2f}C{-w * 0.55:.2f} {-blade * 0.72:.2f} {-w * 0.75:.2f} "
-             f"{-blade * 0.22:.2f} 0 0z")
-    blades = "".join(f'<path d="{shape}" transform="translate({x:.2f} {y:.2f}) '
-                     f'rotate({turn + k * 120:g})"/>' for k in range(3))
-    centre = (f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{blade * 0.12:.2f}" fill="{color}"'
-              + (f' stroke="{hub}" stroke-width="{blade * 0.05:.2f}"' if hub else "") + "/>")
-    return f'{tower}<g fill="{color}">{blades}</g>{centre}'
-
-
-def sun(x: float, y: float, r: float, rays: int, inner: float, outer: float, width: float,
-        start: float = -90, sweep: float = 360) -> str:
-    step = sweep / rays if sweep < 360 else 360 / rays
-    lines = "".join(
-        f'<line x1="{x + inner * math.cos(a):.2f}" y1="{y + inner * math.sin(a):.2f}" '
-        f'x2="{x + outer * math.cos(a):.2f}" y2="{y + outer * math.sin(a):.2f}"/>'
-        for a in (math.radians(start + k * step)
-                  for k in range(rays + (1 if sweep < 360 else 0))))
-    return (f'<circle cx="{x}" cy="{y}" r="{r}" fill="{AMBER}"/><g stroke="{AMBER}" '
-            f'stroke-width="{width}" stroke-linecap="round">{lines}</g>')
-
-
-LOGO = ('<svg class="logo" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true" '
-        'focusable="false">' + sun(27.5, 12, 6.3, 4, 8.6, 11.2, 1.7, start=-90, sweep=180)
-        + turbine(15, 17, 13, 38, "#fff", turn=8, hub=BRAND) + "</svg>")
-
-HERO_ART = (
-    '<svg class="hero-art" viewBox="0 0 320 300" width="320" height="300" aria-hidden="true" '
-    'focusable="false">' + sun(214, 92, 42, 12, 54, 68, 5)
-    + '<g fill="none" stroke="#13867a" stroke-width="3" stroke-linecap="round" opacity=".35">'
-    '<path d="M18 150c26-12 52-12 78 0s52 12 78 0"/><path d="M40 182c22-10 44-10 66 0"/>'
-    '<path d="M196 214c20-9 40-9 60 0s40 9 60 0"/></g>'
-    + turbine(118, 108, 82, 284, BRAND, turn=14, hub="#f3f7f6")
-    + turbine(248, 186, 46, 284, "#13867a", turn=40, hub="#f3f7f6")
-    + '<path d="M12 285H308" stroke="#0B3D3A" stroke-width="2" stroke-linecap="round" '
-    'opacity=".25"/></svg>')
-
 # ---------------------------------------------------------------- text
 
 
 def markup(text: str) -> str:
-    """Escaped text with `code`, [links](https://...) and links to pages of the site
+    """Escaped text with `code`, [links](https://...) and links to views of the site
     ([Data](#/data))."""
     out = html.escape(text, quote=False)
     out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
     return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+|#/[^)\s]*)\)", r'<a href="\2">\1</a>', out)
 
 
-def inline(text: str, values: dict[str, str], strong: bool = False) -> str:
+def status(text: str) -> str:
+    """The status labels of claims in italic (they are never inside a tag or an attribute)."""
+    for label in STATUS:
+        text = text.replace(label, f"<i>{label}</i>")
+    return text
+
+
+def inline(text: str, values: dict[str, str]) -> str:
     parts = []
     for i, part in enumerate(PLACEHOLDER.split(text)):
         if i % 2:  # a placeholder key
-            v = html.escape(values[part], quote=False)
-            parts.append(f'<strong class="value">{v}</strong>' if strong else v)
+            parts.append(html.escape(values[part], quote=False))
         else:
             parts.append(markup(part))
-    return "".join(parts)
+    return status("".join(parts))
 
 
 def slug(text: str) -> str:
@@ -630,25 +593,21 @@ class ChartRef:
 
 
 @dataclass
+class SchematicRef:
+    title: str
+
+
+@dataclass
 class TakeawayRef:
     body: str
     keys: list[str]
-    tid: str = ""  # id of the box, set when it follows a chart
     solar_body: str | None = None  # the '[TAKEAWAY SOLAR] ' block after it
     solar_keys: list[str] = field(default_factory=list)
 
 
 @dataclass
-class FeaturedRef:
-    route: str
-    target: str  # a chart key or a section id of the page `route`
-    title: str
-    text: str
-
-
-@dataclass
 class Marker:
-    name: str  # 'CHART INDEX' or 'DATA FILES'
+    name: str  # 'HERO', 'CHART INDEX' or 'DATA FILES'
 
 
 @dataclass
@@ -657,51 +616,54 @@ class Section:
     title: str
     parts: list = field(default_factory=list)
 
+    @property
+    def number(self) -> str:
+        m = re.match(r"(\d+)\.\s", self.title)
+        return m.group(1) if m else ""
+
+    @property
+    def name(self) -> str:
+        return re.sub(r"^\d+\.\s*", "", self.title)
+
 
 @dataclass
-class SitePage:
+class View:
     route: str
     label: str
-    kicker: str = ""
     h1: str = ""
     subtitle: str = ""
+    note: str = ""
     intro: str = ""
+    answer: str = ""
     head: list = field(default_factory=list)  # parts before the first section
     sections: list[Section] = field(default_factory=list)
+    html: dict[str, str] = field(default_factory=dict)  # section id -> rendered section
 
 
 @dataclass
 class Site:
     name: str = ""
-    tagline: str = ""
-    pages: list[SitePage] = field(default_factory=list)
-    footer: list[Section] = field(default_factory=list)
+    views: list[View] = field(default_factory=list)
+    footer: list[str] = field(default_factory=list)
     figures: list[Figure] = field(default_factory=list)
 
-    def page(self, route: str) -> SitePage:
-        for p in self.pages:
-            if p.route == route:
-                return p
-        raise KeyError(f"no page '{route}'")
+    def view(self, route: str) -> View:
+        for v in self.views:
+            if v.route == route:
+                return v
+        raise KeyError(f"no view '{route}'")
 
 
-def _grouped(target: list, opening: str, closing: str, item: str) -> None:
-    """Append `item` to the group that ends `target` (same opening tag), or start one."""
-    if target and isinstance(target[-1], str) and target[-1].startswith(opening):
-        target[-1] = target[-1][: -len(closing)] + item + closing
-    else:
-        target.append(opening + item + closing)
+FIELDS = ("Subtitle", "Note", "Intro", "Answer")
 
 
 def parse(text: str, values: dict[str, str]) -> Site:
-    """Blocks of content.md: 'Site: ', 'Tagline: ', '=== route | Label' (a page; 'footer' is the
-    footer), 'Kicker: ', '# ', 'Subtitle: ', 'Intro: ', '## ' sections, '> ' disclaimer,
-    '- ' lists, '[CARD case] ', '[BUTTON #/route] ', '[BUTTON-OUTLINE #/route] ',
-    '[STEP] ' (title, then text), '[FEATURED route target] ' (title, then text),
-    '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ', '[CHART INDEX]', '[DATA FILES]' and
-    paragraphs."""
+    """Blocks of content.md: 'Site: ', '=== route | Label' (a view; 'footer' is the footer,
+    one paragraph per block), '# ', 'Subtitle: ', 'Note: ', 'Intro: ', 'Answer: ', '[HERO]',
+    '## ' sections, '- ' lists, '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ',
+    '[TAKEAWAY SOLAR] ', '[CHART INDEX]', '[DATA FILES]' and paragraphs."""
     site = Site()
-    page: SitePage | None = None
+    view: View | None = None
     in_footer = False
     for raw in re.split(r"\n\s*\n", text.strip()):
         lines = raw.strip().splitlines()
@@ -710,71 +672,35 @@ def parse(text: str, values: dict[str, str]) -> Site:
         if m := re.fullmatch(r"=== ([a-z]+)(?: \| (.+))?", first):
             in_footer = m.group(1) == "footer"
             if not in_footer:
-                page = SitePage(route=m.group(1), label=(m.group(2) or m.group(1)).strip())
-                site.pages.append(page)
+                if m.group(1) not in VIEWS:
+                    raise ValueError(f"content.md: unknown view '{m.group(1)}'")
+                view = View(route=m.group(1), label=(m.group(2) or m.group(1)).strip())
+                site.views.append(view)
             continue
-        if page is None and not in_footer:
+        if view is None and not in_footer:
             if first.startswith("Site: "):
                 site.name = first[len("Site: "):].strip()
-            elif first.startswith("Tagline: "):
-                site.tagline = first[len("Tagline: "):].strip()
             else:
-                raise ValueError(f"content.md: text before the first page: {first}")
+                raise ValueError(f"content.md: text before the first view: {first}")
             continue
         if in_footer:
-            if first.startswith("## "):
-                title = first[3:].strip()
-                site.footer.append(Section(slug(title), title))
-            elif first.startswith("- ") and site.footer:
-                site.footer[-1].parts.extend(inline(line[2:].strip(), values) for line in lines)
-            else:
-                raise ValueError(f"content.md footer: only '## ' and '- ' lines: {first}")
+            site.footer.append(inline(joined, values))
             continue
-        assert page is not None
-        target = page.sections[-1].parts if page.sections else page.head
-        if first.startswith("Kicker: "):
-            page.kicker = inline(joined[len("Kicker: "):], values)
+        assert view is not None
+        target = view.sections[-1].parts if view.sections else view.head
+        field_name = first.split(": ", 1)[0]
+        if field_name in FIELDS and first.startswith(field_name + ": "):
+            setattr(view, field_name.lower(), inline(joined[len(field_name) + 2:], values))
         elif first.startswith("# "):
-            page.h1 = inline(first[2:].strip(), values)
-        elif first.startswith("Subtitle: "):
-            page.subtitle = inline(joined[len("Subtitle: "):], values)
-        elif first.startswith("Intro: "):
-            page.intro = inline(joined[len("Intro: "):], values)
+            view.h1 = inline(first[2:].strip(), values)
         elif first.startswith("## "):
             title = first[3:].strip()
-            page.sections.append(Section(slug(title), title))
-        elif first.startswith("> "):
-            body = " ".join(line[2:].strip() for line in lines)
-            target.append(f'<p class="disclaimer">{inline(body, values)}</p>')
+            view.sections.append(Section(slug(title), title))
         elif first.startswith("- "):
             items = "".join(f"<li>{inline(line[2:].strip(), values)}</li>" for line in lines)
             target.append(f"<ul>{items}</ul>")
-        elif m := re.match(r"\[CARD (wind|solar)\] ", joined):
-            case = m.group(1)
-            card = (f'<div class="card" data-case="{case}"><span class="tag tag-{case}">'
-                    f"{CASE_LABELS[case]}</span>"
-                    f"{inline(joined[m.end():], values, strong=True)}</div>")
-            _grouped(target, '<div class="cards">', "</div>", card)
-        elif m := re.match(r"\[BUTTON(-OUTLINE)? (#/[a-z]+)\] ", joined):
-            cls = "btn-outline" if m.group(1) else "btn-primary"
-            button = (f'<a class="btn {cls}" href="{m.group(2)}">'
-                      f"{inline(joined[m.end():], values)}</a>")
-            _grouped(target, '<p class="actions">', "</p>", button)
-        elif first.startswith("[STEP] "):
-            if len(lines) != 2:
-                raise ValueError(f"{first}: a title line, then one text line")
-            step = (f'<li class="step"><h3>{inline(first[len("[STEP] "):], values)}</h3>'
-                    f"<p>{inline(lines[1].strip(), values)}</p></li>")
-            _grouped(target, '<ol class="steps">', "</ol>", step)
-        elif m := re.fullmatch(r"\[FEATURED ([a-z]+) ([a-z0-9_-]+)\] (.+)", first):
-            if len(lines) != 2:
-                raise ValueError(f"{first}: a title line, then one text line")
-            target.append(FeaturedRef(m.group(1), m.group(2), inline(m.group(3), values),
-                                      inline(lines[1].strip(), values)))
         elif re.fullmatch(r"\[SCHEMATIC: (.+)\]", first):
-            target.append(f'<figure class="block schematic-block">'
-                          f"<figcaption>{block_title(lines, values)}</figcaption>"
-                          f"{schematic_svg()}</figure>")
+            target.append(SchematicRef(block_title(lines, values)))
         elif m := re.fullmatch(r"\[CHART: (.+)\]", first):
             desc = m.group(1)
             if desc not in CHARTS:
@@ -792,127 +718,155 @@ def parse(text: str, values: dict[str, str]) -> Site:
                 raise ValueError(f"{first[:40]}...: must follow a [TAKEAWAY] block")
             prev.solar_body = joined[len("[TAKEAWAY SOLAR] "):]
             prev.solar_keys = PLACEHOLDER.findall(prev.solar_body)
-        elif first in ("[CHART INDEX]", "[DATA FILES]"):
+        elif first in ("[HERO]", "[CHART INDEX]", "[DATA FILES]"):
             target.append(Marker(first[1:-1]))
         else:
             target.append(f"<p>{inline(joined, values)}</p>")
+    if [v.route for v in site.views] != list(VIEWS):
+        raise ValueError(f"content.md: the views must be {VIEWS}")
     return site
 
 
-def all_parts(site: Site):
-    """(page, section id or '', parts list) in page order."""
-    for page in site.pages:
-        yield page, "", page.head
-        for sec in page.sections:
-            yield page, sec.sid, sec.parts
+# ---------------------------------------------------------------- the story
 
 
-def resolve_charts(site: Site, values: dict[str, str], root: Path) -> None:
-    """Replace the chart markers by their figures (a Wind | Solar switch where the content has a
-    solar title), each with the placeholders of the takeaway that follows it, and the takeaway
-    markers by the takeaway box."""
-    svgs: dict[str, tuple[str, int, int]] = {}
-    used: set[str] = set()
+class Figures:
+    """Builds the figures of the story: each block's SVGs are drawn once, every placement gets
+    its own uid."""
 
-    def figure(key: str, title: str, page: SitePage, sid: str) -> Figure:
-        block = BLOCKS[key](root)
-        if key not in svgs:
-            svg = chart_svg(block.chart, block.width)
-            w, h = svg_size(svg)
-            if w > TEXT_WIDTH:
-                raise ValueError(f"chart {key} is {w} px wide, wider than the text "
-                                 f"({TEXT_WIDTH})")
-            svgs[key] = (data_uri(svg.encode("utf-8"), "image/svg+xml"), w, h)
+    def __init__(self, site: Site, root: Path) -> None:
+        self.site, self.root = site, root
+        self.svgs: dict[str, tuple[str, str]] = {}
+        self.used: set[str] = set()
+
+    def __call__(self, key: str, title: str, sid: str) -> Figure:
+        block = BLOCKS[key](self.root)
+        if key not in self.svgs:
+            self.svgs[key] = chart_svgs(block)
         uid, n = key, 1
-        while uid in used:
+        while uid in self.used:
             n += 1
             uid = f"{key}_{n}"
-        used.add(uid)
-        img, w, h = svgs[key]
-        fig = Figure(uid, block, title, page.route, sid, img, w, h)
-        site.figures.append(fig)
+        self.used.add(uid)
+        fig = Figure(uid, block, title, sid, *self.svgs[key])
+        self.site.figures.append(fig)
         return fig
 
-    for page, sid, parts in all_parts(site):
-        for i, part in enumerate(parts):
-            if not isinstance(part, ChartRef):
-                continue
-            figs = [figure(CHARTS[part.desc], part.title, page, sid)]
+
+def chapter_html(sec: Section, make: Figures, values: dict[str, str], root: Path) -> str:
+    """A chapter of the story: its heading and text steps on the left, its figure (and Wind |
+    Solar switch) on the right, the takeaway as the last step. Below 900 px: one column in the
+    order of content.md (text, figure, takeaway)."""
+    out: list[str] = []
+    pending: list[str] = []
+    step = 0
+    has_switch = has_figure = False
+
+    def flush() -> None:
+        nonlocal step
+        if pending:
+            step += 1
+            out.append(f'<div class="step" data-step="{step}">{"".join(pending)}</div>')
+            pending.clear()
+
+    parts = sec.parts
+    i = 0
+    while i < len(parts):
+        part = parts[i]
+        if isinstance(part, str):
+            pending.append(part)
+        elif isinstance(part, SchematicRef):
+            flush()
+            has_figure = True
+            out.append('<div class="figure-col"><figure class="block schematic-block">'
+                       f"<figcaption>{part.title}</figcaption>{schematic_svg()}</figure></div>")
+        elif isinstance(part, ChartRef):
+            flush()
+            if has_figure:
+                raise ValueError(f"chapter '{sec.title}' has more than one figure")
+            has_figure = True
+            figs = [make(CHARTS[part.desc], part.title, sec.sid)]
             if part.solar_title is not None:
-                figs.append(figure(SOLAR_CHARTS[part.desc], part.solar_title, page, sid))
+                figs.append(make(SOLAR_CHARTS[part.desc], part.solar_title, sec.sid))
             nxt = parts[i + 1] if i + 1 < len(parts) else None
             tk = nxt if isinstance(nxt, TakeawayRef) else None
-            if tk is not None and tk.solar_body is not None:
-                # a takeaway per case, inside the switch: it changes with the chart
-                if len(figs) != 2:
-                    raise ValueError(f"[TAKEAWAY SOLAR] after [CHART: {part.desc}], which has "
-                                     "no solar title")
-                bodies = (tk.body, tk.solar_body)
-                for f, keys in zip(figs, (tk.keys, tk.solar_keys), strict=True):
-                    f.takeaway_id, f.takeaway_keys = f"tk-{f.uid}", keys
-                boxes = [takeaway_html(b, values, f.takeaway_id, f.block.case)
-                         for f, b in zip(figs, bodies, strict=True)]
-                parts[i], parts[i + 1] = switch_html(figs, root, boxes), ""
-                continue
-            if tk is not None:  # one takeaway for the chart (and its solar version)
-                tk.tid = f"tk-{figs[0].uid}"
-                for f in figs:
-                    f.takeaway_id, f.takeaway_keys = tk.tid, tk.keys
-            parts[i] = (switch_html(figs, root) if len(figs) > 1
-                        else block_html(figs[0], root))
-        for i, part in enumerate(parts):
-            if isinstance(part, TakeawayRef):
-                if part.solar_body is not None:
-                    raise ValueError("[TAKEAWAY SOLAR] only after the takeaway of a chart with "
-                                     "a solar title")
-                parts[i] = takeaway_html(part.body, values, part.tid)
+            boxes = []
+            if tk is not None:
+                i += 1
+                step += 1
+                if tk.solar_body is not None:  # a takeaway per case: it changes with the chart
+                    if len(figs) != 2:
+                        raise ValueError(f"[TAKEAWAY SOLAR] after [CHART: {part.desc}], which "
+                                         "has no solar title")
+                    for f, body, keys in zip(figs, (tk.body, tk.solar_body),
+                                             (tk.keys, tk.solar_keys), strict=True):
+                        f.takeaway_id, f.takeaway_keys = f"tk-{f.uid}", keys
+                        boxes.append(takeaway_html(body, values, f.takeaway_id, f.block.case,
+                                                   step, focus(f.block, root)))
+                else:  # one takeaway for the chart (and its solar version)
+                    tid = f"tk-{figs[0].uid}"
+                    for f in figs:
+                        f.takeaway_id, f.takeaway_keys = tid, tk.keys
+                    boxes.append(takeaway_html(tk.body, values, tid, "", step,
+                                               focus(figs[0].block, root)))
+            has_switch = len(figs) > 1
+            col_id = f' id="grp-{figs[0].uid}"' if has_switch else ""
+            out.append(f'<div class="figure-col"{col_id}>'
+                       + (switch_html(figs) if has_switch else "")
+                       + "".join(block_html(f, root) for f in figs) + "</div>")
+            out.extend(boxes)
+        elif isinstance(part, TakeawayRef):
+            raise TypeError(f"chapter '{sec.title}': a takeaway must follow a chart")
+        else:
+            raise TypeError(f"chapter '{sec.title}': {type(part).__name__} not allowed here")
+        i += 1
+    flush()
+    cls = "chapter" if has_figure else "chapter text-only"
+    show = ' data-show="wind"' if has_switch else ""
+    num = f'<span class="ch-num">{sec.number}</span>' if sec.number else ""
+    return (f'<section class="{cls}" id="{sec.sid}"{show}>'
+            f"<h2>{num}{html.escape(sec.name)}</h2>{''.join(out)}</section>")
 
 
-def featured_html(site: Site, ref: FeaturedRef) -> str:
-    """A card on Home: preview of a chart, title, one line; it opens the chart or section."""
-    page = site.page(ref.route)
-    figs = [f for f in site.figures if f.route == ref.route]
-    by_uid = {f.uid: f for f in figs}
-    if ref.target in by_uid:
-        fig, anchor = by_uid[ref.target], f"fig-{ref.target}"
-    elif ref.target in {s.sid for s in page.sections}:
-        in_section = [f for f in figs if f.section == ref.target]
-        if not in_section:
-            raise ValueError(f"[FEATURED {ref.route} {ref.target}]: no chart in that section")
-        fig, anchor = in_section[0], ref.target
-    else:
-        raise ValueError(f"[FEATURED {ref.route} {ref.target}]: no such chart or section")
-    return (f'<a class="feature" href="#/{ref.route}/{anchor}">'
-            f'<span class="thumb"><img src="{fig.img}" width="{fig.width}" '
-            f'height="{fig.height}" alt=""></span><span class="feature-body">'
-            f'<span class="feature-title">{ref.title}</span>'
-            f'<span class="feature-text">{ref.text}</span>'
-            f'<span class="feature-page">{html.escape(page.label)} →</span></span></a>')
+# ---------------------------------------------------------------- Data and About
 
 
-def chart_index_html(site: Site) -> str:
-    """Data page: one card per chart (a chart shown on two pages once); a click opens the
-    block (script) or goes to it."""
-    labels = {p.route: p.label for p in site.pages}
-    first: dict[str, Figure] = {}
-    routes: dict[str, list[str]] = {}
-    for f in site.figures:
-        first.setdefault(f.block.key, f)
-        routes.setdefault(f.block.key, [])
-        if f.route not in routes[f.block.key]:
-            routes[f.block.key].append(f.route)
-    cards = []
-    for key, f in first.items():
-        case = f.block.case
-        where = ", ".join(labels[r] for r in routes[key])
-        cards.append(
-            f'<a class="data-card" href="#/{f.route}/fig-{f.uid}" data-open="{f.uid}">'
-            f'<span class="tag tag-{case}">{CASE_LABELS[case]}</span>'
-            f'<span class="data-card-title">{f.title}</span>'
-            f'<span class="data-card-text">{html.escape(f.block.alt_text)}.</span>'
-            f'<span class="data-card-meta">{html.escape(where)} · chart, table, sources, '
-            "CSV</span></a>")
-    return f'<div class="chart-index">{"".join(cards)}</div>'
+def file_rows(path: Path, root: Path) -> int:
+    return len(dd.read_report(path, root))
+
+
+def path_html(path: Path) -> str:
+    return re.sub(r"([/_])", r"\1<wbr>", html.escape(path.as_posix()))
+
+
+def chart_index_html(site: Site, root: Path) -> str:
+    """Data view: every chart of the story by chapter, one row each: its title (opens the
+    block in a dialog; without the script, the link goes to it in the story), what it shows,
+    the files it is read from with their rows, and its CSV."""
+    story_view = site.view("story")
+    out = []
+    for sec in story_view.sections:
+        figs = [f for f in site.figures if f.section == sec.sid]
+        if not figs:
+            continue
+        rows = []
+        for f in figs:
+            files = "".join(f"<li><code>{path_html(p)}</code> "
+                            f'<span class="rows">{file_rows(p, root):,} rows</span></li>'
+                            for p in f.block.files)
+            csv = data_uri(csv_bytes(f.block.table), "text/csv;charset=utf-8")
+            rows.append(
+                f'<li class="ix-row" data-case="{f.block.case}">'
+                f'<p class="ix-title"><a href="#/story/fig-{f.uid}" data-open="{f.uid}">'
+                f"{f.title}</a></p>"
+                f'<p class="ix-text">{html.escape(f.block.alt_text)}. '
+                f"{CASE_LABELS[f.block.case]}.</p>"
+                f'<ul class="ix-files">{files}</ul>'
+                f'<p class="ix-csv"><a href="{csv}" download="{f.block.key}.csv">'
+                "Download CSV</a></p></li>")
+        out.append(f'<h3><span class="ch-num">{sec.number}</span>{html.escape(sec.name)}</h3>'
+                   f'<ul class="index">{"".join(rows)}</ul>')
+    return "".join(out)
 
 
 def used_files(site: Site, keys: list[str]) -> list[Path]:
@@ -922,500 +876,762 @@ def used_files(site: Site, keys: list[str]) -> list[Path]:
 
 
 def data_files_html(site: Site, keys: list[str], root: Path) -> str:
-    """Data page: every file under reports/ the site reads, what it holds and its rows."""
+    """Data view: every file under reports/ the site reads, what it holds and its rows."""
     rows = []
     for path in used_files(site, keys):
         if path not in FILE_NOTES:
             raise KeyError(f"{path.as_posix()} has no description in FILE_NOTES")
-        n = len(dd.read_report(path, root))
-        name = re.sub(r"([/_])", r"\1<wbr>", html.escape(path.as_posix()))
-        rows.append(f"<tr><td><code>{name}</code></td>"
-                    f"<td>{html.escape(FILE_NOTES[path])}</td><td class=\"num\">{n:,}</td></tr>")
-    return ('<div class="table-wrap files"><table><thead><tr><th>File</th><th>Contents</th>'
-            f'<th class="num">Rows</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-            "</div>")
+        rows.append(f"<tr><td><code>{path_html(path)}</code></td>"
+                    f"<td>{html.escape(FILE_NOTES[path])}</td>"
+                    f'<td class="num">{file_rows(path, root):,}</td></tr>')
+    return ('<div class="table-wrap files"><table><thead><tr><th scope="col">File</th>'
+            '<th scope="col">Contents</th><th scope="col" class="num">Rows</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def resolve_rest(site: Site, keys: list[str], root: Path) -> None:
-    for _, _, parts in all_parts(site):
-        for i, part in enumerate(parts):
-            if isinstance(part, FeaturedRef):
-                parts[i] = featured_html(site, part)
-            elif isinstance(part, Marker):
-                parts[i] = (chart_index_html(site) if part.name == "CHART INDEX"
-                            else data_files_html(site, keys, root))
-        # consecutive feature cards in one grid
-        out: list = []
-        for part in parts:
-            if isinstance(part, str) and part.startswith('<a class="feature"'):
-                _grouped(out, '<div class="features">', "</div>", part)
-            else:
-                out.append(part)
-        parts[:] = out
+def section_html(sec: Section) -> str:
+    return (f'<section id="{sec.sid}"><h2>{html.escape(sec.name)}</h2>'
+            f'{"".join(sec.parts)}</section>')
+
+
+def resolve(site: Site, values: dict[str, str], keys: list[str], root: Path) -> None:
+    """Story chapters with their figures first (the Data view lists them), then the markers of
+    the Data view."""
+    make = Figures(site, root)
+    story_view = site.view("story")
+    for sec in story_view.sections:
+        story_view.html[sec.sid] = chapter_html(sec, make, values, root)
+    for v in site.views[1:]:
+        for sec in v.sections:
+            for i, part in enumerate(sec.parts):
+                if isinstance(part, Marker):
+                    sec.parts[i] = (chart_index_html(site, root) if part.name == "CHART INDEX"
+                                    else data_files_html(site, keys, root))
+                elif not isinstance(part, str):
+                    raise TypeError(f"{type(part).__name__} only in the story")
 
 
 # ---------------------------------------------------------------- page, style and script
 
-CSS = """
-:root{--ink:#23292c;--muted:#5a6569;--line:#dbe3e1;--soft:#f3f7f6;--brand:#0B3D3A;
---brand-2:#12524d;--teal:#13867a;--teal-dark:#0c6b62;--teal-bg:#e7f3f1;--amber:#E3A21A;
---amber-dark:#8a5d00;--amber-bg:#fcf3df;--radius:10px;--header:68px}
+CSS = r"""
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#fff;color:var(--ink);font:17px/1.65 system-ui,-apple-system,
-"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-a{color:var(--teal-dark)}
-a:hover{color:var(--brand)}
-:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
-code{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:.86em;
-background:#eff3f2;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
-math.hat{font-family:inherit;font-size:1em}
-.container{max-width:1140px;margin:0 auto;padding:0 24px}
-[id]{scroll-margin-top:calc(var(--header) + 20px)}
-.js .page{display:none}
-.js .page.is-active{display:block}
+body{margin:0;background:#fff;color:#000;font-family:Literata,Georgia,serif;font-size:18px;
+  line-height:1.6;font-optical-sizing:auto;font-kerning:normal;
+  font-variant-numeric:lining-nums proportional-nums}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid #000;outline-offset:3px}
+[tabindex="-1"]:focus{outline:none}
+[hidden]{display:none!important}
+[id]{scroll-margin-top:80px}
+i,.sym{font-style:italic}
+math{font-family:Literata,Georgia,serif;font-size:1em}
+math.hat mo{font-style:italic}
+code{font-family:inherit;font-size:.92em;overflow-wrap:anywhere}
+h1,h2,h3{font-weight:560;margin:0}
+p{margin:0 0 16px}
+ul{margin:0 0 16px;padding-left:1.2em}
+li{margin:0 0 6px}
+.wrap{max-width:1280px;margin:0 auto;padding-left:60px;padding-right:60px}
+.skip{position:absolute;left:16px;top:8px;z-index:40;background:#fff;padding:4px 8px;
+  transform:translateY(-300%)}
+.skip:focus{transform:none}
 /* header */
-.site-header{position:sticky;top:0;z-index:20;background:var(--brand);color:#fff;
-box-shadow:0 1px 3px rgba(0,0,0,.18)}
-.bar{display:flex;align-items:center;gap:20px;min-height:var(--header)}
-.brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none;
-margin-right:auto;min-width:0}
-.brand:hover{color:#fff}
-.logo{flex:none}
-.brand-name{display:block;font-weight:700;font-size:1.04rem;line-height:1.2}
-.brand-sub{display:block;font-size:.76rem;line-height:1.3;color:#a9cdc8;letter-spacing:.02em}
-.menu{display:flex;gap:2px;list-style:none;margin:0;padding:0}
-.menu a{display:block;padding:8px 12px;border-radius:6px;color:#dcebe8;text-decoration:none;
-font-size:.95rem;font-weight:500;line-height:1.3}
-.menu a:hover{background:rgba(255,255,255,.08);color:#fff}
-.menu a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.1);
-box-shadow:inset 0 -3px 0 var(--amber)}
-.menu-button{display:none;align-items:center;gap:8px;font:inherit;font-size:.95rem;
-font-weight:600;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.35);
-border-radius:6px;padding:7px 12px;cursor:pointer}
-.menu-icon,.menu-icon::before,.menu-icon::after{display:block;width:16px;height:2px;
-background:#fff;border-radius:1px}
-.menu-icon{position:relative}
-.menu-icon::before,.menu-icon::after{content:"";position:absolute;left:0}
-.menu-icon::before{top:-5px}
-.menu-icon::after{top:5px}
-@media (max-width:920px){
-.js .menu-button{display:inline-flex}
-.js .site-nav{display:none;position:absolute;left:0;right:0;top:100%;background:var(--brand);
-border-top:1px solid rgba(255,255,255,.14);padding:8px 16px 16px;
-box-shadow:0 10px 20px rgba(0,0,0,.2)}
-.js .nav-open .site-nav{display:block}
-.js .menu{flex-direction:column;gap:2px}
-.js .menu a{padding:11px 12px;font-size:1rem}
-.js .menu a[aria-current="page"]{box-shadow:inset 3px 0 0 var(--amber)}
-html:not(.js) .bar{flex-wrap:wrap;padding:8px 0}
-html:not(.js) .menu{flex-wrap:wrap}}
-@media (max-width:420px){.brand-sub{display:none}.brand-name{font-size:.98rem}}
-/* home */
-.hero{background:var(--soft);border-bottom:1px solid var(--line)}
-.hero .container{padding-top:64px;padding-bottom:52px}
-.hero-art{display:none}
-@media (min-width:1080px){.hero .container{display:grid;
-grid-template-columns:minmax(0,1fr) 320px;gap:56px;align-items:center}
-.hero-art{display:block;width:100%;height:auto}}
-.kicker{font-size:.8rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
-color:var(--teal-dark);margin:0 0 14px}
-.hero h1{font-size:clamp(2.05rem,4.4vw,3.1rem);line-height:1.12;letter-spacing:-.02em;
-margin:0 0 16px;max-width:860px}
-.subtitle{font-size:1.22rem;line-height:1.45;color:#3b4649;margin:0 0 22px;max-width:780px}
-.intro{font-size:1.08rem;max-width:740px;margin:0 0 28px}
-.actions{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}
-.btn{display:inline-block;padding:11px 22px;border-radius:8px;font-weight:600;
-text-decoration:none;font-size:1rem;line-height:1.3;border:2px solid var(--teal-dark)}
-.btn-primary{background:var(--teal-dark);color:#fff}
-.btn-primary:hover{background:var(--brand);border-color:var(--brand);color:#fff}
-.btn-outline{background:#fff;color:var(--teal-dark)}
-.btn-outline:hover{background:var(--teal-bg);color:var(--brand)}
-.disclaimer{font-size:.86rem;color:var(--muted);margin:0;padding-left:12px;
-border-left:3px solid var(--amber)}
-.home-body{padding-bottom:40px}
-.home-body h2{font-size:1.55rem;line-height:1.25;letter-spacing:-.01em;margin:52px 0 18px}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.card{border:1px solid var(--line);border-top:4px solid var(--teal);border-radius:var(--radius);
-padding:16px 20px 18px;font-size:.98rem;line-height:1.55;background:#fff}
-.card[data-case="solar"]{border-top-color:var(--amber)}
-.card .tag{display:table;margin-bottom:10px}
-.card .value{font-size:1.3rem;line-height:1.2;color:var(--ink)}
-.tag{display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.06em;
-text-transform:uppercase;line-height:1.4;padding:2px 9px;border-radius:999px;
-background:var(--teal-bg);color:var(--teal-dark)}
-.tag-solar{background:var(--amber-bg);color:var(--amber-dark)}
-.tag-both{background:#eceff0;color:#47535a}
-.steps{list-style:none;margin:0;padding:0;display:grid;
-grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;counter-reset:step}
-.step{counter-increment:step;border:1px solid var(--line);border-radius:var(--radius);
-padding:20px;background:#fff}
-.step::before{content:counter(step);display:flex;align-items:center;justify-content:center;
-width:34px;height:34px;border-radius:50%;background:var(--teal-bg);color:var(--teal-dark);
-font-weight:700;margin-bottom:12px}
-.step:last-child::before{background:var(--amber-bg);color:var(--amber-dark)}
-.step h3{font-size:1.1rem;line-height:1.3;margin:0 0 6px}
-.step p{margin:0;font-size:.97rem;color:#3b4649}
-.features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.feature{display:flex;flex-direction:column;border:1px solid var(--line);
-border-radius:var(--radius);overflow:hidden;text-decoration:none;color:inherit;
-background:#fff;transition:border-color .15s,box-shadow .15s}
-.feature:hover{color:inherit;border-color:#a9c4c0;box-shadow:0 6px 18px rgba(11,61,58,.08)}
-.thumb{display:block;height:250px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.thumb img{display:block;width:100%;height:100%;object-fit:contain}
-.feature-body{display:block;padding:14px 18px 16px}
-.feature-title{display:block;font-weight:650;font-size:1.06rem;line-height:1.35}
-.feature-text{display:block;font-size:.93rem;color:var(--muted);margin-top:4px;
-line-height:1.5}
-.feature-page{display:block;font-size:.86rem;font-weight:600;color:var(--teal-dark);
-margin-top:10px}
-/* inner pages */
-.page-head{background:var(--soft);border-bottom:1px solid var(--line)}
-.page-head .container{padding-top:26px;padding-bottom:30px}
-.crumbs{font-size:.86rem;color:var(--muted);margin:0 0 10px}
-.crumbs a{color:var(--teal-dark);text-decoration:none}
-.crumbs a:hover{text-decoration:underline}
-.crumbs span[aria-hidden]{margin:0 6px;color:#9aa7aa}
-.page-head h1{font-size:clamp(1.85rem,3.4vw,2.45rem);line-height:1.15;letter-spacing:-.015em;
-margin:0 0 10px}
-.page-intro{font-size:1.12rem;line-height:1.55;color:#3b4649;margin:0;max-width:720px}
-.page-body{display:grid;grid-template-columns:minmax(0,720px) 230px;gap:72px;
-padding-bottom:56px}
-.content{min-width:0;max-width:720px}
-.content>section:first-child>h2{margin-top:36px}
-.content h2{font-size:1.5rem;line-height:1.25;letter-spacing:-.01em;margin:52px 0 14px}
-.content p{margin:0 0 16px}
-.content ul{padding-left:22px;margin:0 0 16px}
-.content li{margin:0 0 6px}
-.otp{position:sticky;top:calc(var(--header) + 28px);align-self:start;margin-top:40px;
-font-size:.9rem;border-left:2px solid var(--line);padding:2px 0 2px 18px}
-.otp-title{font-weight:700;font-size:.72rem;text-transform:uppercase;letter-spacing:.09em;
-color:var(--muted);margin:0 0 10px}
-.otp ul{list-style:none;margin:0;padding:0}
-.otp li{margin:0 0 9px;line-height:1.35}
-.otp a{color:#3b4649;text-decoration:none}
-.otp a:hover{color:var(--teal-dark);text-decoration:underline}
-@media (max-width:1080px){.page-body{grid-template-columns:minmax(0,1fr);gap:0}
-.otp{position:static;order:-1;margin:24px 0 0;border:1px solid var(--line);
-border-radius:var(--radius);padding:14px 18px;max-width:720px}
-.otp ul{columns:2;column-gap:28px}.otp li{break-inside:avoid}}
-.pager{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:56px 0 0;
-padding-top:24px;border-top:1px solid var(--line)}
-.pager a{display:block;border:1px solid var(--line);border-radius:var(--radius);
-padding:12px 16px;text-decoration:none;color:var(--teal-dark);font-weight:650;
-transition:border-color .15s}
-.pager a:hover{border-color:var(--teal)}
-.pager small{display:block;font-size:.78rem;font-weight:500;color:var(--muted);
-text-transform:uppercase;letter-spacing:.06em}
-.pager .next{grid-column:2;text-align:right}
-/* chart blocks */
-figure{margin:28px 0}
-figcaption{font-weight:650;font-size:1.1rem;line-height:1.35;margin-bottom:8px}
-.schematic{width:100%;height:auto;font-size:13px;fill:#333}
-.schematic .stamp{font-style:italic;fill:#8c8c8c}
-.tabs{display:flex;flex-wrap:wrap;align-items:flex-end}
-.tabs::after{content:"";order:8;flex:0 0 100%;border-top:1px solid var(--line)}
-.tabs input{position:absolute;opacity:0;pointer-events:none}
-.tabs label,.tab-link{padding:6px 14px;font-size:.9rem;cursor:pointer;color:var(--muted);
-border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;margin-bottom:-1px}
-.tab-link{margin-left:auto;text-decoration:none;color:var(--teal-dark);font-weight:600}
-.tabs label:hover,.tab-link:hover{color:var(--ink)}
-.tabs input:checked+label{color:var(--ink);border-color:var(--line);background:#fff;
-font-weight:600}
-.tabs input:focus-visible+label{outline:3px solid var(--amber)}
-.panel{display:none;order:9;width:100%;padding:12px 0 0}
+.masthead{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid #ebebeb}
+.masthead .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:24px;
+  padding-top:14px;padding-bottom:12px}
+.site-name{font-size:18px;line-height:29px;font-weight:560;text-decoration:none}
+.masthead nav a{margin-left:28px;text-decoration:none}
+.masthead nav a:hover{text-decoration:underline}
+.masthead nav a[aria-current="page"]{text-decoration:underline;text-decoration-thickness:2px;
+  text-underline-offset:6px}
+/* hero */
+.hero{padding:40px 0 72px}
+.hero-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;
+  row-gap:32px}
+.hero h1{grid-column:1/span 8;font-size:60px;line-height:63px;letter-spacing:-0.01em;
+  text-wrap:balance}
+.subtitle{grid-column:9/span 4;align-self:end;font-size:21px;line-height:30px;color:#636363;
+  margin:0 0 4px}
+.hour{grid-column:1/-1;display:grid;grid-template-columns:subgrid;margin:0;align-items:start}
+.lede{grid-column:1/span 6;margin:24px 0 0}
+.answer{grid-column:7/span 6;margin:24px 0 0}
+.plot-col{grid-column:1/span 8;min-width:0}
+.readout{grid-column:9/span 4}
+#plot{position:relative;min-height:470px;touch-action:pan-y}
+#plot:focus{outline:none}
+#plot svg{display:block;overflow:visible;font-variant-numeric:lining-nums tabular-nums}
+#plot .nojs{font-size:14px;color:#636363;margin:0}
+.hour-title{font-size:24px;line-height:30px}
+.when{font-size:14px;line-height:20px;color:#636363;margin:6px 0 20px}
+.live{font-size:21px;line-height:31px;margin:0 0 16px}
+.num{font-variant-numeric:lining-nums tabular-nums;font-weight:560}
+.aside{margin:0 0 24px}
+.frac{font-size:21px;margin:0 0 8px;text-align:left;
+  font-variant-numeric:lining-nums tabular-nums}
+.frac-note,.fig-note{font-size:14px;line-height:20px;color:#636363;margin:0 0 8px}
+.fig-note{margin:12px 0 0;max-width:46em}
+details.sources{margin-top:24px;font-size:14px;line-height:20px}
+details.sources summary{cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;
+  text-underline-offset:3px;list-style-position:inside}
+details.sources p{margin:12px 0}
+.tick{font-size:12px;fill:#636363}
+.lab{font-size:14px;fill:#000}
+.lab-g{font-size:14px;fill:#636363}
+.lab,.lab-g{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.grid{stroke:#ebebeb;stroke-width:1}
+.axis{stroke:#636363;stroke-width:1}
+.curve{fill:none;stroke:#2171b5;stroke-width:2.25;stroke-linejoin:round}
+.lvl{fill:#2171b5}
+.realized{stroke:#000;stroke-width:1.5}
+.share{fill:#d9d9d9}
+.cut{stroke:#238b45;stroke-width:1.5;stroke-dasharray:3 3}
+.cut-tick{stroke:#238b45;stroke-width:3}
+.median{fill:#807dba;stroke:#fff;stroke-width:1.5}
+.ruledot{fill:#238b45;stroke:#fff;stroke-width:1.5}
+.bidline{stroke:#000;stroke-width:1;stroke-dasharray:2 3}
+.stem{stroke:#000;stroke-width:1;opacity:.35}
+.gap{stroke:#636363;stroke-width:3}
+.handle{fill:#fff;stroke:#000;stroke-width:2}
+.thumb{fill:#000}
+.handle.at-rule{fill:#238b45}
+.handle.at-median{fill:#807dba}
+.ring{fill:none;stroke:#000;stroke-width:1.5;visibility:hidden}
+#plot:focus-visible .ring{visibility:visible}
+.hit{fill:transparent;cursor:ew-resize}
+@media (prefers-reduced-motion:no-preference){
+  .realized.draw{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
+    animation:draw 1.1s cubic-bezier(.25,.6,.2,1) .35s forwards}
+  .after.draw{opacity:0;animation:show .35s ease-out 1.45s forwards}
+  svg.marks .role-mark>*{transition:opacity .2s}
+}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes show{to{opacity:1}}
+/* story */
+.story{padding-bottom:48px}
+.chapter{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
+  grid-template-rows:auto auto auto auto 1fr;column-gap:24px;margin:0 0 120px}
+.chapter>h2,.chapter>.step,.chapter>.takeaway{grid-column:1/span 5;max-width:34em}
+.chapter>h2{font-size:36px;line-height:40px;margin:0 0 24px;text-wrap:balance}
+.ch-num{display:block;font-size:18px;line-height:24px;color:#636363;font-weight:400;
+  font-variant-numeric:lining-nums tabular-nums;margin-bottom:8px}
+.chapter>.step{padding-bottom:26vh}
+.chapter:not(:has(.takeaway))>.step{padding-bottom:0}
+.takeaway p{font-size:21px;line-height:31px;margin:0}
+.figure-col{grid-column:6/-1;grid-row:1/-1;align-self:start;position:sticky;top:80px;
+  padding-left:24px;min-width:0}
+.chapter.text-only>h2{grid-column:1/span 7}
+.chapter.text-only>.step{grid-column:1/span 7;max-width:38em;padding-bottom:0}
+.chapter[data-show="wind"] :is(.block,.takeaway)[data-case="solar"],
+.chapter[data-show="solar"] :is(.block,.takeaway)[data-case="wind"]{display:none}
+.case-switch{display:inline-flex;margin:0 0 16px;border:1px solid #636363;border-radius:4px}
+.case-switch button{font:inherit;font-size:14px;line-height:20px;color:#636363;background:#fff;
+  border:0;border-radius:3px;padding:5px 14px;cursor:pointer}
+.case-switch button+button{border-left:1px solid #636363;border-radius:0 3px 3px 0}
+.case-switch button[aria-pressed="true"]{background:#000;color:#fff}
+.case-switch button[data-case="solar"][aria-pressed="true"]{background:#a6761d;color:#000}
+.block{margin:0}
+.block figcaption{font-size:24px;line-height:30px;font-weight:560;margin:0 0 12px}
+.tabs{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:20px}
+.tabs>input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.tabs>label,.tab-link{font-size:14px;line-height:20px;color:#636363;cursor:pointer;
+  padding:10px 0 4px;text-decoration:none}
+.tabs>label:hover,.tab-link:hover{color:#000}
+.tab-link{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.tabs>input:checked+label{color:#000;text-decoration:underline;text-decoration-thickness:2px;
+  text-underline-offset:5px}
+.tabs>input:focus-visible+label{outline:2px solid #000;outline-offset:2px}
+.panel{display:none;order:-1;flex:0 0 100%;min-width:0}
 .t-chart:checked~.p-chart,.t-table:checked~.p-table,.t-sources:checked~.p-sources{display:block}
-.panel img{max-width:100%;height:auto;display:block}
-.note{font-size:.86rem;color:var(--muted);margin:8px 0 0;line-height:1.5}
-.p-sources{font-size:.9rem;overflow-wrap:anywhere}
-.p-sources ul{padding-left:20px;margin:4px 0 10px}
-.table-wrap{max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:6px}
-table{border-collapse:collapse;font-size:.82rem;width:100%}
-th,td{padding:5px 9px;border-bottom:1px solid #e8eeed;text-align:left;vertical-align:top}
-th{position:sticky;top:0;background:#f6f9f8;font-weight:600}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.takeaway{background:var(--teal-bg);border-left:4px solid var(--teal);padding:12px 16px;
-margin:8px 0 28px;border-radius:0 8px 8px 0}
-.takeaway p{margin:0}
-.takeaway-label{display:block;font-size:.72rem;font-weight:700;letter-spacing:.08em;
-text-transform:uppercase;color:var(--teal-dark)}
-.switch-group{margin:28px 0}
-.switch-group figure{margin:0}
-.case-switch{display:inline-flex;gap:2px;border:1px solid var(--line);border-radius:999px;
-padding:3px;margin:0 0 12px;background:#fff}
-.case-switch button{font:inherit;font-size:.86rem;font-weight:600;line-height:1.3;border:0;
-background:none;color:var(--muted);padding:5px 16px;border-radius:999px;cursor:pointer}
-.case-switch button:hover{color:var(--ink)}
-.case-switch button[data-case="wind"][aria-pressed="true"]{background:var(--teal);color:#fff}
-.case-switch button[data-case="solar"][aria-pressed="true"]{background:var(--amber);
-color:#2b2100}
-html:not(.js) .case-switch{display:none}
-html:not(.js) .switch-group figure+figure{margin-top:28px}
-.js .switch-group>[data-case]{display:none}
-.js .switch-group[data-show="wind"]>[data-case="wind"],
-.js .switch-group[data-show="solar"]>[data-case="solar"]{display:block}
-.switch-group .takeaway{margin-top:20px}
-/* data page */
-.chart-index{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;
-margin:0 0 16px}
-.data-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
-border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;
-text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
-.data-card:hover{color:inherit;border-color:#a9c4c0;box-shadow:0 6px 18px rgba(11,61,58,.08)}
-.data-card-title{font-weight:650;line-height:1.35}
-.data-card-text{font-size:.9rem;color:var(--muted);line-height:1.5}
-.data-card-meta{margin-top:auto;font-size:.82rem;font-weight:600;color:var(--teal-dark)}
-.files{max-height:none}
-.files table{font-size:.86rem}
-.files td:first-child{min-width:210px}
-.files code{background:none;padding:0;overflow-wrap:normal}
-/* dialog */
-.chart-dialog{width:min(800px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;
-border:1px solid var(--line);border-radius:12px;overflow:auto;color:var(--ink);
-box-shadow:0 24px 60px rgba(0,0,0,.28)}
-.chart-dialog::backdrop{background:rgba(8,32,30,.55)}
-.dlg-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;
-justify-content:space-between;gap:12px;padding:10px 16px;background:#fff;
-border-bottom:1px solid var(--line)}
-.dlg-page{font-size:.92rem;font-weight:600;text-decoration:none}
-.dlg-close{font:inherit;font-size:.9rem;font-weight:600;color:var(--ink);background:#fff;
-border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
-.dlg-body{padding:0 20px 12px}
-.dlg-body figure{margin:16px 0}
+svg.marks{display:block;width:100%;height:auto;font-variant-numeric:normal}
+svg.chart-wide{max-width:640px}
+svg.chart-narrow{display:none}
+svg.marks .dim{opacity:.16}
+.note{font-size:14px;line-height:20px;color:#636363;margin:8px 0 0;max-width:46em}
+.p-sources,.p-table{font-size:14px;line-height:20px}
+.p-sources{overflow-wrap:anywhere}
+.p-sources p{margin:8px 0}
+.p-sources ul{margin:0 0 8px}
+.table-wrap{overflow-x:auto;max-width:100%}
+table{border-collapse:collapse;font-variant-numeric:lining-nums tabular-nums}
+th,td{text-align:left;padding:4px 14px 4px 0;vertical-align:baseline;
+  border-bottom:1px solid #ebebeb;font-weight:400}
+thead th{color:#636363}
+td.num,th.num,.n{text-align:right}
+.schematic{display:block;width:100%;height:auto;font-size:13px}
+.schematic text{fill:#000}
+.schematic .axis-label{fill:#636363}
+.schematic .stamp{font-style:italic;fill:#636363}
+/* reference views */
+.ref{padding-top:48px;padding-bottom:72px}
+.ref h1{font-size:60px;line-height:63px;letter-spacing:-0.01em;margin:0 0 16px}
+.ref .intro{font-size:21px;line-height:30px;color:#636363;max-width:34em;margin:0 0 48px}
+.ref section{margin:0 0 56px}
+.ref section>h2{font-size:36px;line-height:40px;margin:0 0 24px}
+.ref section>p,.ref section>ul:not(.index){max-width:34em}
+.ref h3{font-size:21px;line-height:30px;margin:32px 0 4px}
+.ref h3 .ch-num{display:inline-block;margin:0 12px 0 0;font-size:21px;line-height:30px}
+.index{list-style:none;padding:0;margin:0;border-top:1px solid #ebebeb}
+.ix-row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;
+  padding:14px 0 12px;margin:0;border-bottom:1px solid #ebebeb}
+.ix-title{grid-column:1/span 5;margin:0}
+.ix-title a{font-weight:560}
+.ix-text{grid-column:1/span 5;margin:2px 0 0;font-size:14px;line-height:20px;color:#636363}
+.ix-files{grid-column:6/span 5;grid-row:1/span 2;list-style:none;padding:0;margin:0;
+  font-size:14px;line-height:20px}
+.ix-files li{margin:0 0 2px}
+.rows{color:#636363;white-space:nowrap}
+.ix-csv{grid-column:11/span 2;grid-row:1;justify-self:end;margin:0;font-size:14px;
+  line-height:24px}
+.files table{width:100%;font-size:14px;line-height:20px}
+.files td:first-child{width:32%}
+.chart-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 32px);
+  padding:20px 24px 24px;border:1px solid #636363;border-radius:4px}
+.chart-dialog::backdrop{background:rgba(255,255,255,.88)}
+.dlg-head{display:flex;justify-content:space-between;gap:16px;font-size:14px;margin:0 0 12px}
+.dlg-close{font:inherit;font-size:14px;background:#fff;border:1px solid #636363;
+  border-radius:4px;padding:3px 12px;cursor:pointer}
+.dlg-body .takeaway{margin-top:16px}
 /* footer */
-.site-footer{background:var(--brand);color:#cfe2df;margin-top:24px;font-size:.92rem;
-line-height:1.6}
-.footer-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;
-padding-top:44px;padding-bottom:28px}
-.site-footer h2{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;
-color:#fff;margin:0 0 12px}
-.site-footer ul{list-style:none;margin:0;padding:0}
-.site-footer li{margin:0 0 8px}
-.site-footer a{color:#fff}
-.site-footer a:hover{color:var(--amber)}
-.site-footer code{background:rgba(255,255,255,.1);color:#fff}
-.footer-base{display:flex;align-items:center;gap:10px;padding:16px 0 28px;
-border-top:1px solid rgba(255,255,255,.14);font-size:.84rem;color:#a9cdc8}
-.footer-base .logo{width:26px;height:26px}
-/* narrow screens */
-@media (max-width:860px){.cards,.steps{grid-template-columns:minmax(0,1fr)}
-.footer-grid{grid-template-columns:minmax(0,1fr);gap:24px}}
-@media (max-width:640px){body{font-size:16px}.container{padding-left:16px;padding-right:16px}
-.hero .container{padding-top:40px;padding-bottom:36px}
-.features,.chart-index{grid-template-columns:minmax(0,1fr)}
-.thumb{height:200px}.otp ul{columns:1}
-.files thead{display:none}
-.files table,.files tbody,.files tr,.files td{display:block}
-.files tr{padding:10px 12px;border-bottom:1px solid #e8eeed}
-.files td{border:0;padding:1px 0}
-.files td:first-child{min-width:0;font-weight:600}
-.files td.num{text-align:left}
-.files td.num::before{content:"Rows: ";color:var(--muted)}
-.pager{grid-template-columns:minmax(0,1fr)}.pager .next{grid-column:1}
-.content h2{font-size:1.32rem}}
-@media print{.site-header,.otp,.pager,.case-switch,.tabs label,.tab-link,.actions,
-.chart-dialog{display:none!important}.p-chart{display:block!important}
-.p-table,.p-sources{display:none!important}
-.js .switch-group>[data-case]{display:block}
-.site-footer{background:#fff;color:#000}
-.site-footer a,.site-footer h2{color:#000}}
+.site-footer{border-top:1px solid #ebebeb;padding:28px 0 48px;font-size:14px;line-height:20px;
+  color:#636363}
+.foot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}
+.foot-grid p{margin:0 0 8px}
+@media (max-width:1100px){.wrap{padding-left:32px;padding-right:32px}}
+@media (max-width:899px){
+  .hero-grid{grid-template-columns:minmax(0,1fr);row-gap:20px}
+  .hero h1,.subtitle,.hour,.plot-col,.readout,.lede,.answer{grid-column:1/-1}
+  .subtitle{margin:0 0 12px}
+  .hour{display:block}
+  .readout{margin-top:28px;max-width:34em}
+  .lede,.answer{max-width:34em;margin-top:0}
+  .chapter{display:block;margin:0 0 80px}
+  .chapter>.step{padding-bottom:0}
+  .figure-col{position:static;padding:8px 0 24px}
+  .masthead{position:static}
+  .ix-row{display:block}
+  .ix-files{margin-top:8px}
+  .ix-csv{margin-top:4px}
+  .foot-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:559px){
+  body{font-size:17px}
+  .wrap{padding-left:16px;padding-right:16px}
+  .masthead .wrap{flex-direction:column;gap:2px;padding-top:14px}
+  .masthead nav a{margin:0 24px 0 0}
+  .hero{padding-top:24px}
+  .hero h1,.ref h1{font-size:36px;line-height:40px}
+  .subtitle{font-size:18px;line-height:27px}
+  .live,.takeaway p{font-size:18px;line-height:28px}
+  .chapter>h2,.ref section>h2{font-size:28px;line-height:34px}
+  #plot{min-height:360px}
+  svg.chart-wide{display:none}
+  svg.chart-narrow{display:block;max-width:430px}
+  .files thead{display:none}
+  .files tr{display:block;padding:10px 0;border-bottom:1px solid #ebebeb}
+  .files td{display:block;border:0;padding:0;width:auto!important;text-align:left}
+  .files td.num::after{content:" rows"}
+  .chart-dialog{padding:16px}
+}
 """
 
-# Hash routes (#/route or #/route/<id>); an old in-page anchor (#<id>) opens the page that holds
-# it. Pages, the menu, the Wind | Solar switches and the chart dialog of the Data page.
-JS = """
+HERO_JS = r"""
 (function () {
-  var d = document, NAME = %(name)s, PAGES = %(pages)s;
-  var ROUTES = PAGES.map(function (p) { return p[0]; });
-  d.documentElement.className += " js";
-  function all(sel, root) {
-    return Array.prototype.slice.call((root || d).querySelectorAll(sel));
+  "use strict";
+  var data = document.getElementById("hour-data"), plot = document.getElementById("plot");
+  if (!data || !plot) return;
+  var D = JSON.parse(data.textContent);
+  var it = D.items;
+  var L = D.levels.map(Number);
+  var Q = D.levels.map(function (lv) { return Number(it["cal_q" + lv]); });
+  var Y = Number(it.y_realized), CS = Number(it.c_surplus), CK = Number(it.c_short);
+  var TH = Number(it.tau_hat);
+  var SNAP = 0.006;
+  var STOPS = [];
+  for (var k = 5; k <= 95; k++) { if (k / 100 !== TH) STOPS.push(k / 100); }
+  STOPS.push(TH);
+  STOPS.sort(function (a, b) { return a - b; });
+
+  /* costs.quantile_at: linear interpolation between the sorted quantiles, tau clipped to the
+     levels; a bid below zero is set to zero (simulate, D-46) */
+  function bidAt(t) {
+    var n = L.length;
+    t = Math.min(Math.max(t, L[0]), L[n - 1]);
+    var c = 0;
+    while (c < n && L[c] <= t) c++;
+    var i = Math.min(Math.max(c - 1, 0), n - 2);
+    var w = (t - L[i]) / (L[i + 1] - L[i]);
+    var b = Q[i] + w * (Q[i + 1] - Q[i]);
+    return b < 0 ? 0 : b;
   }
-  function parse(hash) {
-    var h = hash.replace(/^#/, "");
-    try { h = decodeURIComponent(h); } catch (e) { h = ""; }
-    if (h.charAt(0) === "/") {
-      var parts = h.slice(1).split("/");
-      return { route: parts[0] || ROUTES[0], anchor: parts.slice(1).join("/") };
+  /* costs.imbalance_cost per hour: c_surplus * (y - b)+ + c_short * (b - y)+ */
+  function costAt(b) { return CS * Math.max(Y - b, 0) + CK * Math.max(b - Y, 0); }
+  function fmt(x, d) {
+    var s = x.toFixed(d), neg = s.charAt(0) === "-";
+    if (neg) s = s.slice(1);
+    var p = s.split(".");
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (neg ? "−" : "") + p.join(".");
+  }
+
+  var live = document.getElementById("live");
+  var NS = "http://www.w3.org/2000/svg";
+  var state = {t: TH, drawn: false, width: 0};
+  var S = null;
+
+  function el(name, attrs, parent, text) {
+    var e = document.createElementNS(NS, name);
+    for (var a in attrs) e.setAttribute(a, attrs[a]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function set(e, attrs) { for (var a in attrs) e.setAttribute(a, attrs[a]); }
+  function tauLabel(parent, x, y, anchor, cls, value) {
+    /* tau-hat = value: italic tau, a spacing circumflex moved back over it */
+    var t = el("text", {x: x, y: y, "text-anchor": anchor, "class": cls}, parent);
+    el("tspan", {"font-style": "italic"}, t, "τ");
+    el("tspan", {dx: "-0.42em", dy: "-0.08em"}, t, "ˆ");
+    el("tspan", {dx: "0.05em", dy: "0.08em"}, t, " = " + value);
+    return t;
+  }
+
+  function draw() {
+    var W = Math.round(plot.clientWidth);
+    if (!W) return;
+    state.width = W;
+    var narrow = W < 520;
+    var H = narrow ? 360 : 470;
+    var m = {l: narrow ? 42 : 56, r: narrow ? 10 : 16, t: 30, b: narrow ? 92 : 98};
+    var x0 = m.l, x1 = W - m.r, yTop = m.t, yBot = H - m.b;
+    var lo = Math.floor(Math.min(Q[0], Y) / 500) * 500;
+    var hi = Math.ceil(Math.max(Q[Q.length - 1], Y) / 500) * 500;
+    function X(t) { return x0 + t * (x1 - x0); }
+    function V(v) { return yBot - (v - lo) / (hi - lo) * (yBot - yTop); }
+    var svg = el("svg", {width: W, height: H, viewBox: "0 0 " + W + " " + H,
+                         "aria-hidden": "true", "data-x0": x0, "data-x1": x1});
+    plot.textContent = "";
+    plot.appendChild(svg);  /* in the page first, so its labels can be measured */
+    var anim = state.drawn ? "" : " draw";
+
+    for (var v = Math.ceil(lo / 1000) * 1000; v <= hi; v += 1000) {
+      el("line", {x1: x0, x2: x1, y1: V(v), y2: V(v), "class": "grid"}, svg);
+      el("text", {x: x0 - 8, y: V(v) + 4, "text-anchor": "end", "class": "tick"}, svg, fmt(v, 0));
     }
-    var el = h && d.getElementById(h), page = el && el.closest(".page");
-    if (page) return { route: page.getAttribute("data-route"), anchor: h };
-    return { route: ROUTES[0], anchor: "" };
+    el("text", {x: x0 - 8, y: yTop - 14, "text-anchor": "end", "class": "tick"}, svg, "MWh");
+    el("line", {x1: x0, x2: x1, y1: yBot, y2: yBot, "class": "axis"}, svg);
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (t) {
+      el("line", {x1: X(t), x2: X(t), y1: yBot, y2: yBot + 5, "class": "axis"}, svg);
+      el("text", {x: X(t), y: yBot + 19, "text-anchor": t === 0 ? "start" : (t === 1 ? "end" : "middle"),
+                  "class": "tick"}, svg, String(t));
+    });
+    var title = el("text", {x: X(1), y: yBot + 38, "text-anchor": "end", "class": "lab-g"}, svg,
+                   "Quantile level ");
+    el("tspan", {"font-style": "italic"}, title, "τ");
+
+    /* the two mean costs cut the axis at tau-hat; a label that would meet the other one moves
+       to a second line */
+    var yb = yBot + 52, gapPx = 2;
+    el("rect", {x: X(0), y: yb, width: Math.max(X(TH) - X(0) - gapPx, 0), height: 6,
+                "class": "share"}, svg);
+    el("rect", {x: X(TH) + gapPx, y: yb, width: Math.max(X(1) - X(TH) - gapPx, 0), height: 6,
+                "class": "share"}, svg);
+    el("line", {x1: X(TH), x2: X(TH), y1: yb - 4, y2: yb + 10, "class": "cut-tick"}, svg);
+    var left = el("text", {x: X(0), y: yb + 26, "text-anchor": "start", "class": "lab"}, svg,
+                  "too much " + fmt(Number(it.mean_c_surplus_window), 2) + " TL/MWh");
+    var right = el("text", {x: X(1), y: yb + 26, "text-anchor": "end", "class": "lab"}, svg,
+                   "too little " + fmt(Number(it.mean_c_short_window), 2) + " TL/MWh");
+    var bottom = yb + 26;
+    if (X(0) + left.getComputedTextLength() + 16 > X(1) - right.getComputedTextLength()) {
+      bottom = yb + 46;
+      right.setAttribute("y", bottom);
+    }
+    H = bottom + 10;
+    set(svg, {height: H, viewBox: "0 0 " + W + " " + H});
+
+    /* tau-hat guide from the cut up to the curve */
+    var bTH = bidAt(TH), b50 = bidAt(0.5);
+    el("line", {x1: X(TH), x2: X(TH), y1: yb - 4, y2: V(bTH), "class": "cut"}, svg);
+
+    /* the forecast: 19 quantiles joined by straight lines (the interpolation of the bid) */
+    var pts = L.map(function (l, i) { return X(l) + "," + V(Q[i]); }).join(" ");
+    el("polyline", {points: pts, "class": "curve"}, svg);
+    L.forEach(function (l, i) { el("circle", {cx: X(l), cy: V(Q[i]), r: 2.4, "class": "lvl"}, svg); });
+    el("circle", {cx: X(0.5), cy: V(b50), r: 5, "class": "median"}, svg);
+    el("circle", {cx: X(TH), cy: V(bTH), r: 5, "class": "ruledot"}, svg);
+    /* layers: the lines of the bid under the labels, the handle on top */
+    var lines = el("g", {}, svg);
+
+    /* what happened */
+    el("line", {x1: x0, x2: x1, y1: V(Y), y2: V(Y), "class": "realized" + anim,
+                style: "--len:" + (x1 - x0)}, svg);
+    el("text", {x: x0 + 2, y: V(Y) - 9, "text-anchor": "start", "class": "lab after" + anim}, svg,
+       "Generation came in at " + fmt(Y, 1) + " MWh");
+    tauLabel(svg, X(TH) - 7, yBot - 10, "end", "lab", fmt(TH, 3));
+    el("text", {x: X(0.5) + 4, y: V(b50) + 22, "text-anchor": "start", "class": "lab-g"}, svg,
+       "median of this forecast");
+
+    var g = el("g", {}, svg);
+    S = {svg: svg, X: X, V: V, x0: x0, x1: x1, yBot: yBot, narrow: narrow,
+         stem: el("line", {"class": "stem"}, lines),
+         bidline: el("line", {"class": "bidline"}, lines),
+         gap: el("line", {"class": "gap after" + anim}, lines),
+         gapText: el("text", {"class": "lab-g after" + anim, "text-anchor": "start"}, g),
+         ring: el("circle", {r: 12, "class": "ring"}, g),
+         handle: el("circle", {r: 7, "class": "handle"}, g),
+         thumb: el("path", {"class": "thumb"}, g)};
+    var hit = el("rect", {x: x0, y: yTop - 10, width: x1 - x0, height: yBot - yTop + 10,
+                          "class": "hit"}, svg);
+    hit.addEventListener("pointerdown", down);
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerup", up);
+    hit.addEventListener("pointercancel", up);
+    state.drawn = true;
+    update(state.t);
+    document.documentElement.setAttribute("data-hero", "ready");
   }
-  function setCase(group, kind) {
-    group.setAttribute("data-show", kind);
-    all(".case-switch button", group).forEach(function (b) {
+
+  function out(name, text) { live.querySelector('[data-out="' + name + '"]').textContent = text; }
+
+  function update(t) {
+    state.t = t;
+    var b = bidAt(t), c = costAt(b), surplus = Y > b, gap = Math.abs(Y - b);
+    var x = S.X(t), yb = S.V(b), yr = S.V(Y);
+    set(S.stem, {x1: x, x2: x, y1: S.yBot, y2: yb});
+    set(S.bidline, {x1: S.x0, x2: x, y1: yb, y2: yb});
+    set(S.gap, {x1: x, x2: x, y1: yb + (surplus ? -9 : 9), y2: yr});
+    S.gap.style.display = Math.abs(yr - yb) > 14 ? "" : "none";
+    /* gap label right of the gap, else left of it, else shorter; never outside the plot */
+    var texts = [fmt(gap, 1) + " MWh " + (surplus ? "beyond the bid" : "short of the bid"),
+                 fmt(gap, 1) + " MWh"];
+    var placed = false;
+    for (var j = 0; j < texts.length && !placed; j++) {
+      S.gapText.textContent = texts[j];
+      var len = S.gapText.getComputedTextLength();
+      if (x + 10 + len <= S.x1) { set(S.gapText, {x: x + 10, "text-anchor": "start"}); placed = true; }
+      else if (x - 10 - len >= S.x0) { set(S.gapText, {x: x - 10, "text-anchor": "end"}); placed = true; }
+    }
+    S.gapText.setAttribute("y", (yb + yr) / 2 + 5);
+    S.gapText.style.display = placed && Math.abs(yr - yb) > 24 ? "" : "none";
+    set(S.handle, {cx: x, cy: yb});
+    set(S.ring, {cx: x, cy: yb});
+    /* slider thumb on the tau axis: a bar with a notch either side */
+    set(S.thumb, {d: "M" + (x - 9) + "," + (S.yBot - 4) + "h18v8h-18z" +
+                     "M" + (x - 14) + "," + S.yBot + "l4,-4v8z" +
+                     "M" + (x + 14) + "," + S.yBot + "l-4,-4v8z"});
+    S.handle.setAttribute("class", "handle" + (t === TH ? " at-rule" : (t === 0.5 ? " at-median" : "")));
+
+    live.setAttribute("data-tau", String(t));
+    live.setAttribute("data-bid", String(b));
+    live.setAttribute("data-cost", String(c));
+    out("tau", fmt(t, 3));
+    out("bid", fmt(b, 1));
+    out("gap", fmt(gap, 1));
+    out("side", surplus ? "more" : "less");
+    out("each", surplus ? "beyond" : "short of");
+    out("price", fmt(surplus ? CS : CK, 2));
+    out("cost", fmt(c, 2));
+    plot.setAttribute("aria-valuenow", String(t));
+    plot.setAttribute("aria-valuetext", "tau " + fmt(t, 3) + ", bid " + fmt(b, 1) +
+                      " MWh, cost " + fmt(c, 2) + " TL");
+  }
+
+  function snap(t) {
+    if (Math.abs(t - TH) < SNAP) return TH;
+    return Math.min(Math.max(Math.round(t * 100), 5), 95) / 100;
+  }
+  function tauAt(clientX) {
+    var r = S.svg.getBoundingClientRect();
+    return snap((clientX - r.left - S.x0) / (S.x1 - S.x0));
+  }
+  var dragging = false;
+  function down(e) {
+    dragging = true;
+    try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    plot.focus({preventScroll: true});
+    update(tauAt(e.clientX));
+  }
+  function move(e) { if (dragging) update(tauAt(e.clientX)); }
+  function up() { dragging = false; }
+
+  function step(n) {
+    var i = STOPS.indexOf(state.t);
+    if (i < 0) i = STOPS.indexOf(snap(state.t));
+    update(STOPS[Math.min(Math.max(i + n, 0), STOPS.length - 1)]);
+  }
+  plot.addEventListener("keydown", function (e) {
+    var keys = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10};
+    if (e.key in keys) step(keys[e.key]);
+    else if (e.key === "Home") update(STOPS[0]);
+    else if (e.key === "End") update(STOPS[STOPS.length - 1]);
+    else return;
+    e.preventDefault();
+  });
+
+  plot.setAttribute("role", "slider");
+  plot.setAttribute("tabindex", "0");
+  plot.setAttribute("aria-label", "Quantile level of the bid");
+  plot.setAttribute("aria-valuemin", String(STOPS[0]));
+  plot.setAttribute("aria-valuemax", String(STOPS[STOPS.length - 1]));
+  plot.setAttribute("aria-describedby", "live");
+  draw();
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      var w = Math.round(plot.clientWidth);
+      if (w && w !== state.width) draw();
+    }).observe(plot);
+  }
+})();
+"""
+
+SITE_JS = r"""
+(function () {
+  "use strict";
+  var d = document, NAME = %(name)s, VIEWS = %(views)s, ALIASES = %(aliases)s;
+  d.documentElement.classList.add("js");
+  function all(sel, root) { return Array.prototype.slice.call((root || d).querySelectorAll(sel)); }
+  var current = "story";
+  function viewOf(el) { var v = el.closest(".view"); return v ? v.getAttribute("data-route") : current; }
+  function parse(hash) {
+    var h = (hash || "").replace(/^#/, "");
+    try { h = decodeURIComponent(h); } catch (e) { h = ""; }
+    if (h.charAt(0) !== "/") {
+      var el = h && d.getElementById(h);
+      return el ? {view: viewOf(el), id: h} : {view: "story", id: ""};
+    }
+    var parts = h.slice(1).split("/"), name = parts[0], id = parts.slice(1).join("/");
+    if (name === "") return {view: "story", id: ""};
+    if (VIEWS.hasOwnProperty(name)) return {view: name, id: id};
+    if (ALIASES.hasOwnProperty(name)) return {view: "story", id: id || ALIASES[name]};
+    return {view: "story", id: ""};
+  }
+  function setCase(chapter, kind) {
+    chapter.setAttribute("data-show", kind);
+    fitSticky();
+    all(".case-switch button", chapter).forEach(function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-case") === kind ? "true" : "false");
     });
+    highlight(chapter);
   }
-  function setMenu(open) {
-    var h = d.querySelector(".site-header"), b = d.querySelector(".menu-button");
-    h.classList.toggle("nav-open", open);
-    b.setAttribute("aria-expanded", open ? "true" : "false");
+
+  /* the marks a takeaway speaks about stay, the others are dimmed (wide screens only) */
+  var wide = window.matchMedia ? window.matchMedia("(min-width: 900px)") : {matches: false};
+  function shown(el) { return !!el && el.getClientRects().length > 0; }
+  function highlight(chapter) {
+    var step = chapter.getAttribute("data-active") || "1", groups = [];
+    all('.takeaway[data-step="' + step + '"]', chapter).filter(shown).forEach(function (t) {
+      groups = groups.concat(JSON.parse(t.getAttribute("data-focus") || "[]"));
+    });
+    var on = wide.matches && groups.length > 0;
+    all("svg.marks .role-mark > [aria-label]", chapter).forEach(function (m) {
+      var label = m.getAttribute("aria-label");
+      var keep = !on || label.indexOf("v: ") === 0 || groups.some(function (g) {
+        return g.every(function (f) { return label.indexOf(f) >= 0; });
+      });
+      m.classList.toggle("dim", !keep);
+    });
   }
-  function show() {
-    var r = parse(location.hash);
-    if (ROUTES.indexOf(r.route) < 0) r = { route: ROUTES[0], anchor: "" };
-    all(".page").forEach(function (p) {
-      p.classList.toggle("is-active", p.getAttribute("data-route") === r.route);
+  /* On wide screens the figure column sticks 80 px below the top of the window; one taller
+     than the window sticks by its bottom edge instead, so all of it can be read without a
+     scroll bar of its own. The last step gets the room below it that keeps the figure in place
+     while that step is read in the middle of the window. */
+  function fitSticky() {
+    all(".chapter").forEach(function (ch) {
+      var col = ch.querySelector(".figure-col"), steps = all(":scope > [data-step]", ch);
+      var last = steps.length ? steps[steps.length - 1].getAttribute("data-step") : "";
+      steps.forEach(function (s) { s.style.paddingBottom = ""; });
+      if (!col) return;
+      col.style.top = "";
+      if (!wide.matches) return;
+      var vh = window.innerHeight, h = col.offsetHeight, top = 80;
+      if (h > vh - 96) { top = vh - h - 16; col.style.top = top + "px"; }
+      steps.forEach(function (s) {
+        if (s.getAttribute("data-step") !== last || !shown(s)) return;
+        var need = top + h - (vh / 2 + s.offsetHeight / 2);
+        if (need > 0) s.style.paddingBottom = Math.ceil(need) + "px";
+      });
     });
-    all(".menu a").forEach(function (a) {
-      if (a.getAttribute("data-route") === r.route) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
+  }
+  /* the step being read: the last one whose top has passed 55% of the window height (the
+     lower edge of the band the observer watches, so every change of it is reported) */
+  function activeStep(chapter) {
+    var line = window.innerHeight * 0.55, act = "1";
+    all(":scope > [data-step]", chapter).filter(shown).forEach(function (s) {
+      if (s.getBoundingClientRect().top <= line) act = s.getAttribute("data-step");
     });
-    var label = PAGES[ROUTES.indexOf(r.route)][1];
-    d.title = r.route === ROUTES[0] ? NAME : label + " \\u00b7 " + NAME;
-    setMenu(false);
-    var target = r.anchor && d.getElementById(r.anchor);
-    if (target && target.closest(".page.is-active")) {
-      var fig = target.closest("figure[data-case]");
-      var group = fig && fig.closest(".switch-group");
-      if (group) setCase(group, fig.getAttribute("data-case"));
-      target.scrollIntoView();
-    } else {
-      window.scrollTo(0, 0);
+    return act;
+  }
+  function follow(chapter) {
+    chapter.setAttribute("data-active", activeStep(chapter));
+    highlight(chapter);
+  }
+  /* after a change of the layout (window size, fonts): room, sticky top and active steps */
+  function refresh() {
+    fitSticky();
+    all(".chapter").forEach(follow);
+  }
+  function watchSteps() {
+    if (!("IntersectionObserver" in window)) return;
+    function seen(entries) {
+      var chapters = [];
+      entries.forEach(function (e) {
+        var c = e.target.closest(".chapter");
+        if (chapters.indexOf(c) < 0) chapters.push(c);
+      });
+      chapters.forEach(follow);
+    }
+    /* the document as root: the band then also holds in a frame (an implicit root is the
+       window of the top page, and there the margin of a frame from another origin is ignored) */
+    var io, band = "-45% 0px -45% 0px";
+    try { io = new IntersectionObserver(seen, {root: d, rootMargin: band}); }
+    catch (e) { io = new IntersectionObserver(seen, {rootMargin: band}); }
+    all(".chapter > [data-step]").forEach(function (s) { io.observe(s); });
+    if (wide.addEventListener) {
+      wide.addEventListener("change", refresh);
     }
   }
-  function openBlock(uid, href) {
-    var dlg = d.getElementById("chart-dialog"), fig = d.getElementById("fig-" + uid);
+
+  var dlg = null;
+  function closeDialog() { if (dlg && dlg.open) dlg.close(); }
+  function openBlock(uid) {
+    var fig = d.getElementById("fig-" + uid);
     if (!dlg || !dlg.showModal || !fig) return false;
     var body = dlg.querySelector(".dlg-body"), parts = [fig];
     var tk = fig.getAttribute("data-takeaway");
     if (tk && d.getElementById(tk)) parts.push(d.getElementById(tk));
-    body.innerHTML = "";
+    body.textContent = "";
     parts.forEach(function (el) {
       var c = el.cloneNode(true);
       [c].concat(all("[id]", c)).forEach(function (n) { if (n.id) n.id += "-dlg"; });
       all("label[for]", c).forEach(function (n) { n.htmlFor += "-dlg"; });
       all("input[name]", c).forEach(function (n) { n.name += "-dlg"; });
+      all(".dim", c).forEach(function (n) { n.classList.remove("dim"); });
+      c.removeAttribute("data-step");
       body.appendChild(c);
     });
-    dlg.querySelector(".dlg-page").setAttribute("href", href);
+    dlg.querySelector(".dlg-page").setAttribute("href", "#/story/fig-" + uid);
     dlg.showModal();
     return true;
   }
-  d.addEventListener("DOMContentLoaded", function () {
+
+  function show(initial) {
+    closeDialog();
+    var r = parse(location.hash);
+    current = r.view;
+    Object.keys(VIEWS).forEach(function (name) {
+      d.getElementById("view-" + name).hidden = name !== r.view;
+    });
+    all(".masthead nav a").forEach(function (a) {
+      if (a.getAttribute("data-route") === r.view) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    d.title = r.view === "story" ? NAME : VIEWS[r.view] + " – " + NAME;
+    var target = r.id && d.getElementById(r.id);
+    if (target && viewOf(target) === r.view) {
+      var fig = target.closest("figure[data-case]"), chapter = fig && fig.closest("[data-show]");
+      if (chapter) setCase(chapter, fig.getAttribute("data-case"));
+      target.scrollIntoView();
+    } else if (!initial) {
+      window.scrollTo(0, 0);
+      var h1 = d.querySelector("#view-" + r.view + " h1");
+      if (h1) h1.focus({preventScroll: true});
+    }
+  }
+
+  function start() {
+    dlg = d.getElementById("chart-dialog");
     all(".case-switch button").forEach(function (b) {
-      b.addEventListener("click", function () {
-        setCase(b.closest(".switch-group"), b.getAttribute("data-case"));
-      });
+      b.addEventListener("click", function () { setCase(b.closest("[data-show]"), b.getAttribute("data-case")); });
     });
-    var mb = d.querySelector(".menu-button");
-    mb.addEventListener("click", function () {
-      setMenu(mb.getAttribute("aria-expanded") !== "true");
+    all("a[data-open]").forEach(function (a) {
+      a.addEventListener("click", function (e) { if (openBlock(a.getAttribute("data-open"))) e.preventDefault(); });
     });
-    d.addEventListener("keydown", function (e) { if (e.key === "Escape") setMenu(false); });
-    all("a.data-card").forEach(function (a) {
-      a.addEventListener("click", function (e) {
-        if (openBlock(a.getAttribute("data-open"), a.getAttribute("href"))) e.preventDefault();
-      });
-    });
-    var dlg = d.getElementById("chart-dialog");
     dlg.querySelector(".dlg-close").addEventListener("click", function () { dlg.close(); });
     dlg.querySelector(".dlg-page").addEventListener("click", function () { dlg.close(); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener("close", function () { dlg.querySelector(".dlg-body").innerHTML = ""; });
+    dlg.addEventListener("close", function () { dlg.querySelector(".dlg-body").textContent = ""; });
     all('a[href^="#/"]').forEach(function (a) {
-      a.addEventListener("click", function () {
-        if (a.getAttribute("href") === location.hash) show();
-      });
+      a.addEventListener("click", function () { if (a.getAttribute("href") === location.hash) show(false); });
     });
-    show();
-  });
-  window.addEventListener("hashchange", show);
+    window.addEventListener("hashchange", function () { show(false); });
+    fitSticky();
+    show(true);
+    watchSteps();
+    all(".chapter").forEach(follow);
+    window.addEventListener("resize", refresh);
+    window.addEventListener("load", refresh);
+    if (d.fonts && d.fonts.ready) d.fonts.ready.then(refresh);
+  }
+  if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", start); else start();
 })();
 """
 
 
+def route_href(route: str) -> str:
+    return "#/" if route == "story" else f"#/{route}"
+
+
 def header_html(site: Site) -> str:
-    items = "".join(f'<li><a href="#/{p.route}" data-route="{p.route}">'
-                    f"{html.escape(p.label)}</a></li>" for p in site.pages)
-    home = site.pages[0].route
-    return (
-        '<header class="site-header"><div class="container bar">'
-        f'<a class="brand" href="#/{home}">{LOGO}<span class="brand-text">'
-        f'<span class="brand-name">{html.escape(site.name)}</span>'
-        f'<span class="brand-sub">{html.escape(site.tagline)}</span></span></a>'
-        '<button type="button" class="menu-button" aria-expanded="false" '
-        'aria-controls="site-nav"><span class="menu-icon" aria-hidden="true"></span>Menu'
-        "</button>"
-        f'<nav class="site-nav" id="site-nav" aria-label="Main"><ul class="menu">{items}</ul>'
-        "</nav></div></header>")
+    links = []
+    for v in site.views:  # the story is the current view until the script says otherwise
+        current = ' aria-current="page"' if v.route == "story" else ""
+        links.append(f'<a href="{route_href(v.route)}" data-route="{v.route}"{current}>'
+                     f"{html.escape(v.label)}</a>")
+    links = "".join(links)
+    return ('<a class="skip" href="#main">Skip to the text</a>'
+            '<header class="masthead"><div class="wrap">'
+            f'<a class="site-name" href="#/">{html.escape(site.name)}</a>'
+            f'<nav aria-label="Site">{links}</nav></div></header>')
 
 
-def sections_html(page: SitePage) -> str:
-    return "".join(f'<section id="{s.sid}"><h2>{html.escape(s.title)}</h2>'
-                   f'{"".join(s.parts)}</section>' for s in page.sections)
+def story_html(site: Site, root: Path) -> str:
+    v = site.view("story")
+    if not any(isinstance(p, Marker) and p.name == "HERO" for p in v.head):
+        raise ValueError("content.md: the story needs a [HERO] marker")
+    top = hero.hero_html(v.h1, v.subtitle, v.note, v.intro, v.answer, root)
+    chapters = "".join(v.html[s.sid] for s in v.sections)
+    return (f'<section class="view" id="view-story" data-route="story">{top}'
+            f'<div class="wrap story">{chapters}</div></section>')
 
 
-def home_html(page: SitePage) -> str:
-    head = (f'<p class="kicker">{page.kicker}</p>' if page.kicker else "")
-    head += f"<h1>{page.h1}</h1>"
-    head += f'<p class="subtitle">{page.subtitle}</p>' if page.subtitle else ""
-    head += f'<p class="intro">{page.intro}</p>' if page.intro else ""
-    return (f'<section class="page page-home" id="page-{page.route}" data-route="{page.route}">'
-            f'<div class="hero"><div class="container"><div class="hero-text">{head}'
-            f'{"".join(page.head)}</div>{HERO_ART}</div></div>'
-            f'<div class="container home-body">{sections_html(page)}</div></section>')
-
-
-def inner_html(site: Site, i: int) -> str:
-    page = site.pages[i]
-    home = site.pages[0]
-    crumbs = (f'<nav class="crumbs" aria-label="Breadcrumb"><a href="#/{home.route}">'
-              f'{html.escape(home.label)}</a><span aria-hidden="true">›</span>'
-              f'<span aria-current="page">{html.escape(page.label)}</span></nav>')
-    h1 = page.h1 or html.escape(page.label)
-    intro = f'<p class="page-intro">{page.intro}</p>' if page.intro else ""
-    toc = "".join(f'<li><a href="#/{page.route}/{s.sid}">{html.escape(s.title)}</a></li>'
-                  for s in page.sections)
-    pager = ""
-    if i > 0:
-        prev = site.pages[i - 1]
-        pager += (f'<a class="prev" href="#/{prev.route}"><small>← Previous</small>'
-                  f"{html.escape(prev.label)}</a>")
-    if i + 1 < len(site.pages):
-        nxt = site.pages[i + 1]
-        pager += (f'<a class="next" href="#/{nxt.route}"><small>Next →</small>'
-                  f"{html.escape(nxt.label)}</a>")
-    return (f'<section class="page" id="page-{page.route}" data-route="{page.route}">'
-            f'<div class="page-head"><div class="container">{crumbs}<h1>{h1}</h1>{intro}'
-            '</div></div><div class="container page-body">'
-            f'<div class="content">{"".join(page.head)}{sections_html(page)}'
-            f'<nav class="pager" aria-label="Pages">{pager}</nav></div>'
-            f'<aside class="otp" aria-label="On this page"><p class="otp-title">On this page</p>'
-            f"<ul>{toc}</ul></aside></div></section>")
+def reference_html(v: View) -> str:
+    intro = f'<p class="intro">{v.intro}</p>' if v.intro else ""
+    return (f'<section class="view" id="view-{v.route}" data-route="{v.route}">'
+            f'<div class="wrap ref"><h1 tabindex="-1">{html.escape(v.label)}</h1>{intro}'
+            f'{"".join(section_html(s) for s in v.sections)}</div></section>')
 
 
 def footer_html(site: Site) -> str:
-    cols = "".join(f'<div><h2>{html.escape(s.title)}</h2><ul>'
-                   f'{"".join(f"<li>{p}</li>" for p in s.parts)}</ul></div>'
-                   for s in site.footer)
-    return (f'<footer class="site-footer"><div class="container footer-grid">{cols}</div>'
-            f'<div class="container"><div class="footer-base">{LOGO}<span>'
-            f"{html.escape(site.name)} · {html.escape(site.tagline)}</span></div></div>"
-            "</footer>")
+    paras = "".join(f"<p>{p}</p>" for p in site.footer)
+    return f'<footer class="site-footer"><div class="wrap foot-grid">{paras}</div></footer>'
 
 
 DIALOG = ('<dialog id="chart-dialog" class="chart-dialog" aria-label="Chart with its table, '
-          'sources and CSV"><div class="dlg-head"><a class="dlg-page" href="#/data">Show on its '
-          'page →</a><button type="button" class="dlg-close" autofocus>Close</button></div>'
+          'sources and CSV"><div class="dlg-head"><a class="dlg-page" href="#/">Show it in the '
+          'story</a><button type="button" class="dlg-close" autofocus>Close</button></div>'
           '<div class="dlg-body"></div></dialog>')
 
 
-def render(site: Site) -> str:
-    pages = [home_html(site.pages[0])]
-    pages += [inner_html(site, i) for i in range(1, len(site.pages))]
-    script = JS % {"name": json.dumps(site.name, ensure_ascii=False),
-                   "pages": json.dumps([[p.route, p.label] for p in site.pages],
-                                       ensure_ascii=False)}
+def render(site: Site, root: Path) -> str:
+    alias_ids = {}
+    for name, number in ALIASES.items():
+        secs = [s for s in site.view("story").sections if s.number == str(number)]
+        alias_ids[name] = secs[0].sid if secs else ""
+    script = (SITE_JS.replace("%(name)s", json.dumps(site.name, ensure_ascii=False))
+              .replace("%(views)s", json.dumps({v.route: v.label for v in site.views},
+                                               ensure_ascii=False))
+              .replace("%(aliases)s", json.dumps(alias_ids)))
+    views = story_html(site, root) + "".join(reference_html(v) for v in site.views[1:])
     return html_hats(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{html.escape(site.name)}</title>\n<style>{CSS}</style>\n"
-        f"<script>{script}</script>\n</head>\n<body>\n"
-        f"{header_html(site)}\n<main>{''.join(pages)}</main>\n{footer_html(site)}\n"
-        f"{DIALOG}\n</body>\n</html>\n")
+        f"<title>{html.escape(site.name)}</title>\n"
+        f"<style>\n{hero.font_faces(root)}\n{CSS}</style>\n</head>\n<body>\n"
+        f'{header_html(site)}\n<main id="main">{views}</main>\n{footer_html(site)}\n'
+        f"{DIALOG}\n"
+        f'<script type="application/json" id="hour-data">{hero.hour_data(root)}</script>\n'
+        f"<script>{HERO_JS}{script}</script>\n</body>\n</html>\n")
 
 
 def check_ids(page: str) -> None:
@@ -1430,9 +1646,8 @@ def build(root: Path = ROOT, content: Path = CONTENT) -> str:
     keys = content_keys(text)
     values = ph.resolve_all(keys, root)
     site = parse(text, values)
-    resolve_charts(site, values, root)
-    resolve_rest(site, keys, root)
-    out = render(site)
+    resolve(site, values, keys, root)
+    out = render(site, root)
     check_ids(out)
     return out
 
