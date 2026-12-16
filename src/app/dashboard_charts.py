@@ -217,8 +217,9 @@ def totals_chart(totals: pd.DataFrame) -> alt.Chart:
     return alt.Chart(d).mark_bar(strokeWidth=1.2).encode(
         y=alt.Y("bid:N", sort=names, title=None, axis=alt.Axis(labelLimit=320)),
         yOffset=alt.YOffset("period:N", sort=PERIOD_DOMAIN),
+        # five ticks: with the default count the last two labels touch at narrow widths
         x=alt.X("total_cost_million_tl:Q", title="Total imbalance cost (million TL)",
-                axis=alt.Axis(format=",.0f")),
+                axis=alt.Axis(format=",.0f", tickCount=5)),
         color=alt.Color("bid:N", sort=names, legend=None,
                         scale=alt.Scale(domain=names, range=[ARM_COLORS[a] for a in arms])),
         stroke=alt.Stroke("bid:N", sort=names, legend=None,

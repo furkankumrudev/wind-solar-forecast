@@ -7,6 +7,7 @@ A copy of the page gets one extra script that, after the page has loaded, visits
 - horizontal overflow (document wider than the window) with the Chart, Table and Sources tabs
   of every block open, and with every Wind | Solar switch on solar, and the elements that
   stick out;
+- per Wind | Solar switch: the text of the takeaways shown with solar and with wind;
 - the menu: shown or folded behind the 'Menu' button, and after a click on the button;
 - the Data page: a click on a chart card opens the dialog with the chart block.
 
@@ -55,6 +56,12 @@ window.addEventListener("load", function () { setTimeout(function () {
   function overflow() {
     return {scroll: de.scrollWidth, client: de.clientWidth, wide: offenders()};
   }
+  function takeaways(g) {  // shown takeaways of a switch: inside it or right after it
+    var boxes = all(":scope > .takeaway", g), next = g.nextElementSibling;
+    if (next && next.classList.contains("takeaway")) boxes.push(next);
+    return boxes.filter(shown).map(function (t) {
+      return t.querySelector("p").textContent.replace(/\s+/g, " ").trim(); });
+  }
   var routes = all(".site-nav a[data-route]").map(function (a) {
     return a.getAttribute("data-route"); });
   out.menu_routes = routes;
@@ -82,10 +89,13 @@ window.addEventListener("load", function () { setTimeout(function () {
       return shown(g.querySelector('figure[data-case="solar"]')) &&
         !shown(g.querySelector('figure[data-case="wind"]')); }).length;
     res.overflow.solar = overflow();
+    var texts = groups.map(function (g) { return {id: g.id, solar: takeaways(g)}; });
     groups.forEach(function (g) {
       var b = g.querySelector('.case-switch button[data-case="wind"]');
       if (b) b.click();
     });
+    groups.forEach(function (g, k) { texts[k].wind = takeaways(g); });
+    res.switch_takeaways = texts;
     out.routes[r] = res;
   });
   go("#/" + routes[0]);
@@ -153,15 +163,23 @@ def wrapper(src: str, width: int, height: int) -> str:
 
 def headless(exe: str, tmp: Path, src: str, width: int, height: int,
              extra: list[str]) -> subprocess.CompletedProcess[str]:
-    """Open `src` (a file in `tmp`, with its #route) in an iframe of width x height."""
+    """Open `src` (a file in `tmp`, with its #route) in an iframe of width x height. Headless
+    Edge now and then does not exit: after 60 s it is stopped and run once more with a new
+    profile."""
     outer = tmp / "wrapper.html"
     outer.write_text(wrapper(src, width, height), encoding="utf-8")
-    cmd = [exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-           "--no-default-browser-check", f"--user-data-dir={tmp / 'profile'}",
-           f"--window-size={max(width, 500) + 40},{height + 40}",
-           "--virtual-time-budget=5000", *extra, outer.as_uri()]
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=120, check=False)
+    for attempt in (1, 2):
+        cmd = [exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+               "--no-default-browser-check", f"--user-data-dir={tmp / f'profile{attempt}'}",
+               f"--window-size={max(width, 500) + 40},{height + 40}",
+               "--virtual-time-budget=5000", *extra, outer.as_uri()]
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=60, check=False)
+        except subprocess.TimeoutExpired:
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
 
 
 def find_browser(exe: str | None) -> str:

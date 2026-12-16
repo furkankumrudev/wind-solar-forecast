@@ -49,7 +49,7 @@ How τ̂ turns the forecast of one hour into a bid, and what that bid cost.
 How often the outcome fell below each forecast quantile, before and after calibration.
 
 [FEATURED results what-did-not-work-solar] What did not work: solar
-Why the solar case did not follow the wind result, and what the post-hoc diagnostics show.
+How the solar case differed from the wind result, and what the post-hoc diagnostics show.
 
 === problem | The problem
 
@@ -85,6 +85,8 @@ Solar title: Forecast error by method (solar)
 
 [TAKEAWAY] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_wind_2026} MWh, {pinball.lgbm_b_vs_best_baseline_2026} lower than the best wind baseline.
 
+[TAKEAWAY SOLAR] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_solar_2026} MWh, {pinball.lgbm_b_vs_best_baseline_solar_2026} lower than the best solar baseline.
+
 ## 4. Calibration: making the probabilities honest
 
 A forecast range is only useful if its probabilities are right: an 80% range should contain the outcome in about 80% of hours. The raw model ranges were too narrow. Each quantile was corrected with conformal calibration, using recent forecast errors in a rolling window for wind and the same season of the previous year for solar. The calibration windows were frozen before the 2026 test.
@@ -117,6 +119,8 @@ Title: Total imbalance cost of the five bids (wind)
 Solar title: Total imbalance cost of the five bids (solar)
 
 [TAKEAWAY] {decomposition.wind_2026}
+
+[TAKEAWAY SOLAR] {decomposition.solar_2026}
 
 ## 7. What did not work: solar
 
@@ -164,14 +168,14 @@ Author: Furkan Kumru (25058604). Advisor: Doç. Dr. Melih Çınar.
 
 ## 9. Explore further
 
-The interactive dashboard lets you pick any hour of 2025 and see the forecast, the two bids and their cost, and check every result behind this page. It runs locally with `streamlit run app/Summary.py` (see README).
+The interactive dashboard lets you pick any hour of 2025 and see the forecast, the two bids and their cost, and check every result behind this site. It runs locally with `streamlit run app/Summary.py` (see README).
 
 ## 10. Data, methods and sources
 
 - Generation, day-ahead prices and imbalance prices: EPİAŞ Transparency Platform.
 - Weather forecasts: ECMWF IFS through Open-Meteo. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Methods: quantile regression, gradient-boosted trees (LightGBM), quantile rearrangement, conformal calibration, paired block bootstrap. Full references are in the thesis.
-- Reproducibility: every number on this page is read from the files in reports/ by src/site/build_site.py, code version {git.commit}. The test plan was fixed in advance in docs/TEST_PLAN.md (commit 93472ba).
+- Reproducibility: every number on this site is read from the files in reports/ by src/site/build_site.py, code version {git.commit}. The test plan was fixed in advance in docs/TEST_PLAN.md (commit 93472ba).
 
 ## Cite this work
 

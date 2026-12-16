@@ -15,7 +15,9 @@ tables of src/app/dashboard_data.py and src/app/dashboard_story.py, rendered to 
 vl-convert and embedded as data URIs. Each chart has a short title (the 'Title: ' line under its
 marker in content.md), the tabs Chart | Table | Sources | Download CSV (the CSV is embedded as a
 data URI) and a one-sentence takeaway built from the saved files. A chart with a
-'Solar title: ' line also has its solar version, and a Wind | Solar switch shows one of the two.
+'Solar title: ' line also has its solar version, and a Wind | Solar switch shows one of the two;
+a '[TAKEAWAY SOLAR] ' block after its takeaway is the takeaway of the solar version, shown with
+it (without one, the takeaway is shared and names both cases).
 
 τ̂ (τ with a combining circumflex, U+0302) is drawn so that the hat cannot drift onto the next
 character: as MathML in the page text, as a circumflex centred over τ in the chart labels, and
@@ -76,7 +78,6 @@ class Block:
     files: tuple[Path, ...]  # the files under reports/ the chart and table are read from
     case: str  # 'wind', 'solar' or 'both'
     width: int = CHART_WIDTH
-    axis_x: dict[str, object] = field(default_factory=dict)  # site-only x-axis settings
 
 
 def _f(fmt: str) -> Callable[[object], str]:
@@ -226,8 +227,6 @@ def totals_block(root: Path, case: str = "wind") -> Block:
         key=f"totals_{case}", chart=ch.totals_chart(sel), table=table,
         formats={"hours": INT, "total_cost_tl": TL0, "reduction_vs_median_uncal": PCT2},
         width=420,
-        # at 420 px the default ticks put the last label onto the one before it
-        axis_x={"tickCount": 5},
         sources=[(f"{dd.DECISION_TOTALS.as_posix()}: total imbalance cost of each bid, "
                   f"{case}, LightGBM B"),
                  ("Chart: src/app/dashboard_charts.totals_chart on "
@@ -298,8 +297,7 @@ FILE_NOTES: dict[Path, str] = {
 # ---------------------------------------------------------------- rendering of charts
 
 
-def chart_svg(chart: alt.TopLevelMixin, width: int,
-              axis_x: dict[str, object] | None = None) -> str:
+def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
     """SVG of a dashboard chart at the page width, with the legend below the plot."""
     spec = (chart.properties(width=width)
             .configure_legend(orient="bottom", direction="vertical", columns=2,
@@ -307,8 +305,6 @@ def chart_svg(chart: alt.TopLevelMixin, width: int,
                               labelFontSize=12, titleFontSize=12)
             .configure_axis(labelFontSize=12, titleFontSize=13)
             .configure_view(stroke="#d9d9d9"))
-    if axis_x:
-        spec = spec.configure_axisX(**axis_x)
     svg = vlc.vegalite_to_svg(spec.to_json(), vl_version=VL_VERSION)
     if re.search(r"(?:href|src)\s*=\s*[\"']https?:|@import|@font-face|url\(\s*['\"]?https?:",
                  svg):
@@ -446,15 +442,24 @@ def block_html(fig: Figure, root: Path) -> str:
             "</div></figure>")
 
 
-def switch_html(figs: list[Figure], root: Path) -> str:
-    """Wind and solar version of a chart; the buttons show one of them (all without script)."""
+def takeaway_html(body: str, values: dict[str, str], tid: str = "", case: str = "") -> str:
+    attrs = (f' id="{tid}"' if tid else "") + (f' data-case="{case}"' if case else "")
+    return (f'<div class="takeaway"{attrs}><span class="takeaway-label">Takeaway</span>'
+            f"<p>{inline(body, values)}</p></div>")
+
+
+def switch_html(figs: list[Figure], root: Path, takeaways: list[str] | None = None) -> str:
+    """Wind and solar version of a chart, each followed by its own takeaway when `takeaways` is
+    given; the buttons show one of them (all without script)."""
     buttons = "".join(
         f'<button type="button" data-case="{f.block.case}" '
         f'aria-pressed="{"true" if i == 0 else "false"}">{CASE_LABELS[f.block.case]}</button>'
         for i, f in enumerate(figs))
     return (f'<div class="switch-group" id="grp-{figs[0].uid}" data-show="{figs[0].block.case}">'
             '<div class="case-switch" role="group" aria-label="Show the wind or the solar '
-            f'chart">{buttons}</div>{"".join(block_html(f, root) for f in figs)}</div>')
+            f'chart">{buttons}</div>'
+            + "".join(block_html(f, root) + (takeaways[i] if takeaways else "")
+                      for i, f in enumerate(figs)) + "</div>")
 
 
 # ---------------------------------------------------------------- schematic (no data)
@@ -629,6 +634,8 @@ class TakeawayRef:
     body: str
     keys: list[str]
     tid: str = ""  # id of the box, set when it follows a chart
+    solar_body: str | None = None  # the '[TAKEAWAY SOLAR] ' block after it
+    solar_keys: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -779,6 +786,12 @@ def parse(text: str, values: dict[str, str]) -> Site:
         elif first.startswith("[TAKEAWAY] "):
             body = joined[len("[TAKEAWAY] "):]
             target.append(TakeawayRef(body, PLACEHOLDER.findall(body)))
+        elif first.startswith("[TAKEAWAY SOLAR] "):
+            prev = target[-1] if target else None
+            if not isinstance(prev, TakeawayRef) or prev.solar_body is not None:
+                raise ValueError(f"{first[:40]}...: must follow a [TAKEAWAY] block")
+            prev.solar_body = joined[len("[TAKEAWAY SOLAR] "):]
+            prev.solar_keys = PLACEHOLDER.findall(prev.solar_body)
         elif first in ("[CHART INDEX]", "[DATA FILES]"):
             target.append(Marker(first[1:-1]))
         else:
@@ -804,7 +817,7 @@ def resolve_charts(site: Site, values: dict[str, str], root: Path) -> None:
     def figure(key: str, title: str, page: SitePage, sid: str) -> Figure:
         block = BLOCKS[key](root)
         if key not in svgs:
-            svg = chart_svg(block.chart, block.width, block.axis_x)
+            svg = chart_svg(block.chart, block.width)
             w, h = svg_size(svg)
             if w > TEXT_WIDTH:
                 raise ValueError(f"chart {key} is {w} px wide, wider than the text "
@@ -828,17 +841,31 @@ def resolve_charts(site: Site, values: dict[str, str], root: Path) -> None:
             if part.solar_title is not None:
                 figs.append(figure(SOLAR_CHARTS[part.desc], part.solar_title, page, sid))
             nxt = parts[i + 1] if i + 1 < len(parts) else None
-            if isinstance(nxt, TakeawayRef):
-                nxt.tid = f"tk-{figs[0].uid}"
+            tk = nxt if isinstance(nxt, TakeawayRef) else None
+            if tk is not None and tk.solar_body is not None:
+                # a takeaway per case, inside the switch: it changes with the chart
+                if len(figs) != 2:
+                    raise ValueError(f"[TAKEAWAY SOLAR] after [CHART: {part.desc}], which has "
+                                     "no solar title")
+                bodies = (tk.body, tk.solar_body)
+                for f, keys in zip(figs, (tk.keys, tk.solar_keys), strict=True):
+                    f.takeaway_id, f.takeaway_keys = f"tk-{f.uid}", keys
+                boxes = [takeaway_html(b, values, f.takeaway_id, f.block.case)
+                         for f, b in zip(figs, bodies, strict=True)]
+                parts[i], parts[i + 1] = switch_html(figs, root, boxes), ""
+                continue
+            if tk is not None:  # one takeaway for the chart (and its solar version)
+                tk.tid = f"tk-{figs[0].uid}"
                 for f in figs:
-                    f.takeaway_id, f.takeaway_keys = nxt.tid, nxt.keys
+                    f.takeaway_id, f.takeaway_keys = tk.tid, tk.keys
             parts[i] = (switch_html(figs, root) if len(figs) > 1
                         else block_html(figs[0], root))
         for i, part in enumerate(parts):
             if isinstance(part, TakeawayRef):
-                attr = f' id="{part.tid}"' if part.tid else ""
-                parts[i] = (f'<div class="takeaway"{attr}><span class="takeaway-label">'
-                            f"Takeaway</span><p>{inline(part.body, values)}</p></div>")
+                if part.solar_body is not None:
+                    raise ValueError("[TAKEAWAY SOLAR] only after the takeaway of a chart with "
+                                     "a solar title")
+                parts[i] = takeaway_html(part.body, values, part.tid)
 
 
 def featured_html(site: Site, ref: FeaturedRef) -> str:
@@ -1124,9 +1151,10 @@ background:none;color:var(--muted);padding:5px 16px;border-radius:999px;cursor:p
 color:#2b2100}
 html:not(.js) .case-switch{display:none}
 html:not(.js) .switch-group figure+figure{margin-top:28px}
-.js .switch-group figure{display:none}
-.js .switch-group[data-show="wind"] figure[data-case="wind"],
-.js .switch-group[data-show="solar"] figure[data-case="solar"]{display:block}
+.js .switch-group>[data-case]{display:none}
+.js .switch-group[data-show="wind"]>[data-case="wind"],
+.js .switch-group[data-show="solar"]>[data-case="solar"]{display:block}
+.switch-group .takeaway{margin-top:20px}
 /* data page */
 .chart-index{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;
 margin:0 0 16px}
@@ -1188,7 +1216,8 @@ border-top:1px solid rgba(255,255,255,.14);font-size:.84rem;color:#a9cdc8}
 @media print{.site-header,.otp,.pager,.case-switch,.tabs label,.tab-link,.actions,
 .chart-dialog{display:none!important}.p-chart{display:block!important}
 .p-table,.p-sources{display:none!important}
-.js .switch-group figure{display:block}.site-footer{background:#fff;color:#000}
+.js .switch-group>[data-case]{display:block}
+.site-footer{background:#fff;color:#000}
 .site-footer a,.site-footer h2{color:#000}}
 """
 

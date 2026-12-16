@@ -15,7 +15,9 @@ no x-axis labels touch. The site loads no model code.
 
 Pages (D-57): every menu link goes to a page with content, every #/route/<id> link to an element
 of that page (featured cards, data cards, on-this-page lists, pagers); the Data page lists every
-chart and every file read with its rows; Wind | Solar switches hold a wind and a solar chart.
+chart and every file read with its rows; Wind | Solar switches hold a wind and a solar chart,
+and where content.md has a [TAKEAWAY SOLAR] block, a takeaway per case with the values of that
+case (shown with its chart after a switch, checked in the browser too).
 In headless Edge or Chrome (skipped without one; tests/site_probe.py) at 375 px no page is wider
 than the window with any tab or switch, the menu folds behind its button and opens, and a data
 card opens its chart in a dialog; at 1280 px the menu is shown.
@@ -37,6 +39,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import pytest
 
@@ -113,6 +116,8 @@ EXPECTED = {
     "we.diff_vs_point": lambda r: f"{float(r['cost_rule']) - float(r['cost_point']):,.2f}",
     "pinball.lgbm_b_wind_2026": lambda r: f"{float(r['value']):,.1f}",
     "pinball.lgbm_b_vs_best_baseline_2026": lambda r: pct(best_baseline_reduction(r)),
+    "pinball.lgbm_b_solar_2026": lambda r: f"{float(r['value']):,.1f}",
+    "pinball.lgbm_b_vs_best_baseline_solar_2026": lambda r: pct(best_baseline_reduction(r)),
     "cov.wind_uncal_2026": lambda r: pct(float(r["value"]), 1),
     "cov.wind_cal_2026": lambda r: pct(float(r["value"]), 1),
     "cov.solar_uncal_2026": lambda r: pct(float(r["value"]), 1),
@@ -186,9 +191,10 @@ def test_git_commit_placeholder() -> None:
     assert ph.resolve("git.commit") == (dd.git_commit() or "unknown")
 
 
-def test_best_baseline_uses_every_baseline_of_the_file() -> None:
+@pytest.mark.parametrize("case", ["wind", "solar"])
+def test_best_baseline_uses_every_baseline_of_the_file(case: str) -> None:
     with open(ROOT / dd.FORECAST_QUALITY, encoding="utf-8", newline="") as fh:
-        methods = {r["method"] for r in csv.DictReader(fh) if r["case"] == "wind"}
+        methods = {r["method"] for r in csv.DictReader(fh) if r["case"] == case}
     baselines = {m for m in methods if not m.endswith(("_cal", "_uncal"))}
     assert baselines == set(ph.BASELINES)
 
@@ -264,6 +270,9 @@ def test_every_chart_has_a_block_and_a_takeaway() -> None:
     for i, b in enumerate(blocks):
         if b.startswith("[CHART: "):
             assert blocks[i + 1].startswith("[TAKEAWAY] "), b
+        if b.startswith("[TAKEAWAY SOLAR] "):  # after the takeaway of a chart with a solar title
+            assert blocks[i - 1].startswith("[TAKEAWAY] "), b
+            assert blocks[i - 2].startswith("[CHART: ") and "\nSolar title: " in blocks[i - 2]
 
 
 # ---------------------------------------------------------------- the HTML
@@ -339,7 +348,8 @@ def test_every_chart_block_has_tabs_and_an_embedded_csv(page: str) -> None:
         got = pd.read_csv(io.StringIO(decode(csv_uri).decode("utf-8-sig")))
         assert list(got.columns) == list(block.table.columns), key
         assert len(got) == len(block.table) > 0, key
-        assert takeaway and f'<div class="takeaway" id="{takeaway}">' in page, uid
+        assert takeaway and re.search(rf'<div class="takeaway" id="{takeaway}"'
+                                      rf'(?: data-case="{case}")?>', page), uid
 
 
 def plain(fragment: str) -> str:
@@ -355,7 +365,7 @@ def takeaways(page: str) -> list[str]:
 
 def test_takeaways_are_the_content_with_the_saved_values(page: str) -> None:
     values = ph.resolve_all(KEYS)
-    lines = re.findall(r"^\[TAKEAWAY\] (.+)$", CONTENT_TEXT, flags=re.MULTILINE)
+    lines = re.findall(r"^\[TAKEAWAY(?: SOLAR)?\] (.+)$", CONTENT_TEXT, flags=re.MULTILINE)
     expected = [bs.PLACEHOLDER.sub(lambda m: values[m.group(1)], line) for line in lines]
     assert takeaways(page) == expected
 
@@ -381,6 +391,7 @@ def test_fixed_text_agrees_with_the_csvs() -> None:
     hour = raw("we.diff_vs_point")
     assert float(hour["cost_rule"]) > float(hour["cost_point"])  # section 2: 'cost ... more'
     assert best_baseline_reduction(raw("pinball.lgbm_b_vs_best_baseline_2026")) > 0  # 'lower'
+    assert best_baseline_reduction(raw("pinball.lgbm_b_vs_best_baseline_solar_2026")) > 0
     for case in ("wind", "solar"):  # section 4: the raw ranges were too narrow
         assert float(raw(f"cov.{case}_uncal_2026")["value"]) < 0.8
     zero = [int(raw(f"posthoc.zero_hours_{y}")["value"]) for y in (2025, 2026)]
@@ -530,11 +541,15 @@ def test_no_x_axis_labels_touch(page: str) -> None:
 
 
 def test_x_label_check_finds_the_old_totals_axis() -> None:
-    """Without the site's tick count the last two labels of the wind totals nearly touch."""
+    """src/app/dashboard_charts.totals_chart (site and dashboard) sets five x ticks; with the
+    default count the last two labels of the wind totals nearly touch."""
     block = bs.totals_block(ROOT, "wind")
-    assert block.axis_x == {"tickCount": 5}
-    gaps = x_label_gaps(bs.chart_svg(block.chart, block.width))
-    assert min(g for _, _, g in gaps) < MIN_GAP_PX
+    assert block.chart.to_dict()["encoding"]["x"]["axis"]["tickCount"] == 5
+    old = block.chart.encode(x=alt.X("total_cost_million_tl:Q", axis=alt.Axis(format=",.0f"),
+                                     title="Total imbalance cost (million TL)"))
+    assert min(g for _, _, g in x_label_gaps(bs.chart_svg(old, block.width))) < MIN_GAP_PX
+    assert min(g for _, _, g in x_label_gaps(bs.chart_svg(block.chart, block.width))) \
+        >= MIN_GAP_PX
 
 
 def test_note_of_the_five_results_names_no_color_for_the_zero_line(page: str) -> None:
@@ -710,9 +725,63 @@ def test_wind_solar_switches(page: str, index: Index) -> None:
         start = page.index(f'id="grp-{uid}"')
         inside = figures(page[start:])[:2]
         assert [c for _, _, c, _, _ in inside] == ["wind", "solar"], uid
-        assert inside[0][1] in bs.SOLAR_CHARTS.values() or inside[0][1].endswith("_wind")
-        assert inside[1][1] == inside[0][1][:-5] + "_solar"
-        assert inside[0][3] == inside[1][3] == f"tk-{uid}"  # one takeaway for both
+        assert inside[0][1] == uid and inside[1][1] == uid[:-5] + "_solar"
+        if SWITCH_TAKEAWAYS[uid][1] is None:  # one takeaway for both, after the switch
+            assert inside[0][3] == inside[1][3] == f"tk-{uid}"
+        else:  # a takeaway per case, inside the switch
+            assert (inside[0][3], inside[1][3]) == (f"tk-{inside[0][0]}", f"tk-{inside[1][0]}")
+            for _, _, case, tid, _ in inside:
+                assert f'<div class="takeaway" id="{tid}" data-case="{case}">' in page
+
+
+def switch_takeaways() -> dict[str, tuple[str, str | None]]:
+    """Key of the wind chart of each switch -> its [TAKEAWAY] line and its [TAKEAWAY SOLAR]
+    line (None: one takeaway for both cases)."""
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", CONTENT_TEXT)]
+    out = {}
+    for i, b in enumerate(blocks):
+        lines = b.splitlines()
+        if lines[0].startswith("[CHART: ") and len(lines) == 3:
+            solar = blocks[i + 2] if blocks[i + 2].startswith("[TAKEAWAY SOLAR] ") else None
+            out[bs.CHARTS[lines[0][8:-1]]] = (
+                blocks[i + 1][len("[TAKEAWAY] "):],
+                solar[len("[TAKEAWAY SOLAR] "):] if solar else None)
+    return out
+
+
+SWITCH_TAKEAWAYS = switch_takeaways()
+
+
+def expected_text(line: str) -> str:
+    """A takeaway line of content.md with every placeholder formatted from the raw CSV cells
+    (the decomposition sentence: the dashboard sentence, whose cells are checked above)."""
+    def value(m: re.Match[str]) -> str:
+        key = m.group(1)
+        if key in EXPECTED:
+            return EXPECTED[key](raw(key))
+        case = re.fullmatch(r"decomposition\.(wind|solar)_2026", key).group(1)
+        return decomposition_expected(case)[0]
+    return bs.PLACEHOLDER.sub(value, line)
+
+
+def test_switch_takeaways_have_the_values_of_their_case(page: str) -> None:
+    """Pinball and total cost: a solar takeaway with the solar cells; reliability: the shared
+    sentence, which names both cases."""
+    assert {k: v[1] is not None for k, v in SWITCH_TAKEAWAYS.items()} == {
+        "pinball_wind": True, "reliability_wind": False, "totals_wind": True}
+    assert "best solar baseline" in SWITCH_TAKEAWAYS["pinball_wind"][1]
+    assert SWITCH_TAKEAWAYS["totals_wind"][1] == "{decomposition.solar_2026}"
+    assert "For solar" in SWITCH_TAKEAWAYS["reliability_wind"][0]
+    for key, (wind_line, solar_line) in SWITCH_TAKEAWAYS.items():
+        cases = [("wind", key, wind_line)]
+        if solar_line is not None:
+            cases.append(("solar", key[:-5] + "_solar", solar_line))
+        for case, uid, line in cases:
+            box = re.search(rf'<div class="takeaway" id="tk-{uid}"[^>]*>.*?<p>(.*?)</p></div>',
+                            page, flags=re.DOTALL)
+            assert plain(box.group(1)) == expected_text(line), (key, case)
+    solar = expected_text(SWITCH_TAKEAWAYS["pinball_wind"][1])
+    assert raw("pinball.lgbm_b_solar_2026")["value"][:3] in solar.replace(",", "")
 
 
 def test_footer_has_three_columns(page: str) -> None:
@@ -760,6 +829,30 @@ def check_routes(result: dict, width: int) -> None:
     assert switches == {"home": 0, "problem": 0, "forecasts": 2, "results": 1, "data": 0,
                         "about": 0}
     assert all(result["routes"][r]["solar_shown"] == n for r, n in switches.items())
+
+
+def shown_takeaway(line: str) -> str:
+    """The text a browser shows for a takeaway line (τ̂ is MathML: τ then ˆ)."""
+    return re.sub(r"\s+", " ", expected_text(line).replace(bs.HAT, "τˆ")).strip()
+
+
+def check_switch_takeaways(result: dict) -> None:
+    """After a click on Solar (Wind) the one takeaway shown is the one of that case."""
+    shown = {g["id"]: g for r in ("forecasts", "results")
+             for g in result["routes"][r]["switch_takeaways"]}
+    assert set(shown) == {f"grp-{k}" for k in SWITCH_TAKEAWAYS}
+    for key, (wind_line, solar_line) in SWITCH_TAKEAWAYS.items():
+        g = shown[f"grp-{key}"]
+        assert g["wind"] == [shown_takeaway(wind_line)], key
+        assert g["solar"] == [shown_takeaway(solar_line or wind_line)], key
+        if solar_line is not None:
+            assert g["wind"] != g["solar"], key
+
+
+@needs_browser
+def test_switch_shows_the_takeaway_of_its_case(narrow: dict, desktop: dict) -> None:
+    check_switch_takeaways(narrow)
+    check_switch_takeaways(desktop)
 
 
 @needs_browser

@@ -228,8 +228,14 @@ def decomposition_cells(case: str) -> dict[str, Cell]:
 def lgbm_vs_best_baseline(v: dict[str, Any], _root: Path) -> str:
     best = min(v[b] for b in BASELINES)
     red = 1 - v["lgbm"] / best
-    require(red > 0, "the text says the pinball loss was 'lower than the best wind baseline'")
+    require(red > 0, "the text says the pinball loss was 'lower than the best baseline'")
     return reduction(red)
+
+
+def pinball_vs_baselines(case: str) -> dict[str, Cell]:
+    y = TEST_YEAR
+    return {"lgbm": quality(case, LGBM_B, f"pinball_mwh_{y}"),
+            **{b: quality(case, b, f"pinball_mwh_{y}") for b in BASELINES}}
 
 
 def worked_diff(v: dict[str, Any], _root: Path) -> str:
@@ -283,11 +289,16 @@ def _placeholders() -> dict[str, Placeholder]:
         Placeholder("pinball.lgbm_b_wind_2026", {"value": quality("wind", LGBM_B,
                                                                   f"pinball_mwh_{y}")},
                     one(mwh), "MWh, 1 decimal (LightGBM B, calibrated)"),
-        Placeholder("pinball.lgbm_b_vs_best_baseline_2026",
-                    {"lgbm": quality("wind", LGBM_B, f"pinball_mwh_{y}"),
-                     **{b: quality("wind", b, f"pinball_mwh_{y}") for b in BASELINES}},
+        Placeholder("pinball.lgbm_b_vs_best_baseline_2026", pinball_vs_baselines("wind"),
                     lgbm_vs_best_baseline,
                     "1 − lgbm / (lowest of the four baselines), 2 decimals; must be positive"),
+        Placeholder("pinball.lgbm_b_solar_2026", {"value": quality("solar", LGBM_B,
+                                                                   f"pinball_mwh_{y}")},
+                    one(mwh), "MWh, 1 decimal (LightGBM B, calibrated, solar)"),
+        Placeholder("pinball.lgbm_b_vs_best_baseline_solar_2026", pinball_vs_baselines("solar"),
+                    lgbm_vs_best_baseline,
+                    "1 − lgbm / (lowest of the four solar baselines), 2 decimals; must be "
+                    "positive"),
         Placeholder("cov.wind_uncal_2026",
                     {"value": quality("wind", "lightgbm_B_uncal", f"coverage_80_{y}")},
                     one(coverage), "1 decimal"),
