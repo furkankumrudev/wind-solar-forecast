@@ -128,11 +128,36 @@ HOURLY_FILES = {"fan": dd.hourly_path("fan", "wind"), "decision": dd.hourly_path
                                                                                   "wind")}
 
 
+def hour_chart(curves: pd.DataFrame, paths: pd.DataFrame,
+               mwh_range: tuple[float, float]) -> alt.LayerChart:
+    """The one-hour chart of the dashboard (src/app/dashboard_charts.hour_chart, same data and
+    colours) turned the way of the hero: quantile level τ across, generation up. The guide of a
+    bid then rises from the τ axis to the curve and runs left to the bid; realized generation
+    is a horizontal line. The dashboard keeps its own orientation."""
+    names = list(dict.fromkeys(curves["series"])) + list(dict.fromkeys(paths["series"]))
+    color = alt.Color("series:N", title="Series", sort=names,
+                      scale=alt.Scale(domain=names, range=[ch.series_color(n) for n in names]),
+                      legend=alt.Legend(**ch.STROKE_LEGEND))
+    x = alt.X("level:Q", title="Quantile level τ (share of outcomes below)",
+              scale=alt.Scale(domain=[0, 1]))
+    y = alt.Y("mwh:Q", title="Generation (MWh)",
+              scale=alt.Scale(domain=list(mwh_range), nice=False))
+    curve = alt.Chart(curves).mark_line(point=True, strokeWidth=2).encode(
+        x=x, y=y, color=color, detail="series:N", order="level:Q",
+        tooltip=["series:N", alt.Tooltip("level:Q", format=".2f"),
+                 alt.Tooltip("mwh:Q", format=",.1f")])
+    guide = alt.Chart(paths).mark_line(strokeWidth=2.5).encode(
+        x=x, y=y, color=color, detail="series:N", order="order:Q",
+        tooltip=["series:N", alt.Tooltip("level:Q", format=".3f"),
+                 alt.Tooltip("mwh:Q", format=",.1f")])
+    return alt.layer(curve, guide).properties(height=380)
+
+
 def worked_hour_block(root: Path) -> Block:
     fan, dec = dd.read_case("wind", root)
     worked = dd.read_worked_example(root)
     step = story.hour_step(fan, dec, dd.WORKED_HOUR, "wind", worked)
-    curves, paths, x_range = story.hour_curves(fan, step)
+    curves, paths, mwh_range = story.hour_curves(fan, step)
     bids = pd.DataFrame({
         "series": [dd.ARM_NAMES["median_uncal"], dd.ARM_NAMES[step.tau_arm], dd.REALIZED],
         "level": [0.5, step.tau_hat, np.nan],
@@ -141,20 +166,22 @@ def worked_hour_block(root: Path) -> Block:
     table = pd.concat([bids, curves.assign(cost_tl=np.nan)], ignore_index=True)
     table.insert(0, "hour", dd.hour_text(dd.WORKED_HOUR))
     return Block(
-        key="worked_hour", chart=ch.hour_chart(curves, paths, x_range), table=table,
+        key="worked_hour", chart=hour_chart(curves, paths, mwh_range), table=table,
         formats={"level": TAU, "mwh": MWH, "cost_tl": TL2},
         sources=[(f"{HOURLY_FILES['fan'].as_posix()}: the 19 calibrated and uncalibrated "
                   "quantiles of the hour"),
                  (f"{HOURLY_FILES['decision'].as_posix()}: realized generation, τ̂, bids and "
                   "imbalance cost of the hour"),
                  f"{dd.WORKED_EXAMPLE.as_posix()}: the worked example ({dd.WORKED_LABEL})",
-                 ("Chart: src/app/dashboard_charts.hour_chart on "
+                 ("Chart: src/site/build_site.hour_chart (the dashboard's one-hour chart with "
+                  "τ across and generation up, as in the figure at the top) on "
                   "src/app/dashboard_story.hour_curves (the bids are read off the curve by "
                   "linear interpolation, as in the decision simulation)")],
         note=(f"{P25}, wind, LightGBM B; {dd.WORKED_LABEL}. Blue curves: the 19 forecast "
-              "quantiles of the hour (dark: calibrated, light: uncalibrated). Grey path: the "
-              "point-forecast bid at the median of the uncalibrated forecast; green path: our "
-              "rule at τ̂ on the calibrated forecast. Black line: realized generation."),
+              "quantiles of the hour (dark: calibrated, light: uncalibrated). Grey path: from "
+              "0.5 up to the uncalibrated curve and across to the point-forecast bid; green "
+              "path: from τ̂ up to the calibrated curve and across to our rule's bid. Black "
+              "line: realized generation."),
         alt_text="Forecast distribution of one hour with the point-forecast bid, the τ̂ bid "
                  "and the realized generation",
         files=(HOURLY_FILES["fan"], HOURLY_FILES["decision"], dd.WORKED_EXAMPLE), case="wind")
@@ -844,6 +871,8 @@ def chart_index_html(site: Site, root: Path) -> str:
     block in a dialog; without the script, the link goes to it in the story), what it shows,
     the files it is read from with their rows, and its CSV."""
     story_view = site.view("story")
+    number = {sec.sid: sec.number for sec in story_view.sections}
+    first: dict[str, Figure] = {}  # block key -> its first place in the story
     out = []
     for sec in story_view.sections:
         figs = [f for f in site.figures if f.section == sec.sid]
@@ -855,12 +884,16 @@ def chart_index_html(site: Site, root: Path) -> str:
                             f'<span class="rows">{file_rows(p, root):,} rows</span></li>'
                             for p in f.block.files)
             csv = data_uri(csv_bytes(f.block.table), "text/csv;charset=utf-8")
+            earlier = first.setdefault(f.block.key, f)
+            also = ("" if earlier is f else
+                    f'<p class="ix-also">Also in <a href="#/story/fig-{earlier.uid}">section '
+                    f"{number[earlier.section]}</a>.</p>")
             rows.append(
                 f'<li class="ix-row" data-case="{f.block.case}">'
                 f'<p class="ix-title"><a href="#/story/fig-{f.uid}" data-open="{f.uid}">'
                 f"{f.title}</a></p>"
                 f'<p class="ix-text">{html.escape(f.block.alt_text)}. '
-                f"{CASE_LABELS[f.block.case]}.</p>"
+                f"{CASE_LABELS[f.block.case]}.</p>{also}"
                 f'<ul class="ix-files">{files}</ul>'
                 f'<p class="ix-csv"><a href="{csv}" download="{f.block.key}.csv">'
                 "Download CSV</a></p></li>")
@@ -1078,6 +1111,7 @@ td.num,th.num,.n{text-align:right}
 .ix-title{grid-column:1/span 5;margin:0}
 .ix-title a{font-weight:560}
 .ix-text{grid-column:1/span 5;margin:2px 0 0;font-size:14px;line-height:20px;color:#636363}
+.ix-also{grid-column:1/span 5;margin:2px 0 0;font-size:14px;line-height:20px;color:#636363}
 .ix-files{grid-column:6/span 5;grid-row:1/span 2;list-style:none;padding:0;margin:0;
   font-size:14px;line-height:20px}
 .ix-files li{margin:0 0 2px}
@@ -1266,18 +1300,23 @@ HERO_JS = r"""
     /* what happened */
     el("line", {x1: x0, x2: x1, y1: V(Y), y2: V(Y), "class": "realized" + anim,
                 style: "--len:" + (x1 - x0)}, svg);
-    el("text", {x: x0 + 2, y: V(Y) - 9, "text-anchor": "start", "class": "lab after" + anim}, svg,
-       "Generation came in at " + fmt(Y, 1) + " MWh");
-    tauLabel(svg, X(TH) - 7, yBot - 10, "end", "lab", fmt(TH, 3));
-    el("text", {x: X(0.5) + 4, y: V(b50) + 22, "text-anchor": "start", "class": "lab-g"}, svg,
-       "median of this forecast");
+    var fixed = [
+      el("text", {x: x0 + 2, y: V(Y) - 9, "text-anchor": "start", "class": "lab after" + anim},
+         svg, "Generation came in at " + fmt(Y, 1) + " MWh"),
+      tauLabel(svg, X(TH) - 7, yBot - 10, "end", "lab", fmt(TH, 3)),
+      el("text", {x: X(0.5) + 4, y: V(b50) + 22, "text-anchor": "start", "class": "lab-g"}, svg,
+         "median of this forecast")];
 
     var g = el("g", {}, svg);
-    S = {svg: svg, X: X, V: V, x0: x0, x1: x1, yBot: yBot, narrow: narrow,
+    S = {svg: svg, X: X, V: V, x0: x0, x1: x1, yTop: yTop, yBot: yBot, narrow: narrow,
+         curve: L.map(function (l, i) { return [X(l), V(Q[i])]; }),
+         boxes: fixed.map(function (t) { return t.getBBox(); }).concat(
+           [[X(0.5), V(b50)], [X(TH), V(bTH)]].map(function (p) {  /* the two dots */
+             return {x: p[0] - 6, y: p[1] - 6, width: 12, height: 12}; })),
          stem: el("line", {"class": "stem"}, lines),
          bidline: el("line", {"class": "bidline"}, lines),
          gap: el("line", {"class": "gap after" + anim}, lines),
-         gapText: el("text", {"class": "lab-g after" + anim, "text-anchor": "start"}, g),
+         gapText: el("text", {"class": "lab-g gap-label after" + anim, "text-anchor": "start"}, g),
          ring: el("circle", {r: 12, "class": "ring"}, g),
          handle: el("circle", {r: 7, "class": "handle"}, g),
          thumb: el("path", {"class": "thumb"}, g)};
@@ -1292,6 +1331,53 @@ HERO_JS = r"""
     document.documentElement.setAttribute("data-hero", "ready");
   }
 
+  /* does the segment a-b pass through the box r (grown by pad)? sampled every 2 px */
+  function crosses(a, b, r, pad) {
+    var n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+    for (var i = 0; i <= n; i++) {
+      var px = a[0] + (b[0] - a[0]) * i / n, py = a[1] + (b[1] - a[1]) * i / n;
+      if (px >= r.x - pad && px <= r.x + r.width + pad && py >= r.y - pad &&
+          py <= r.y + r.height + pad) return true;
+    }
+    return false;
+  }
+  function meets(r, q, pad) {
+    return r.x - pad < q.x + q.width && q.x < r.x + r.width + pad &&
+           r.y - pad < q.y + q.height && q.y < r.y + r.height + pad;
+  }
+  /* The gap label: the first place, in this order, that stays in the plot and meets neither
+     the curve, the realized and bid lines, the other labels nor the dots: long text, then
+     short; first the side of the gap away from the curve (left when generation is above the
+     bid: the curve is below the bid there; right when it is below), then the other side;
+     halfway along the gap, then nearer its ends. No such place: no label (the sentence beside
+     the figure gives the number). */
+  function placeGap(x, yb, yr, surplus, gap) {
+    var t = S.gapText, segs = [], lines = [[[S.x0, yr], [S.x1, yr]], [[S.x0, yb], [x, yb]]];
+    for (var i = 1; i < S.curve.length; i++) segs.push([S.curve[i - 1], S.curve[i]]);
+    segs = segs.concat(lines);
+    var texts = [fmt(gap, 1) + " MWh " + (surplus ? "beyond the bid" : "short of the bid"),
+                 fmt(gap, 1) + " MWh"];
+    var sides = surplus ? [-1, 1] : [1, -1], spots = [0.5, 0.3, 0.7];
+    t.style.display = "";
+    if (Math.abs(yr - yb) > 24) {
+      for (var a = 0; a < texts.length; a++) {
+        t.textContent = texts[a];
+        for (var b = 0; b < sides.length; b++) {
+          for (var c = 0; c < spots.length; c++) {
+            set(t, {x: x + 10 * sides[b], "text-anchor": sides[b] < 0 ? "end" : "start",
+                    y: yb + (yr - yb) * spots[c] + 5});
+            var r = t.getBBox(), ok = r.x >= S.x0 && r.x + r.width <= S.x1 &&
+              r.y >= S.yTop - 20 && r.y + r.height <= S.yBot - 4;
+            for (var k = 0; ok && k < segs.length; k++) ok = !crosses(segs[k][0], segs[k][1], r, 3);
+            for (var m = 0; ok && m < S.boxes.length; m++) ok = !meets(r, S.boxes[m], 3);
+            if (ok) return;
+          }
+        }
+      }
+    }
+    t.style.display = "none";
+  }
+
   function out(name, text) { live.querySelector('[data-out="' + name + '"]').textContent = text; }
 
   function update(t) {
@@ -1302,18 +1388,7 @@ HERO_JS = r"""
     set(S.bidline, {x1: S.x0, x2: x, y1: yb, y2: yb});
     set(S.gap, {x1: x, x2: x, y1: yb + (surplus ? -9 : 9), y2: yr});
     S.gap.style.display = Math.abs(yr - yb) > 14 ? "" : "none";
-    /* gap label right of the gap, else left of it, else shorter; never outside the plot */
-    var texts = [fmt(gap, 1) + " MWh " + (surplus ? "beyond the bid" : "short of the bid"),
-                 fmt(gap, 1) + " MWh"];
-    var placed = false;
-    for (var j = 0; j < texts.length && !placed; j++) {
-      S.gapText.textContent = texts[j];
-      var len = S.gapText.getComputedTextLength();
-      if (x + 10 + len <= S.x1) { set(S.gapText, {x: x + 10, "text-anchor": "start"}); placed = true; }
-      else if (x - 10 - len >= S.x0) { set(S.gapText, {x: x - 10, "text-anchor": "end"}); placed = true; }
-    }
-    S.gapText.setAttribute("y", (yb + yr) / 2 + 5);
-    S.gapText.style.display = placed && Math.abs(yr - yb) > 24 ? "" : "none";
+    placeGap(x, yb, yr, surplus, gap);
     set(S.handle, {cx: x, cy: yb});
     set(S.ring, {cx: x, cy: yb});
     /* slider thumb on the tau axis: a bar with a notch either side */

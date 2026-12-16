@@ -48,6 +48,7 @@ import altair as alt
 import pandas as pd
 import pytest
 
+from src.app import dashboard_charts as ch
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
 from src.site import build_site as bs
@@ -639,6 +640,30 @@ def test_x_label_check_finds_touching_labels() -> None:
     assert min(g for _, _, g in x_label_gaps(theme.render(spec))) < MIN_GAP_PX
 
 
+def test_hour_chart_has_tau_across_like_the_hero() -> None:
+    """Chapter 2 draws the hour as the hero does (τ across, generation up) from the data and
+    colours of the dashboard's chart, which keeps its own orientation."""
+    block = bs.worked_hour_block(ROOT)
+    site = block.chart.to_dict()
+    for layer in site["layer"]:
+        assert layer["encoding"]["x"]["field"] == "level"
+        assert layer["encoding"]["x"]["scale"]["domain"] == [0, 1]
+        assert layer["encoding"]["y"]["field"] == "mwh"
+    fan, dec = dd.read_case("wind", ROOT)
+    step = story.hour_step(fan, dec, dd.WORKED_HOUR, "wind", dd.read_worked_example(ROOT))
+    curves, paths, mwh_range = story.hour_curves(fan, step)
+    board = ch.hour_chart(curves, paths, mwh_range).to_dict()
+    assert all(layer["encoding"]["x"]["field"] == "mwh" for layer in board["layer"])
+    assert site["layer"][0]["encoding"]["color"] == board["layer"][0]["encoding"]["color"]
+    assert site["layer"][1]["encoding"]["y"]["scale"]["domain"] == list(mwh_range)
+    names = site["layer"][0]["encoding"]["color"]["scale"]["domain"]
+    assert names == [*dict.fromkeys(curves["series"]), *dict.fromkeys(paths["series"])]
+    # the guides: up from the τ axis to the curve, then left to the bid
+    rule = paths[paths["series"] == dd.ARM_NAMES[step.tau_arm]].sort_values("order")
+    assert list(rule["level"])[:2] == [step.tau_used] * 2 and list(rule["level"])[2] == 0
+    assert list(rule["mwh"]) == [mwh_range[0], step.bid_rule_curve, step.bid_rule_curve]
+
+
 def test_note_of_the_five_results_names_no_color_for_the_zero_line(page: str) -> None:
     """The zero line is thin and runs under the intervals; the note does not call it red."""
     note = bs.comparisons_block(ROOT).note
@@ -800,6 +825,22 @@ def test_data_view_lists_every_chart_of_the_story(page: str, index: Index) -> No
             path = ROOT / re.sub("<wbr>", "", name)
             with open(path, encoding="utf-8", newline="") as fh:
                 assert int(n.replace(",", "")) == sum(1 for _ in csv.DictReader(fh)) > 0
+
+
+def test_a_chart_shown_twice_is_marked_in_the_data_view(page: str, index: Index) -> None:
+    """The solar reliability chart is in chapter 4 (under the switch) and chapter 7; its second
+    row in the Data view says so and links to the first."""
+    rows = re.findall(r'<li class="ix-row"[^>]*><p class="ix-title"><a href="#/story/fig-(\w+)"'
+                      r'.*?</li>', view_section(page, "data"), flags=re.DOTALL)
+    keys = {uid: key for uid, key, _, _, _ in figures(page)}
+    notes = re.findall(r'<p class="ix-also">Also in <a href="#/story/fig-(\w+)">section (\d+)'
+                       r"</a>\.</p>", view_section(page, "data"))
+    assert notes == [("reliability_solar", "4")]
+    assert [keys[u] for u in rows].count("reliability_solar") == 2
+    assert index.ids["fig-reliability_solar"] == "story"
+    sec = {cid: n for cid, n, _ in chapters(page)}
+    assert sec[re.search(r'<section class="chapter[^"]*" id="([\w-]+)"(?:(?!<section).)*?'
+                         r'id="fig-reliability_solar"', page, flags=re.DOTALL).group(1)] == "4"
 
 
 def test_data_files_list_the_files_read_and_their_rows(page: str) -> None:

@@ -240,7 +240,7 @@ PROBE = r"""
               cost: live.getAttribute("data-cost"), text: t,
               now: plot.getAttribute("aria-valuenow"),
               valuetext: plot.getAttribute("aria-valuetext"),
-              handle: plot.querySelector(".handle").getAttribute("class")};
+              handle: plot.querySelector(".handle").getAttribute("class"), gap: gapCheck()};
     }
     function outside() {  // svg text drawn outside the svg box
       var r = svg.getBoundingClientRect(), bad = [];
@@ -250,6 +250,36 @@ PROBE = r"""
         if (b.width && (b.left < r.left - 0.5 || b.right > r.right + 0.5)) bad.push(t.textContent);
       });
       return bad;
+    }
+    function gapCheck() {  // what the gap label meets (null: not shown)
+      var t = svg.querySelector("text.gap-label");
+      if (!t || t.style.display === "none") return null;
+      var r = t.getBBox(), bad = [];
+      function inside(px, py) {
+        return px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height; }
+      function segment(a, b, name) {
+        for (var i = 0; i <= 50; i++) {
+          if (inside(a[0] + (b[0] - a[0]) * i / 50, a[1] + (b[1] - a[1]) * i / 50)) {
+            bad.push(name); return; }
+        }
+      }
+      var pts = svg.querySelector("polyline.curve").getAttribute("points").trim().split(/\s+/)
+        .map(function (p) { return p.split(",").map(Number); });
+      for (var i = 1; i < pts.length; i++) segment(pts[i - 1], pts[i], "curve");
+      svg.querySelectorAll("line.realized, line.bidline").forEach(function (l) {
+        segment([+l.getAttribute("x1"), +l.getAttribute("y1")],
+                [+l.getAttribute("x2"), +l.getAttribute("y2")], l.getAttribute("class")); });
+      svg.querySelectorAll("text").forEach(function (o) {
+        if (o === t || o.style.display === "none") return;
+        var q = o.getBBox();
+        if (r.x < q.x + q.width && q.x < r.x + r.width && r.y < q.y + q.height &&
+            q.y < r.y + r.height) bad.push("text: " + o.textContent);
+      });
+      svg.querySelectorAll("circle.median, circle.ruledot, circle.handle").forEach(function (c) {
+        var cx = +c.getAttribute("cx"), cy = +c.getAttribute("cy"), rad = +c.getAttribute("r");
+        if (cx + rad > r.x && cx - rad < r.x + r.width && cy + rad > r.y && cy - rad < r.y + r.height)
+          bad.push(c.getAttribute("class")); });
+      return {text: t.textContent, bad: bad};
     }
     function key(k) {
       plot.dispatchEvent(new KeyboardEvent("keydown", {key: k, bubbles: true, cancelable: true}));
@@ -316,7 +346,10 @@ def probe(page: str, width: int) -> dict:
     return json.loads(html.unescape(run.stdout[start + len('<pre id="probe">'):end]))
 
 
-@pytest.fixture(scope="module", params=[1280, 390], ids=["1280px", "390px"])
+WIDTHS = [1280, 1024, 768, 390]
+
+
+@pytest.fixture(scope="module", params=WIDTHS, ids=[f"{w}px" for w in WIDTHS])
 def browser_run(request: pytest.FixtureRequest, page: str) -> dict:
     if BROWSER is None:
         pytest.skip("no Edge or Chrome")
@@ -393,3 +426,18 @@ def test_nothing_loaded_from_outside_nothing_sticks_out(browser_run: dict) -> No
     assert ["Literata", "normal", "loaded"] in browser_run["fonts"]
     assert ["Literata", "italic", "loaded"] in browser_run["fonts"]
     assert browser_run["body_font"].startswith("Literata")
+
+
+@needs_browser
+def test_gap_label_meets_nothing(browser_run: dict) -> None:
+    """At every handle position the label of the gap between bid and generation meets neither
+    the curve, the realized and bid lines, another label nor a dot; it is shown at most
+    positions (it is left out only where no free place is found)."""
+    states = browser_run["steps"]
+    shown = [s["gap"] for s in states if s["gap"] is not None]
+    assert all(g["bad"] == [] for g in shown), [g for g in shown if g["bad"]]
+    assert len(shown) >= 0.6 * len(states)
+    gaps = {s["tau"]: s["gap"]["text"] for s in states if s["gap"] is not None}
+    at_rule = gaps.get(browser_run["initial"]["tau"])
+    assert at_rule in (f"{ph.mwh(float(W['surplus_tau_hat']))} MWh beyond the bid",
+                       f"{ph.mwh(float(W['surplus_tau_hat']))} MWh")

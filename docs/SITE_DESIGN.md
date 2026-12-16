@@ -31,10 +31,11 @@ links, rules and controls use only paper, ink and graphite.
 | `forecast` | `#2171B5` | The calibrated forecast (the quantile curve, fan lines). Tint `band` `#DEEBF7` for fan bands only. |
 | `rule` | `#238B45` | Our rule: the τ̂ bid. Marks only; text next to it stays ink (4.3:1). |
 | `solar` | `#A6761D` | Solar case (ochre, ColorBrewer Dark2). Replaces the old amber `#E3A21A`. |
+| `uncalibrated` | `#E6550D` | Data colour: the uncalibrated forecast (pinball bars, reliability lines), set against the calibrated `forecast` blue. Marks only (3.7:1 on paper). |
 
 The other categorical colours of the charts stay as they are and appear only inside charts and
-their legends: point-forecast bid `#737373`, median bid (calibrated) `#9E9AC8`, uncalibrated
-`#E6550D`. There is no brand colour and no colour for decoration.
+their legends: point-forecast bid `#737373`, median bid (calibrated) `#9E9AC8` (in the hero the
+darker `#807DBA`, 3.8:1). There is no brand colour and no colour for decoration.
 
 ### Type: one family, typeset like a mathematics text
 
@@ -325,9 +326,20 @@ dimming, visible focus) and `tests/test_site_hero.py`.
 - At 1024 px the wide charts are scaled to about 0.82, so their text is about 10.7 px.
 - Between the steps of a chapter there is deliberate empty space (about a quarter of the window)
   so that each step can be read beside the figure; on a long page this reads as gaps.
-- The solar reliability chart appears twice (chapter 4 under the switch, chapter 7), and twice in
-  the Data index.
+- The solar reliability chart appears twice (chapter 4 under the switch, chapter 7); in the Data
+  index its second row says "Also in section 4" with a link to the first.
 - The IntersectionObserver itself cannot run in the headless test (no frames are drawn with
   virtual time); the tests run the same update of the active step through a resize event.
 - The aria labels of some chart marks keep the dashboard's ' · ' between group and period (read
   by screen readers, not shown).
+
+**Third round (2026-12-16, after the student's check of 2fe7618)**
+
+- Chapter 2 draws the hour the way the hero does: quantile level τ across, generation up; the
+  guides rise from the τ axis to the curve and run left to the bid (`build_site.hour_chart`, same
+  data and colours as the dashboard chart, which keeps its orientation).
+- The gap label of the hero is placed where it meets neither the curve, the realized and bid
+  lines, another label nor a dot (first the side of the gap away from the curve; long text,
+  then short; no label if no place is free). Checked at every handle position at 1280, 1024,
+  768 and 390 px; the old placement met the curve at 44 of 85 positions at 390 px.
+- Data view: the second row of the solar reliability chart says "Also in section 4".
