@@ -91,6 +91,24 @@ def test_entries_titles_and_order(entries: list[mr.Entry]) -> None:
         "coverage": ["wind", "solar"], "reliability_all": ["wind", "solar"]}
 
 
+def test_reliability_line_names_the_four_models(entries: list[mr.Entry]) -> None:
+    (e,) = [e for e in entries if e.key == "reliability_all"]
+    assert e.text == ("Reliability of the four models with both an uncalibrated and a "
+                      "calibrated forecast, 2025 and 2026.")
+    assert [p.title for p in e.items[0].panels] == ["LightGBM B", "LightGBM A", "Linear QR B",
+                                                    "Linear QR A"]
+
+
+def test_checks_of_recomputed_numbers_come_after_the_diagnostics(
+        entries: list[mr.Entry]) -> None:
+    checks = ["wind_check.csv", "solar_check.csv", "solar_zero_price_check.csv",
+              "recompute_deviation.csv", "recompute_display_margins.csv"]
+    groups = [(e.group, e.title) for e in entries]
+    assert [t for g, t in groups if g == "checks"] == checks
+    assert [g for g, _ in groups] == [""] * 7 + ["posthoc"] * 7 + ["checks"] * 5
+    assert all(e.items[0].label == mr.POSTHOC for e in entries if e.group)
+
+
 # ---------------------------------------------------------------- tables = files
 
 
@@ -166,6 +184,14 @@ def test_monthly_coverage_is_the_file(case: str) -> None:
         assert panel.title == f"{level}% central range" and panel.small
         drawn = chart_rows(panel.chart)
         assert sorted(drawn[f"coverage_{level}"]) == sorted(t[f"coverage_{level}"])
+        # the scale: from the tenth below the lowest month to the tenth above the highest,
+        # the nominal line inside; not from zero
+        lo, hi = panel.y_domain
+        low, high = t[f"coverage_{level}"].min(), t[f"coverage_{level}"].max()
+        assert lo == min(math.floor(low * 10) / 10, level / 100) > 0
+        assert hi == max(math.ceil(high * 10) / 10, level / 100) <= 1
+        assert lo <= low and high <= hi and lo <= level / 100 <= hi
+    assert item.note.endswith(" The vertical axis does not start at zero.")
 
 
 @pytest.mark.parametrize("case", mr.CASES)
@@ -246,7 +272,7 @@ def test_every_item_shows_its_table_csv_and_charts(page: str,
                                                    entries: list[mr.Entry]) -> None:
     body = view(page)
     for e in entries:
-        level = "h4" if e.items[0].label else "h3"
+        level = f"h{bs.GROUPS[e.group][0]}"
         title = bs.html_hats(html.escape(e.title, quote=False))
         assert f'<{level} id="more-{e.key}-h">{title}</{level}>' in body, e.key
         for item in e.items:
@@ -275,6 +301,42 @@ def test_every_item_shows_its_table_csv_and_charts(page: str,
                 assert part.count('<div class="key">') == 1
 
 
+def test_entries_are_closed_with_their_title_and_line_as_summary(
+        page: str, entries: list[mr.Entry]) -> None:
+    body = view(page)
+    found = re.findall(r'<details class="more-entry lvl-(\d)" id="more-(\w+)"[^>]*>'
+                       r"<summary><h(\d) id=\"more-\w+-h\">(.*?)</h\d>"
+                       r'<span class="more-text">(.*?)</span></summary>'
+                       r'<div class="more-body">', body)
+    assert [(k, int(lv), int(h), t, x) for lv, k, h, t, x in found] == [
+        (e.key, bs.GROUPS[e.group][0], bs.GROUPS[e.group][0],
+         bs.html_hats(html.escape(e.title, quote=False)), bs.html_hats(html.escape(e.text)))
+        for e in entries]
+    assert body.count("<details") == len(entries) == body.count("</details>")
+    assert not re.search(r"<details[^>]*\bopen\b", body)  # closed until opened
+    # every block sits inside its own entry
+    for e in entries:
+        part = re.search(rf'id="more-{e.key}"[^>]*>(.*?)</details>', body, flags=re.DOTALL)
+        assert all(f'id="res-{i.key}"' in part.group(1) for i in e.items), e.key
+
+
+def test_checks_heading_between_the_diagnostics_and_the_checks(
+        page: str, entries: list[mr.Entry]) -> None:
+    body = view(page)
+    heading = '<h4 class="more-group" id="more-checks">Checks of recomputed numbers</h4>'
+    assert body.count(heading) == 1
+    at = body.index(heading)
+    posthoc = body.index('id="more-posthoc"')
+    for e in entries:
+        where = body.index(f'id="more-{e.key}"')
+        if e.group == "checks":
+            assert where > at, e.key
+        elif e.group == "posthoc":
+            assert posthoc < where < at, e.key
+        else:
+            assert where < posthoc, e.key
+
+
 def test_posthoc_heading_and_every_table_carry_the_label(page: str,
                                                          entries: list[mr.Entry]) -> None:
     body = view(page)
@@ -295,8 +357,8 @@ def test_posthoc_heading_and_every_table_carry_the_label(page: str,
 def test_switches_show_wind_first(page: str) -> None:
     body = view(page)
     for key in ("coverage", "reliability_all"):
-        m = re.search(rf'<div class="more-entry" id="more-{key}" data-show="wind">(.*?)'
-                      r'<figure', body, flags=re.DOTALL)
+        m = re.search(rf'<details class="more-entry lvl-3" id="more-{key}" data-show="wind">'
+                      r'(.*?)<figure', body, flags=re.DOTALL)
         assert m, key
         assert re.findall(r'data-case="(\w+)" aria-pressed="(\w+)"', m.group(1)) == [
             ("wind", "true"), ("solar", "false")]

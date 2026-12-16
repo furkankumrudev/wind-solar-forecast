@@ -1026,6 +1026,37 @@ def test_views_shown_one_at_a_time_without_overflow(probed: dict) -> None:
     more = {r: probed["routes"][r]["more_switches"] for r in ROUTES}
     assert more == {"story": 0, "data": 2, "about": 0}  # monthly coverage, reliability
     assert all(probed["routes"][r]["more_solar"] == n for r, n in more.items())
+    # More results: every entry closed on arrival (the overflow states above have them open)
+    entries = {r: probed["routes"][r]["entries"] for r in ROUTES}
+    assert entries == {"story": 0, "data": len(mr.entries(ROOT)), "about": 0}
+    assert all(probed["routes"][r]["entries_open"] == probed["routes"][r]["bodies_shown"] == 0
+               for r in ROUTES)
+
+
+@needs_browser
+def test_more_results_open_by_route_and_keyboard(probed: dict) -> None:
+    more = probed["more"]
+    assert more["routes"] == {
+        "more-coverage": {"open": ["more-coverage"], "show": "wind", "body": True,
+                          "target": True},
+        "res-reliability_all_solar": {"open": ["more-reliability_all"], "show": "solar",
+                                      "body": True, "target": True},
+        "res-posthoc_wind_check": {"open": ["more-posthoc_wind_check"], "show": None,
+                                   "body": True, "target": True}}
+    focus = more["focus"]
+    assert focus["summary"] and focus["tab_index"] == 0 and focus["visible"]
+    assert focus["outline"] == "solid 2px"
+    assert focus["opened"] and focus["closed"]
+
+
+@needs_browser
+def test_wide_tables_fade_until_scrolled_to_the_end(probed: dict) -> None:
+    fade = probed["more"]["fade"]
+    assert fade["wider"]  # forecast quality is wider than its frame at every width tested
+    assert (fade["start"], fade["start_after"]) == (True, "block")
+    assert (fade["end"], fade["end_after"]) == (False, "none")
+    assert fade["back"]
+    assert fade["wrong"] == [] and 0 < fade["fading"] <= fade["frames"]
 
 
 def shown_takeaway(line: str) -> str:

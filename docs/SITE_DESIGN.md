@@ -358,7 +358,17 @@ dimming, visible focus) and `tests/test_site_hero.py`.
 - Budget: the new charts are drawn without a label per mark (inside an SVG with role="img"
   these are not read out; the table carries the data) and all chart SVGs drop inert
   attributes and extra decimals; the whole site is about 1.40 MB.
-- Not changed: the coverage charts start at 0% as in the dashboard, so their lines sit in the
-  top third of the panel; the comparison names in the chart are long, which leaves about half
-  of the 640 px for the intervals (on phones less).
+- Not changed: the comparison names in the chart are long, which leaves about half of the
+  640 px for the intervals (on phones less).
+
+**Fifth round (2026-12-17): closed entries**
+
+- Each More results entry is a `<details>`: the summary is the title and its one line, with a
+  small chevron (right when closed, down when open) and a hairline between entries; opened,
+  the block sits under the title, indented as far as the title (no indent on phones). A
+  route to an entry or a block opens it. The post-hoc checks of the recomputed numbers have
+  their own heading after the diagnostics.
+- The coverage charts start at the tenth below the lowest month (the note says so), not at 0%.
+- A table wider than its frame shows a 40 px fade to white at the right edge until it is
+  scrolled to its end; it is the only hint, no arrow or label.
 

@@ -10,7 +10,10 @@ the menu (#/ the story, #/data, #/about) and reports, as JSON in a <pre id="prob
   those of the Data view's More results), and the elements that stick out;
 - per chapter with a Wind | Solar switch: the text of the takeaways shown with solar and with
   wind;
-- the Data view: a click on a chart title opens the dialog with the chart block;
+- the Data view: a click on a chart title opens the dialog with the chart block; the More
+  results entries are closed on arrival, a route to one (or to a block in it) opens it, a
+  focused summary shows an outline and opens its entry, and a table wider than its frame fades
+  at the right edge until it is scrolled to its end;
 - the story: the figure column of the pinball chapter (sticky or not, where it stands when its
   takeaway is read), and which chart marks stay undimmed when the takeaway is read and when the
   first text step is read;
@@ -43,6 +46,8 @@ function main() {
   var d = document, de = d.documentElement, out = {width: window.innerWidth, routes: {}};
   function all(s, r) { return Array.prototype.slice.call((r || d).querySelectorAll(s)); }
   function shown(el) { return !!el && el.getClientRects().length > 0; }
+  /* the content of a closed <details> keeps its boxes (content-visibility: hidden) */
+  function visible(el) { return !!el && (el.checkVisibility ? el.checkVisibility() : shown(el)); }
   function text(el) { return el.textContent.replace(/\s+/g, " ").trim(); }
   function go(hash) {
     history.replaceState(null, "", hash);
@@ -82,6 +87,12 @@ function main() {
       height: de.scrollHeight,
       current: (d.querySelector(".masthead nav a[aria-current=page]") || {}).textContent || "",
       title: d.title, overflow: {}};
+    /* More results: closed on arrival; opened here so the overflow checks see their blocks */
+    var entries = all("details.more-entry", view);
+    res.entries = entries.length;
+    res.entries_open = entries.filter(function (e) { return e.open; }).length;
+    res.bodies_shown = entries.filter(function (e) { return visible(e.querySelector(".more-body")); }).length;
+    entries.forEach(function (e) { e.open = true; });
     ["table", "sources", "chart"].forEach(function (t) {
       all("input.t-" + t).forEach(function (i) { i.checked = true; });
       res.overflow[t] = overflow();
@@ -108,6 +119,8 @@ function main() {
     chapters.forEach(function (c) { c.querySelector('.case-switch button[data-case="wind"]').click(); });
     chapters.forEach(function (c, k) { texts[k].wind = takeaways(c); });
     res.switch_takeaways = texts;
+    entries.forEach(function (e) { e.open = false; });
+    all("input.t-chart, .tabs input:first-of-type").forEach(function (i) { i.checked = true; });
     out.routes[r] = res;
   });
 
@@ -124,6 +137,59 @@ function main() {
     dlg.close();
     out.dialog.closed = !dlg.open;
   }
+
+  /* More results: a route to an entry or to a block in it opens that entry (and switches it
+     to the block's case), the others stay closed; a summary takes the keyboard focus with a
+     visible outline and opens its entry; a table wider than its frame fades at the right edge
+     until it is scrolled to its end */
+  function opened() {
+    return all("details.more-entry").filter(function (e) { return e.open; }).map(function (e) { return e.id; });
+  }
+  function closeAll() { all("details.more-entry").forEach(function (e) { e.open = false; }); }
+  out.more = {routes: {}};
+  ["more-coverage", "res-reliability_all_solar", "res-posthoc_wind_check"].forEach(function (id) {
+    closeAll();
+    go("#/data/" + id);
+    var box = d.getElementById(id).closest("details");
+    out.more.routes[id] = {open: opened(), show: box.getAttribute("data-show"),
+                           body: visible(box.querySelector(".more-body")),
+                           target: visible(d.getElementById(id))};
+  });
+  closeAll();
+  go("#/data");
+  var first = d.querySelector("details.more-entry"), sum = first.querySelector("summary");
+  sum.focus();
+  var scs = getComputedStyle(sum);
+  out.more.focus = {summary: sum === d.activeElement, tab_index: sum.tabIndex,
+                    visible: sum.matches(":focus-visible"),
+                    outline: scs.outlineStyle + " " + scs.outlineWidth};
+  sum.click();  // what Enter and Space do on a focused summary
+  out.more.focus.opened = first.open;
+  sum.click();
+  out.more.focus.closed = !first.open;
+  closeAll();
+  go("#/data/more-forecast_quality");
+  var frame = d.querySelector("#res-forecast_quality .table-frame"), wrap = frame.querySelector(".table-wrap");
+  function after() { return getComputedStyle(frame, "::after").display; }
+  out.more.fade = {wider: wrap.scrollWidth > wrap.clientWidth + 1, start: frame.classList.contains("scrolls"),
+                   start_after: after()};
+  wrap.scrollLeft = wrap.scrollWidth;
+  wrap.dispatchEvent(new Event("scroll"));  // no frames are drawn, so no scroll event comes
+  out.more.fade.end = frame.classList.contains("scrolls");
+  out.more.fade.end_after = after();
+  wrap.scrollLeft = 0;
+  wrap.dispatchEvent(new Event("scroll"));
+  out.more.fade.back = frame.classList.contains("scrolls");
+  all("details.more-entry").forEach(function (e) { e.open = true; });
+  window.dispatchEvent(new Event("resize"));  // the same update as on resize
+  var frames = all(".table-frame").filter(shown);
+  out.more.fade.frames = frames.length;
+  out.more.fade.wrong = frames.filter(function (f) {
+    var w = f.querySelector(".table-wrap");
+    return f.classList.contains("scrolls") !== (w.scrollWidth - w.clientWidth - w.scrollLeft > 1);
+  }).map(function (f) { return f.closest("[id]").id; });
+  out.more.fade.fading = frames.filter(function (f) { return f.classList.contains("scrolls"); }).length;
+  closeAll();
 
   go("#/");
   window.scrollTo(0, 0);

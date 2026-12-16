@@ -401,8 +401,8 @@ def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]],
             cls = ' class="num"' if fmt else ""
             cells.append(f"<td{cls}>{html.escape(text)}</td>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
-    return (f'<div class="table-wrap"><table>{cap}<thead><tr>{head}</tr></thead>'
-            f"<tbody>{''.join(rows)}</tbody></table></div>")
+    return (f'<div class="table-frame"><div class="table-wrap"><table>{cap}<thead><tr>{head}'
+            f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>")
 
 
 def sources_html(sources: list[str], takeaway_keys: list[str], root: Path) -> str:
@@ -946,9 +946,10 @@ def data_files_html(site: Site, keys: list[str], more: list[mr.Entry], root: Pat
         rows.append(f"<tr><td><code>{path_html(path)}</code></td>"
                     f"<td>{html.escape(FILE_NOTES[path])}</td>"
                     f'<td class="num">{file_rows(path, root):,}</td></tr>')
-    return ('<div class="table-wrap files"><table><thead><tr><th scope="col">File</th>'
+    return ('<div class="table-frame"><div class="table-wrap files"><table><thead><tr>'
+            '<th scope="col">File</th>'
             '<th scope="col">Contents</th><th scope="col" class="num">Rows</th></tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table></div>')
+            f'<tbody>{"".join(rows)}</tbody></table></div></div>')
 
 
 def panel_html(item: mr.Item, uid: str, label: str) -> str:
@@ -1011,28 +1012,42 @@ def more_item_html(entry: mr.Entry, item: mr.Item, root: Path) -> str:
             + "</figure>")
 
 
+GROUPS = {  # group of a More results entry -> (heading level of the entry, heading of the group)
+    "": (3, None),
+    "posthoc": (4, (3, "more-posthoc",
+                    f"Post-hoc diagnostics ({status(html.escape(mr.POSTHOC))})")),
+    "checks": (5, (4, "more-checks", "Checks of recomputed numbers")),
+}
+
+
 def more_html(entries: list[mr.Entry], root: Path) -> str:
-    """Data view, More results: one entry each (title, what it shows, a Wind | Solar switch
-    when it has a wind and a solar item, the blocks); the post-hoc tables last, under their
-    label."""
-    out, posthoc = [], False
+    """Data view, More results: one closed entry each (<details>): its title and what it shows
+    are the summary; opened, a Wind | Solar switch when it has a wind and a solar item, then
+    the blocks. The post-hoc tables last, under their label: the diagnostics, then the checks
+    of the recomputed numbers under their own heading."""
+    out, seen = [], [""]
     for e in entries:
-        is_posthoc = all(i.label == mr.POSTHOC for i in e.items)
-        if is_posthoc and not posthoc:
-            posthoc = True
-            out.append(f'<h3 class="more-group" id="more-posthoc">Post-hoc diagnostics '
-                       f"({status(html.escape(mr.POSTHOC))})</h3>")
-        level = "h4" if is_posthoc else "h3"
+        if e.group not in GROUPS:
+            raise ValueError(f"{e.key}: unknown group '{e.group}'")
+        if (e.group == "") != all(i.label == "" for i in e.items):
+            raise ValueError(f"{e.key}: post-hoc tables belong to a post-hoc group")
+        if GROUPS[e.group][0] < GROUPS[seen[-1]][0]:
+            raise ValueError(f"{e.key}: group '{e.group}' after '{seen[-1]}'")
+        if e.group != seen[-1]:
+            seen.append(e.group)
+            n, gid, text = GROUPS[e.group][1]
+            out.append(f'<h{n} class="more-group" id="{gid}">{text}</h{n}>')
+        level = GROUPS[e.group][0]
         cases = [i.case for i in e.items]
         if len(cases) > 1 and cases != ["wind", "solar"]:
             raise ValueError(f"{e.key}: items {cases}, expected wind and solar")
         show = ' data-show="wind"' if len(cases) > 1 else ""
         switch = case_switch_html(cases) if len(cases) > 1 else ""
-        title = html_text(e.title)
-        out.append(f'<div class="more-entry" id="more-{e.key}"{show}>'
-                   f'<{level} id="more-{e.key}-h">{title}</{level}>'
-                   f'<p class="more-text">{html.escape(e.text)}</p>{switch}'
-                   + "".join(more_item_html(e, i, root) for i in e.items) + "</div>")
+        out.append(f'<details class="more-entry lvl-{level}" id="more-{e.key}"{show}>'
+                   f'<summary><h{level} id="more-{e.key}-h">{html_text(e.title)}</h{level}>'
+                   f'<span class="more-text">{html.escape(e.text)}</span></summary>'
+                   f'<div class="more-body">{switch}'
+                   + "".join(more_item_html(e, i, root) for i in e.items) + "</div></details>")
     return f'<div class="more">{"".join(out)}</div>'
 
 
@@ -1209,6 +1224,12 @@ svg.marks .dim{opacity:.16}
 .p-sources p{margin:8px 0}
 .p-sources ul{margin:0 0 8px}
 .table-wrap{overflow-x:auto;max-width:100%}
+/* a table wider than its frame: a fade at the right edge until it is scrolled to the end */
+.table-frame{position:relative}
+.table-frame::after{content:"";position:absolute;top:0;right:0;bottom:0;width:40px;
+  pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),#fff);
+  display:none}
+.table-frame.scrolls::after{display:block}
 table{border-collapse:collapse;font-variant-numeric:lining-nums tabular-nums}
 th,td{text-align:left;padding:4px 14px 4px 0;vertical-align:baseline;
   border-bottom:1px solid #ebebeb;font-weight:400}
@@ -1237,12 +1258,30 @@ td.num,th.num,.n{text-align:right}
 .ix-files{grid-column:6/span 5;grid-row:1/span 2;list-style:none;padding:0;margin:0;
   font-size:14px;line-height:20px}
 .ix-files li{margin:0 0 2px}
-.more-entry{margin:0 0 48px}
-.more-entry>h3,.more-entry>h4{margin:0 0 4px}
-.ref .more-entry>h4{font-size:18px;line-height:27px}
-.more-text{margin:0 0 8px;max-width:34em;color:#636363}
-.more-entry .case-switch{margin:8px 0 4px}
-.ref h3.more-group{font-size:24px;line-height:30px;margin:64px 0 24px}
+.more{border-bottom:1px solid #ebebeb}
+.more-entry{border-top:1px solid #ebebeb}
+.more-entry>summary{display:block;list-style:none;cursor:pointer;position:relative;
+  padding:16px 0 16px 28px}
+.more-entry>summary::-webkit-details-marker{display:none}
+/* the disclosure mark: a chevron pointing right when closed, down when open */
+.more-entry>summary::before{content:"";position:absolute;left:4px;width:7px;height:7px;
+  border-right:2px solid #000;border-bottom:2px solid #000;transform:rotate(-45deg)}
+.more-entry[open]>summary::before{transform:rotate(45deg)}
+.lvl-3>summary::before{top:27px}
+.lvl-4>summary::before{top:25px}
+.lvl-5>summary::before{top:24px}
+.more-entry>summary:hover :is(h3,h4,h5){text-decoration:underline;text-underline-offset:4px;
+  text-decoration-thickness:1px}
+.more-entry>summary:focus-visible{outline:2px solid #000;outline-offset:2px}
+.more-entry>summary :is(h3,h4,h5){margin:0}
+.ref .more-entry h4{font-size:18px;line-height:27px}
+.ref .more-entry h5{font-size:17px;line-height:26px;font-weight:560}
+.more-text{display:block;margin:2px 0 0;max-width:34em;color:#636363}
+.more-body{padding:0 0 32px 28px}
+.more-entry .case-switch{margin:0 0 4px}
+.ref .more-group{font-size:24px;line-height:30px;margin:64px 0 16px}
+.ref h4.more-group{font-size:20px;line-height:28px;margin:40px 0 12px}
+.more-group+.more-entry{border-top:1px solid #ebebeb}
 .panels.small{display:grid;grid-template-columns:repeat(2,minmax(0,308px));column-gap:24px}
 .pan-title{font-weight:560;margin:16px 0 4px}
 .pan:first-child .pan-title,.panels.small .pan-title{margin-top:8px}
@@ -1303,6 +1342,7 @@ caption{text-align:left;font-style:italic;color:#636363;padding:0 0 4px}
   svg.chart-narrow{display:block;max-width:430px}
   .panels.small{grid-template-columns:minmax(0,1fr)}
   .key ul{grid-template-columns:minmax(0,1fr)}
+  .more-body{padding-left:0}  /* the charts and tables keep the full width */
   .files thead{display:none}
   .files tr{display:block;padding:10px 0;border-bottom:1px solid #ebebeb}
   .files td{display:block;border:0;padding:0;width:auto!important;text-align:left}
@@ -1686,6 +1726,7 @@ SITE_JS = r"""
   function refresh() {
     fitSticky();
     all(".chapter").forEach(follow);
+    fades();
   }
   function watchSteps() {
     if (!("IntersectionObserver" in window)) return;
@@ -1710,6 +1751,22 @@ SITE_JS = r"""
 
   var dlg = null;
   function closeDialog() { if (dlg && dlg.open) dlg.close(); }
+  /* a table wider than its frame shows a fade at the right edge until it is scrolled to the end;
+     tables in closed entries, hidden tabs or the other case measure 0 and show none */
+  function fade(wrap) {
+    var rest = wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft;
+    wrap.parentNode.classList.toggle("scrolls", wrap.clientWidth > 0 && rest > 1);
+  }
+  function fades(root) {
+    all(".table-frame > .table-wrap", root || d).forEach(function (w) {
+      if (!w.hasAttribute("data-fade")) {
+        w.setAttribute("data-fade", "");
+        w.addEventListener("scroll", function () { fade(w); }, {passive: true});
+      }
+      fade(w);
+    });
+  }
+
   function openBlock(uid) {
     var fig = d.getElementById("fig-" + uid);
     if (!dlg || !dlg.showModal || !fig) return false;
@@ -1728,6 +1785,8 @@ SITE_JS = r"""
     });
     dlg.querySelector(".dlg-page").setAttribute("href", "#/story/fig-" + uid);
     dlg.showModal();
+    all("[data-fade]", body).forEach(function (w) { w.removeAttribute("data-fade"); });
+    fades(body);
     return true;
   }
 
@@ -1743,10 +1802,13 @@ SITE_JS = r"""
       else a.removeAttribute("aria-current");
     });
     d.title = r.view === "story" ? NAME : VIEWS[r.view] + " – " + NAME;
+    fades();
     var target = r.id && d.getElementById(r.id);
     if (target && viewOf(target) === r.view) {
+      for (var p = target; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
       var fig = target.closest("figure[data-case]"), chapter = fig && fig.closest("[data-show]");
       if (chapter) setCase(chapter, fig.getAttribute("data-case"));
+      fades();
       target.scrollIntoView();
     } else if (!initial) {
       window.scrollTo(0, 0);
@@ -1771,8 +1833,15 @@ SITE_JS = r"""
       a.addEventListener("click", function () { if (a.getAttribute("href") === location.hash) show(false); });
     });
     window.addEventListener("hashchange", function () { show(false); });
+    /* opening an entry, a tab or the other case shows tables that measured 0 */
+    d.addEventListener("toggle", function (e) { fades(e.target); }, true);
+    d.addEventListener("change", function () { fades(); });
+    d.addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest(".case-switch")) fades();
+    });
     fitSticky();
     show(true);
+    fades();
     watchSteps();
     all(".chapter").forEach(follow);
     window.addEventListener("resize", refresh);

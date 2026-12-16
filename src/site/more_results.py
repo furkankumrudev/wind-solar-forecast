@@ -97,6 +97,7 @@ class Entry:
     title: str
     text: str  # one line: what it shows
     items: tuple[Item, ...]  # one item, or a wind and a solar item behind a switch
+    group: str = ""  # '', 'posthoc' (diagnostics) or 'checks' (checks of recomputed numbers)
 
 
 def _check(frame: pd.DataFrame, col: str, known: object) -> None:
@@ -224,6 +225,22 @@ def tau_by_hour(root: Path) -> Item:
 # ---------------------------------------------------------------- monthly coverage
 
 
+def tenth_below(x: float) -> float:
+    return math.floor(x * 10 + 1e-9) / 10
+
+
+def tenth_above(x: float) -> float:
+    return math.ceil(x * 10 - 1e-9) / 10
+
+
+def coverage_domain(values: pd.Series, level: int) -> tuple[float, float]:
+    """Vertical scale of a coverage chart: from the tenth below the lowest month to the tenth
+    above the highest, the nominal level always inside (the dashboard's chart starts at 0)."""
+    nominal = level / 100
+    return (min(tenth_below(float(values.min())), nominal),
+            max(tenth_above(float(values.max())), nominal))
+
+
 def coverage(root: Path, case: str) -> Item:
     cov = dd.coverage_long(dd.read_report(dd.MONTHLY_COVERAGE, root), case, MAIN_MODEL)
     cov = _sorted(cov, {"variant": {"uncalibrated": 0, "calibrated": 1}})
@@ -234,14 +251,16 @@ def coverage(root: Path, case: str) -> Item:
         key=f"coverage_{case}", case=case, table=table,
         formats={"hours": INT, "coverage_80": SHARE1, "coverage_90": SHARE1,
                  "pinball_mwh": MWH},
-        panels=(Panel("80% central range", ch.coverage_chart(cov, 80), small=True),
-                Panel("90% central range", ch.coverage_chart(cov, 90), small=True)),
+        panels=tuple(Panel(f"{level}% central range", ch.coverage_chart(cov, level), small=True,
+                           y_domain=coverage_domain(cov[f"coverage_{level}"], level))
+                     for level in (80, 90)),
         sources=[(f"{dd.MONTHLY_COVERAGE.as_posix()}: monthly coverage of the 80% and 90% "
                   f"ranges, {case}, LightGBM B"),
                  f"{SOURCE_INTRO}coverage_chart on src/app/dashboard_data.coverage_long"],
         note=(f"{CASE_NAME[case]}, LightGBM B. Share of hours of each month inside the central "
               "range. Orange: uncalibrated; blue: calibrated. Dashed: "
-              f"{P25}; solid: {P26}; dotted grey line: the nominal coverage."),
+              f"{P25}; solid: {P26}; dotted grey line: the nominal coverage. The vertical axis "
+              "does not start at zero."),
         files=(dd.MONTHLY_COVERAGE,))
 
 
@@ -331,7 +350,8 @@ def frozen_windows(root: Path) -> Item:
         files=tuple(dd.FROZEN_WINDOWS.values()))
 
 
-# file name -> what the table holds (no result numbers); every CSV of reports/test/posthoc/
+# file name -> what the table holds (no result numbers); every CSV of reports/test/posthoc/,
+# the diagnostics first, then the checks of the recomputed numbers (CHECKS)
 POSTHOC_NOTES: dict[str, str] = {
     "wind_tau_relation.csv": "Wind: estimated τ̂ against the realized τ*, by year (means, "
                              "correlations, shares).",
@@ -340,15 +360,15 @@ POSTHOC_NOTES: dict[str, str] = {
                         "cost of each bid, by year and model family.",
     "wind_differences.csv": "Wind: differences between the bids (calibration, the τ̂ rule) in "
                             "pinball loss, cost and bid, by year and model family.",
-    "wind_check.csv": "Wind: the recomputed costs against the pre-registered totals.",
     "solar_residuals_by_month.csv": "Solar: median and mean residual by month, of the "
                                     "residuals feeding the calibration windows and of 2026.",
-    "solar_check.csv": "Solar: the recomputed pinball losses against the pre-registered "
-                       "results.",
     "solar_zero_price_hours.csv": "Solar: daytime hours with a day-ahead price of at most "
                                   "1 TL/MWh, by month and year.",
     "solar_zero_price_residuals.csv": "Solar: residuals by month and price group (price at most "
                                       "1 TL/MWh or above).",
+    "wind_check.csv": "Wind: the recomputed costs against the pre-registered totals.",
+    "solar_check.csv": "Solar: the recomputed pinball losses against the pre-registered "
+                       "results.",
     "solar_zero_price_check.csv": "Solar: the recomputed pinball losses of the price check "
                                   "against the pre-registered results.",
     "recompute_deviation.csv": "The post-hoc recomputations against the pre-registered "
@@ -358,12 +378,18 @@ POSTHOC_NOTES: dict[str, str] = {
 }
 
 
+CHECKS = ("wind_check.csv", "solar_check.csv", "solar_zero_price_check.csv",
+          "recompute_deviation.csv", "recompute_display_margins.csv")
+
+
 def posthoc(root: Path) -> list[Entry]:
     csvs, _ = dd.posthoc_files(root)
     names = [p.name for p in csvs]
     if set(names) != set(POSTHOC_NOTES):
         raise ValueError("post-hoc files and notes differ: "
                          f"{sorted(set(names) ^ set(POSTHOC_NOTES))}")
+    if list(POSTHOC_NOTES)[-len(CHECKS):] != list(CHECKS):
+        raise ValueError("the checks must come after the diagnostics")
     out = []
     for name, text in POSTHOC_NOTES.items():
         path = dd.POSTHOC_DIR / name
@@ -377,7 +403,8 @@ def posthoc(root: Path) -> list[Entry]:
                     sources=[f"{path.as_posix()}: the whole file, as saved"],
                     note="Shown as saved: every column and value of the file.",
                     files=(path,), label=POSTHOC)
-        out.append(Entry(key, name, text, (item,)))
+        out.append(Entry(key, name, text, (item,),
+                         group="checks" if name in CHECKS else "posthoc"))
     return out
 
 
@@ -400,7 +427,8 @@ def entries(root: Path) -> list[Entry]:
               "Share of hours inside the 80% and 90% ranges of LightGBM B, month by month.",
               tuple(coverage(root, c) for c in CASES)),
         Entry("reliability_all", "Reliability of all models",
-              "Reliability of every model, uncalibrated and calibrated, 2025 and 2026.",
+              "Reliability of the four models with both an uncalibrated and a calibrated "
+              "forecast, 2025 and 2026.",
               tuple(reliability(root, c) for c in CASES)),
         Entry("forecast_quality", "Forecast quality, all methods",
               "Errors, pinball loss, coverage and width of every method and case.",
