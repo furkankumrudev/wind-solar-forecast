@@ -61,6 +61,7 @@ from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
 from src.site import chart_theme as theme
 from src.site import hero
+from src.site import more_results as mr
 from src.site import placeholders as ph
 
 ROOT = dd.ROOT
@@ -69,6 +70,7 @@ OUT = Path("reports/site/index.html")
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
 FIG_WIDTH = 640  # chart SVG in the figure column of a 1280 px window (columns 6-12)
 NARROW_WIDTH = 360  # chart SVG on phones (below 560 px)
+SMALL_WIDTH = 308  # small multiples of the Data view: two side by side in 640 px
 P25, P26 = dd.PERIODS[2025], dd.PERIODS[2026]
 CASE_LABELS = {"wind": "Wind", "solar": "Solar", "both": "Wind and solar"}
 VIEWS = ("story", "data", "about")
@@ -331,7 +333,18 @@ FILE_NOTES: dict[Path, str] = {
                           "calibrated quantiles and realized generation."),
     HOURLY_FILES["decision"]: ("Hourly decisions of 2025, wind, LightGBM B: prices, costs, τ̂, "
                                "τ*, the bid and imbalance cost of every arm."),
+    dd.SENSITIVITY: ("The sensitivity analyses of the test plan (τ window, weather run, solar "
+                     "daytime threshold): cost reduction of our rule with 95% intervals, for "
+                     "2025 and 2026."),
+    dd.MONTHLY_COVERAGE: ("Coverage of the 80% and 90% ranges and pinball loss of every "
+                          "method, by case and month, for 2025 and 2026."),
+    dd.FROZEN_WINDOWS[2025]: "Calibration window of each model, as applied in 2025.",
+    dd.FROZEN_WINDOWS[2026]: "Calibration window of each model, as frozen for the 2026 test.",
+    dd.TAU_BY_HOUR[2025]: "Mean estimated τ̂ and mean realized τ* by delivery hour and case, 2025.",
+    dd.TAU_BY_HOUR[2026]: "Mean estimated τ̂ and mean realized τ* by delivery hour and case, 2026.",
 }
+for _name, _note in mr.POSTHOC_NOTES.items():  # the post-hoc tables of the Data view
+    FILE_NOTES.setdefault(dd.POSTHOC_DIR / _name, f"Post-hoc: {_note}")
 
 
 # ---------------------------------------------------------------- rendering of charts
@@ -375,7 +388,9 @@ def csv_bytes(table: pd.DataFrame) -> bytes:
     return ("﻿" + table.to_csv(index=False, lineterminator="\n")).encode("utf-8")
 
 
-def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]]) -> str:
+def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]],
+               caption: str = "") -> str:
+    cap = f"<caption>{caption}</caption>" if caption else ""
     head = "".join(f'<th scope="col">{html.escape(str(c))}</th>' for c in table.columns)
     rows = []
     for rec in table.itertuples(index=False):
@@ -386,12 +401,12 @@ def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]])
             cls = ' class="num"' if fmt else ""
             cells.append(f"<td{cls}>{html.escape(text)}</td>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
-    return (f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead>'
+    return (f'<div class="table-wrap"><table>{cap}<thead><tr>{head}</tr></thead>'
             f"<tbody>{''.join(rows)}</tbody></table></div>")
 
 
-def sources_html(block: Block, takeaway_keys: list[str], root: Path) -> str:
-    items = [f"<li>{markup(s)}</li>" for s in block.sources]
+def sources_html(sources: list[str], takeaway_keys: list[str], root: Path) -> str:
+    items = [f"<li>{markup(s)}</li>" for s in sources]
     cells = []
     for key in takeaway_keys:
         p = ph.PLACEHOLDERS[key]
@@ -453,25 +468,34 @@ def block_html(fig: Figure, root: Path) -> str:
     label = html.escape(block.alt_text)
     charts = (theme.inline(fig.wide, f"{uid}-w", "chart-wide", label)
               + theme.inline(fig.narrow, f"{uid}-n", "chart-narrow", label))
-    csv = data_uri(csv_bytes(block.table), "text/csv;charset=utf-8")
-    tabs = []
-    for i, (name, text) in enumerate((("chart", "Chart"), ("table", "Table"),
-                                      ("sources", "Sources"))):
-        checked = " checked" if i == 0 else ""
-        tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{uid}" '
-                    f'id="tab-{uid}-{name}"{checked}><label for="tab-{uid}-{name}">{text}</label>')
     takeaway = f' data-takeaway="{fig.takeaway_id}"' if fig.takeaway_id else ""
     return (f'<figure class="block" id="fig-{uid}" data-key="{block.key}" '
             f'data-case="{block.case}"{takeaway}>'
             f"<figcaption>{fig.title}</figcaption>"
-            f'<div class="tabs">{"".join(tabs)}'
-            f'<a class="tab-link" href="{csv}" download="{block.key}.csv">Download CSV</a>'
-            f'<div class="panel p-chart">{charts}<p class="note">{html.escape(block.note)}</p>'
-            "</div>"
-            f'<div class="panel p-table">{table_html(block.table, block.formats)}</div>'
-            f'<div class="panel p-sources">'
-            f"{sources_html(block, fig.takeaway_keys, root)}</div>"
-            "</div></figure>")
+            + tabs_html(uid, block.key, block.table,
+                        f'{charts}<p class="note">{html.escape(block.note)}</p>',
+                        table_html(block.table, block.formats),
+                        sources_html(block.sources, fig.takeaway_keys, root))
+            + "</figure>")
+
+
+def tabs_html(uid: str, key: str, table: pd.DataFrame, chart: str | None, table_part: str,
+              sources: str) -> str:
+    """The panels of a block (chart, table, sources; no chart panel when `chart` is None) and
+    under them the line Chart | Table | Sources | Download CSV (radio buttons: no script)."""
+    names = ((("chart", "Chart"),) if chart is not None else ()) + (("table", "Table"),
+                                                                    ("sources", "Sources"))
+    tabs = []
+    for i, (name, text) in enumerate(names):
+        checked = " checked" if i == 0 else ""
+        tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{uid}" '
+                    f'id="tab-{uid}-{name}"{checked}><label for="tab-{uid}-{name}">{text}</label>')
+    csv = data_uri(csv_bytes(table), "text/csv;charset=utf-8")
+    chart_part = f'<div class="panel p-chart">{chart}</div>' if chart is not None else ""
+    return (f'<div class="tabs">{"".join(tabs)}'
+            f'<a class="tab-link" href="{csv}" download="{key}.csv">Download CSV</a>'
+            f'{chart_part}<div class="panel p-table">{table_part}</div>'
+            f'<div class="panel p-sources">{sources}</div></div>')
 
 
 def takeaway_html(body: str, values: dict[str, str], tid: str, case: str, step: int,
@@ -485,10 +509,14 @@ def takeaway_html(body: str, values: dict[str, str], tid: str, case: str, step: 
 
 
 def switch_html(figs: list[Figure]) -> str:
+    return case_switch_html([f.block.case for f in figs])
+
+
+def case_switch_html(cases: list[str]) -> str:
     buttons = "".join(
-        f'<button type="button" data-case="{f.block.case}" '
-        f'aria-pressed="{"true" if i == 0 else "false"}">{CASE_LABELS[f.block.case]}</button>'
-        for i, f in enumerate(figs))
+        f'<button type="button" data-case="{case}" '
+        f'aria-pressed="{"true" if i == 0 else "false"}">{CASE_LABELS[case]}</button>'
+        for i, case in enumerate(cases))
     return ('<div class="case-switch" role="group" aria-label="Show the wind or the solar '
             f'chart">{buttons}</div>')
 
@@ -688,7 +716,7 @@ def parse(text: str, values: dict[str, str]) -> Site:
     """Blocks of content.md: 'Site: ', '=== route | Label' (a view; 'footer' is the footer,
     one paragraph per block), '# ', 'Subtitle: ', 'Note: ', 'Intro: ', 'Answer: ', '[HERO]',
     '## ' sections, '- ' lists, '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ',
-    '[TAKEAWAY SOLAR] ', '[CHART INDEX]', '[DATA FILES]' and paragraphs."""
+    '[TAKEAWAY SOLAR] ', '[CHART INDEX]', '[DATA FILES]', '[MORE RESULTS]' and paragraphs."""
     site = Site()
     view: View | None = None
     in_footer = False
@@ -745,7 +773,7 @@ def parse(text: str, values: dict[str, str]) -> Site:
                 raise ValueError(f"{first[:40]}...: must follow a [TAKEAWAY] block")
             prev.solar_body = joined[len("[TAKEAWAY SOLAR] "):]
             prev.solar_keys = PLACEHOLDER.findall(prev.solar_body)
-        elif first in ("[HERO]", "[CHART INDEX]", "[DATA FILES]"):
+        elif first in ("[HERO]", "[CHART INDEX]", "[DATA FILES]", "[MORE RESULTS]"):
             target.append(Marker(first[1:-1]))
         else:
             target.append(f"<p>{inline(joined, values)}</p>")
@@ -902,16 +930,17 @@ def chart_index_html(site: Site, root: Path) -> str:
     return "".join(out)
 
 
-def used_files(site: Site, keys: list[str]) -> list[Path]:
+def used_files(site: Site, keys: list[str], more: list[mr.Entry]) -> list[Path]:
     files = {p for f in site.figures for p in f.block.files}
     files |= {c.file for k in keys for c in ph.PLACEHOLDERS[k].cells.values()}
+    files |= set(mr.files(more))
     return sorted(files, key=lambda p: p.as_posix())
 
 
-def data_files_html(site: Site, keys: list[str], root: Path) -> str:
+def data_files_html(site: Site, keys: list[str], more: list[mr.Entry], root: Path) -> str:
     """Data view: every file under reports/ the site reads, what it holds and its rows."""
     rows = []
-    for path in used_files(site, keys):
+    for path in used_files(site, keys, more):
         if path not in FILE_NOTES:
             raise KeyError(f"{path.as_posix()} has no description in FILE_NOTES")
         rows.append(f"<tr><td><code>{path_html(path)}</code></td>"
@@ -920,6 +949,95 @@ def data_files_html(site: Site, keys: list[str], root: Path) -> str:
     return ('<div class="table-wrap files"><table><thead><tr><th scope="col">File</th>'
             '<th scope="col">Contents</th><th scope="col" class="num">Rows</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def panel_html(item: mr.Item, uid: str, label: str) -> str:
+    """The charts of a More results item: each panel with its title (if any), drawn for the
+    wide column and for phones, or once as a small multiple; then the note."""
+    out = []
+    for i, panel in enumerate(item.panels):
+        name = html.escape(f"{label}: {panel.title}" if panel.title else label)
+        if panel.small:
+            svgs = theme.inline(theme.hats(theme.fitted_svg(panel.chart, SMALL_WIDTH,
+                                                            narrow=True, legend=False,
+                                                            aria=False,
+                                                            y_domain=panel.y_domain)),
+                                f"{uid}-p{i}", "chart-panel", name)
+        else:
+            wide = theme.fitted_svg(panel.chart, FIG_WIDTH, solar_rows=item.solar_rows,
+                                    aria=False)
+            narrow = theme.fitted_svg(panel.chart, NARROW_WIDTH, narrow=True,
+                                      solar_rows=item.solar_rows, aria=False)
+            svgs = (theme.inline(theme.hats(wide), f"{uid}-p{i}-w", "chart-wide", name)
+                    + theme.inline(theme.hats(narrow), f"{uid}-p{i}-n", "chart-narrow", name))
+        title = (f'<p class="pan-title">{html.escape(panel.title)}</p>' if panel.title
+                 else "")
+        out.append(f'<div class="pan">{title}{svgs}</div>')
+    small = all(p.small for p in item.panels)
+    if small and len({repr(theme.legend_key(p.chart)) for p in item.panels}) != 1:
+        raise ValueError(f"{item.key}: the small multiples have different keys")
+    key = key_html(item.panels[0].chart) if small else ""
+    return (f'{key}<div class="panels{" small" if small else ""}">{"".join(out)}</div>'
+            f'<p class="note">{html.escape(item.note)}</p>')
+
+
+def key_html(chart: alt.TopLevelMixin) -> str:
+    """The legend that small multiples share: a line sample in the colour and dash of each
+    key, read from the chart's own scales."""
+    title, entries = theme.legend_key(chart)
+    items = "".join(
+        f'<li><svg class="swatch" width="28" height="10" aria-hidden="true">'
+        f'<line x1="0" y1="5" x2="28" y2="5" stroke="{color}" stroke-width="2" '
+        f'stroke-dasharray="{" ".join(map(str, dash))}"/></svg>'
+        f"<span>{html.escape(label)}</span></li>"
+        for label, color, dash in entries)
+    return (f'<div class="key"><p class="key-title">{html.escape(title)}</p>'
+            f'<ul>{items}</ul></div>')
+
+
+def more_item_html(entry: mr.Entry, item: mr.Item, root: Path) -> str:
+    uid = f"res-{item.key}"
+    label = entry.text.rstrip(".") + ("" if item.case == "both"
+                                      else f" {CASE_LABELS[item.case]}.")
+    caption = status(html.escape(item.label)) if item.label else ""
+    table = table_html(item.table, item.formats, caption)
+    chart = panel_html(item, uid, label) if item.panels else None
+    if chart is None:
+        table += f'<p class="note">{html.escape(item.note)}</p>'
+    return (f'<figure class="block result" id="{uid}" data-key="{item.key}" '
+            f'data-case="{item.case}" aria-labelledby="more-{entry.key}-h">'
+            + tabs_html(uid, item.key, item.table, chart, table,
+                        sources_html(item.sources, [], root))
+            + "</figure>")
+
+
+def more_html(entries: list[mr.Entry], root: Path) -> str:
+    """Data view, More results: one entry each (title, what it shows, a Wind | Solar switch
+    when it has a wind and a solar item, the blocks); the post-hoc tables last, under their
+    label."""
+    out, posthoc = [], False
+    for e in entries:
+        is_posthoc = all(i.label == mr.POSTHOC for i in e.items)
+        if is_posthoc and not posthoc:
+            posthoc = True
+            out.append(f'<h3 class="more-group" id="more-posthoc">Post-hoc diagnostics '
+                       f"({status(html.escape(mr.POSTHOC))})</h3>")
+        level = "h4" if is_posthoc else "h3"
+        cases = [i.case for i in e.items]
+        if len(cases) > 1 and cases != ["wind", "solar"]:
+            raise ValueError(f"{e.key}: items {cases}, expected wind and solar")
+        show = ' data-show="wind"' if len(cases) > 1 else ""
+        switch = case_switch_html(cases) if len(cases) > 1 else ""
+        title = html_text(e.title)
+        out.append(f'<div class="more-entry" id="more-{e.key}"{show}>'
+                   f'<{level} id="more-{e.key}-h">{title}</{level}>'
+                   f'<p class="more-text">{html.escape(e.text)}</p>{switch}'
+                   + "".join(more_item_html(e, i, root) for i in e.items) + "</div>")
+    return f'<div class="more">{"".join(out)}</div>'
+
+
+def html_text(text: str) -> str:
+    return html.escape(text, quote=False)
 
 
 def section_html(sec: Section) -> str:
@@ -934,12 +1052,15 @@ def resolve(site: Site, values: dict[str, str], keys: list[str], root: Path) -> 
     story_view = site.view("story")
     for sec in story_view.sections:
         story_view.html[sec.sid] = chapter_html(sec, make, values, root)
+    more = mr.entries(root)
+    markers = {"CHART INDEX": lambda: chart_index_html(site, root),
+               "DATA FILES": lambda: data_files_html(site, keys, more, root),
+               "MORE RESULTS": lambda: more_html(more, root)}
     for v in site.views[1:]:
         for sec in v.sections:
             for i, part in enumerate(sec.parts):
                 if isinstance(part, Marker):
-                    sec.parts[i] = (chart_index_html(site, root) if part.name == "CHART INDEX"
-                                    else data_files_html(site, keys, root))
+                    sec.parts[i] = markers[part.name]()
                 elif not isinstance(part, str):
                     raise TypeError(f"{type(part).__name__} only in the story")
 
@@ -1056,8 +1177,8 @@ details.sources p{margin:12px 0}
   padding-left:24px;min-width:0}
 .chapter.text-only>h2{grid-column:1/span 7}
 .chapter.text-only>.step{grid-column:1/span 7;max-width:38em;padding-bottom:0}
-.chapter[data-show="wind"] :is(.block,.takeaway)[data-case="solar"],
-.chapter[data-show="solar"] :is(.block,.takeaway)[data-case="wind"]{display:none}
+[data-show="wind"] :is(.block,.takeaway)[data-case="solar"],
+[data-show="solar"] :is(.block,.takeaway)[data-case="wind"]{display:none}
 .case-switch{display:inline-flex;margin:0 0 16px;border:1px solid #636363;border-radius:4px}
 .case-switch button{font:inherit;font-size:14px;line-height:20px;color:#636363;background:#fff;
   border:0;border-radius:3px;padding:5px 14px;cursor:pointer}
@@ -1080,6 +1201,7 @@ details.sources p{margin:12px 0}
 svg.marks{display:block;width:100%;height:auto;font-variant-numeric:normal}
 svg.chart-wide{max-width:640px}
 svg.chart-narrow{display:none}
+svg.chart-panel{max-width:308px}
 svg.marks .dim{opacity:.16}
 .note{font-size:14px;line-height:20px;color:#636363;margin:8px 0 0;max-width:46em}
 .p-sources,.p-table{font-size:14px;line-height:20px}
@@ -1115,6 +1237,23 @@ td.num,th.num,.n{text-align:right}
 .ix-files{grid-column:6/span 5;grid-row:1/span 2;list-style:none;padding:0;margin:0;
   font-size:14px;line-height:20px}
 .ix-files li{margin:0 0 2px}
+.more-entry{margin:0 0 48px}
+.more-entry>h3,.more-entry>h4{margin:0 0 4px}
+.ref .more-entry>h4{font-size:18px;line-height:27px}
+.more-text{margin:0 0 8px;max-width:34em;color:#636363}
+.more-entry .case-switch{margin:8px 0 4px}
+.ref h3.more-group{font-size:24px;line-height:30px;margin:64px 0 24px}
+.panels.small{display:grid;grid-template-columns:repeat(2,minmax(0,308px));column-gap:24px}
+.pan-title{font-weight:560;margin:16px 0 4px}
+.pan:first-child .pan-title,.panels.small .pan-title{margin-top:8px}
+caption{text-align:left;font-style:italic;color:#636363;padding:0 0 4px}
+.result td,.result th{white-space:nowrap}
+.key{margin:8px 0 0;font-size:14px;line-height:20px}
+.key-title{margin:0 0 4px;color:#636363}
+.key ul{list-style:none;padding:0;margin:0;display:grid;
+  grid-template-columns:repeat(2,minmax(0,max-content));column-gap:24px;row-gap:2px}
+.key li{display:flex;align-items:center;gap:8px}
+.key .swatch{flex:none}
 .rows{color:#636363;white-space:nowrap}
 .ix-csv{grid-column:11/span 2;grid-row:1;justify-self:end;margin:0;font-size:14px;
   line-height:24px}
@@ -1162,6 +1301,8 @@ td.num,th.num,.n{text-align:right}
   #plot{min-height:360px}
   svg.chart-wide{display:none}
   svg.chart-narrow{display:block;max-width:430px}
+  .panels.small{grid-template-columns:minmax(0,1fr)}
+  .key ul{grid-template-columns:minmax(0,1fr)}
   .files thead{display:none}
   .files tr{display:block;padding:10px 0;border-bottom:1px solid #ebebeb}
   .files td{display:block;border:0;padding:0;width:auto!important;text-align:left}

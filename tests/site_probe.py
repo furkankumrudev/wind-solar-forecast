@@ -6,8 +6,8 @@ the menu (#/ the story, #/data, #/about) and reports, as JSON in a <pre id="prob
 - the window width, and per view: which views are shown, the text length, the page height, the
   menu link marked current and the document title;
 - horizontal overflow (document wider than the window) with the Chart, Table and Sources tabs
-  of every block open, and with every Wind | Solar switch on solar, and the elements that
-  stick out;
+  of every block open, and with every Wind | Solar switch on solar (those of the chapters and
+  those of the Data view's More results), and the elements that stick out;
 - per chapter with a Wind | Solar switch: the text of the takeaways shown with solar and with
   wind;
 - the Data view: a click on a chart title opens the dialog with the chart block;
@@ -94,7 +94,15 @@ function main() {
         !shown(c.querySelector('figure[data-case="wind"]')) &&
         c.querySelector('button[data-case="solar"]').getAttribute("aria-pressed") === "true";
     }).length;
+    var boxes = all("[data-show]", view).filter(function (b) { return !b.classList.contains("chapter"); });
+    res.more_switches = boxes.length;  // Wind | Solar switches of the Data view
+    boxes.forEach(function (b) { b.querySelector('.case-switch button[data-case="solar"]').click(); });
+    res.more_solar = boxes.filter(function (b) {
+      return all('figure[data-case="solar"]', b).every(shown) &&
+        !all('figure[data-case="wind"]', b).some(shown);
+    }).length;
     res.overflow.solar = overflow();
+    boxes.forEach(function (b) { b.querySelector('.case-switch button[data-case="wind"]').click(); });
     var texts = chapters.map(function (c) {
       return {id: c.id, grp: c.querySelector(".figure-col[id]").id, solar: takeaways(c)}; });
     chapters.forEach(function (c) { c.querySelector('.case-switch button[data-case="wind"]').click(); });

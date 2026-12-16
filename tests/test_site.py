@@ -53,6 +53,7 @@ from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
 from src.site import build_site as bs
 from src.site import chart_theme as theme
+from src.site import more_results as mr
 from src.site import placeholders as ph
 from tests import site_probe
 from tests.test_dashboard_data import imported_modules, is_forbidden
@@ -309,7 +310,8 @@ def decode(uri: str) -> bytes:
     return base64.b64decode(uri.split(",", 1)[1])
 
 
-SVG = re.compile(r'<svg[^>]* class="marks (chart-wide|chart-narrow)".*?</svg>', flags=re.DOTALL)
+SVG = re.compile(r'<svg[^>]* class="marks (chart-wide|chart-narrow|chart-panel)".*?</svg>',
+                 flags=re.DOTALL)
 
 
 def chart_svgs(page: str) -> list[str]:
@@ -345,7 +347,8 @@ def test_html_loads_nothing_from_outside(page: str) -> None:
     outside = {h for h in hrefs if not h.startswith(("#", "data:text/csv"))}
     assert outside == {"https://open-meteo.com/", "https://creativecommons.org/licenses/by/4.0/"}
     svgs = chart_svgs(page)
-    assert len(svgs) == 2 * len(re.findall(r'<figure class="block" id="fig-', page))
+    more = sum(1 if p.small else 2 for e in mr.entries(ROOT) for i in e.items for p in i.panels)
+    assert len(svgs) == 2 * len(re.findall(r'<figure class="block" id="fig-', page)) + more
     for svg in svgs:
         links = set(re.findall(r"https?://[^\"'\s)]+", svg))
         assert links <= {"http://www.w3.org/1999/xlink"}, links
@@ -850,6 +853,7 @@ def test_data_files_list_the_files_read_and_their_rows(page: str) -> None:
     listed = {re.sub(r"<wbr>", "", f): int(n.replace(",", "")) for f, n in rows}
     used = {p.as_posix() for k in bs.BLOCKS for p in bs.BLOCKS[k](ROOT).files}
     used |= {c.file.as_posix() for p in ph.PLACEHOLDERS.values() for c in p.cells.values()}
+    used |= {p.as_posix() for p in mr.files(mr.entries(ROOT))}  # More results
     assert set(listed) == used
     for name, n in listed.items():
         with open(ROOT / name, encoding="utf-8", newline="") as fh:
@@ -1019,6 +1023,9 @@ def test_views_shown_one_at_a_time_without_overflow(probed: dict) -> None:
     switches = {r: probed["routes"][r]["switches"] for r in ROUTES}
     assert switches == {"story": 3, "data": 0, "about": 0}
     assert all(probed["routes"][r]["solar_shown"] == n for r, n in switches.items())
+    more = {r: probed["routes"][r]["more_switches"] for r in ROUTES}
+    assert more == {"story": 0, "data": 2, "about": 0}  # monthly coverage, reliability
+    assert all(probed["routes"][r]["more_solar"] == n for r, n in more.items())
 
 
 def shown_takeaway(line: str) -> str:

@@ -105,6 +105,12 @@ The files under `reports/` that the charts and numbers of this site are read fro
 
 [DATA FILES]
 
+## More results
+
+The interactive dashboard adds any hour of 2025 and an exploratory fixed-τ what-if; see [About](#/about).
+
+[MORE RESULTS]
+
 === about | About
 
 Intro: Who made this project, and how every number on this site can be checked.

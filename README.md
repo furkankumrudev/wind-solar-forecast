@@ -73,7 +73,7 @@ Read-only: the dashboard reads only files under `reports/` (and the git HEAD for
 
 ## Project site
 
-A static, single-file version of the main results for the CD (D-56, D-58; it may be replaced by a Streamlit story page): `reports/site/index.html`. Open it by double click in a browser; it works offline and loads nothing from outside the file (styles, the Literata fonts, the charts as inline SVG and the data of each chart as CSV are embedded). It has three views, shown one at a time by a small inline script from the address: `#/` the story (an interactive figure of one hour, then the chapters from the problem to the solar case and the limitations), `#/data` (every chart with its table, sources and CSV, and the list of files read) and `#/about`. Rebuild it from the repository root:
+A static, single-file version of the main results for the CD (D-56, D-58; it may be replaced by a Streamlit story page): `reports/site/index.html`. Open it by double click in a browser; it works offline and loads nothing from outside the file (styles, the Literata fonts, the charts as inline SVG and the data of each chart as CSV are embedded). It has three views, shown one at a time by a small inline script from the address: `#/` the story (an interactive figure of one hour, then the chapters from the problem to the solar case and the limitations), `#/data` (every chart with its table, sources and CSV, the list of files read, and More results: all pre-registered comparisons, sensitivity analyses, τ by hour, monthly coverage, reliability of all models, forecast quality, frozen calibration windows and the post-hoc tables) and `#/about`. Rebuild it from the repository root:
 
 ```
 python -m src.site.build_site

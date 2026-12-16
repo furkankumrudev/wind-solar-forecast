@@ -343,3 +343,22 @@ dimming, visible focus) and `tests/test_site_hero.py`.
   then short; no label if no place is free). Checked at every handle position at 1280, 1024,
   768 and 390 px; the old placement met the curve at 44 of 85 positions at 390 px.
 - Data view: the second row of the solar reliability chart says "Also in section 4".
+
+**Fourth round (2026-12-17): More results in the Data view**
+
+- The Data view ends with the saved tables of `reports/test/` that the dashboard keeps in its
+  detail sections (`src/site/more_results.py`): one entry each, title, one line, the block
+  with Chart (if any), Table, Sources and Download CSV; Wind | Solar switches for monthly
+  coverage and reliability; the post-hoc tables last under their label, each table with the
+  label as caption. Tables keep a row on one line and scroll sideways in their frame.
+- Small multiples (τ by hour, monthly coverage, reliability of the four models) are drawn once
+  at 308 px, two side by side in the 640 px column and one under the other on phones; they
+  share one key drawn from the charts' own scales, and the reliability panels share one
+  vertical scale so the models can be compared.
+- Budget: the new charts are drawn without a label per mark (inside an SVG with role="img"
+  these are not read out; the table carries the data) and all chart SVGs drop inert
+  attributes and extra decimals; the whole site is about 1.40 MB.
+- Not changed: the coverage charts start at 0% as in the dashboard, so their lines sit in the
+  top third of the panel; the comparison names in the chart are long, which leaves about half
+  of the 640 px for the intervals (on phones less).
+

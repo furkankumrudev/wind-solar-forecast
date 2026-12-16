@@ -174,6 +174,18 @@ def _legend_keys(node: object) -> None:
             _legend_keys(v)
 
 
+def _no_legends(node: object) -> None:
+    """No legend on any encoding (an encoding with its own legend ignores the config)."""
+    if isinstance(node, dict):
+        if "legend" in node:
+            node["legend"] = None
+        for v in node.values():
+            _no_legends(v)
+    elif isinstance(node, list):
+        for v in node:
+            _no_legends(v)
+
+
 def _solar_rows(spec: dict) -> None:
     """The five results: the marks of the solar rows in ochre, the others in ink."""
     for layer in _layers(spec)[1:]:  # layer 0 is the zero line
@@ -183,7 +195,7 @@ def _solar_rows(spec: dict) -> None:
                 "condition": {"test": SOLAR_ROW, "value": SOLAR}, "value": INK}
 
 
-def config(size: int, narrow: bool) -> dict:
+def config(size: int, narrow: bool, columns: int | None = None) -> dict:
     text = {"labelFont": FONT, "titleFont": FONT, "labelFontSize": size, "titleFontSize": size,
             "titleFontWeight": "normal"}
     return {
@@ -195,9 +207,12 @@ def config(size: int, narrow: bool) -> dict:
                  # labels closer than 6 px are thinned out (every other one is hidden)
                  "labelSeparation": 6},
         # phones: fewer ticks on the horizontal axis, so its labels do not crowd
-        **({"axisX": {"tickCount": 4}} if narrow else {}),
+        # and labels of a discrete axis stay level, thinned out like the others
+        **({"axisX": {"tickCount": 4, "labelAngle": 0, "labelOverlap": True}} if narrow
+           else {}),
         "legend": {**text, "orient": "bottom", "direction": "vertical",
-                   "columns": 1 if narrow else 2, "columnPadding": 24, "rowPadding": 4,
+                   "columns": columns or (1 if narrow else 2), "columnPadding": 24,
+                   "rowPadding": 4,
                    "labelColor": INK, "titleColor": GRAPHITE,
                    "labelLimit": 330 if narrow else 320, "titleLimit": 330,
                    "labelExpr": LEGEND_LABEL},
@@ -206,17 +221,47 @@ def config(size: int, narrow: bool) -> dict:
 
 
 def spec(chart: alt.TopLevelMixin, width: int, narrow: bool = False,
-         solar_rows: bool = False) -> dict:
-    """Vega-Lite spec of a dashboard chart at a plot width, in the site's type and colours."""
+         solar_rows: bool = False, columns: int | None = None, legend: bool = True,
+         aria: bool = True, y_domain: tuple[float, float] | None = None) -> dict:
+    """Vega-Lite spec of a dashboard chart at a plot width, in the site's type and colours
+    (`columns`: of the legend; default two, one on phones; `legend=False`: no legend, for small
+    multiples that share one key; `aria=False`: no accessible label on each mark, for charts
+    whose marks need none: the chart's own label and its table carry the data; `y_domain`: the
+    vertical scale, shared by small multiples)."""
     d = _recolor(chart.properties(width=width).to_dict())
     d.pop("config", None)
-    d["config"] = config(12 if narrow else 13, narrow)
+    d["config"] = config(12 if narrow else 13, narrow, columns)
+    if not legend:
+        _no_legends(d)
+    if not aria:
+        d["config"]["aria"] = False
+    if y_domain is not None:
+        for layer in _layers(d):
+            y = layer.get("encoding", {}).get("y")
+            if isinstance(y, dict) and "field" in y:
+                y["scale"] = {**y.get("scale", {}), "domain": list(y_domain), "nice": False}
     _legend_keys(d)
     if narrow:
         _row_labels(d)
     if solar_rows:
         _solar_rows(d)
     return d
+
+
+def legend_key(chart: alt.TopLevelMixin) -> tuple[str, list[tuple[str, str, list[int]]]]:
+    """Title and entries (label, colour, dash) of the one legend of a chart whose colour and
+    line style share a field (src/app/dashboard_charts._keyed_lines), in the site's colours:
+    the key that small multiples drawn without legends share."""
+    for layer in _layers(spec(chart, 100)):
+        enc = layer.get("encoding", {})
+        color, dash = enc.get("color", {}), enc.get("strokeDash", {})
+        if "scale" in color and "scale" in dash:
+            labels = [str(k).replace(" · ", ", ") for k in color["scale"]["domain"]]
+            if dash["scale"]["domain"] != color["scale"]["domain"]:
+                raise ValueError("colour and line style have different keys")
+            return color.get("title", ""), list(zip(labels, color["scale"]["range"],
+                                                    dash["scale"]["range"], strict=True))
+    raise ValueError("no keyed legend in the chart")
 
 
 # ---------------------------------------------------------------- SVG
@@ -235,25 +280,49 @@ def render(d: dict) -> str:
     if re.search(r"(?:href|src)\s*=\s*[\"']https?:|@import|@font-face|url\(\s*['\"]?https?:",
                  svg):
         raise ValueError("chart SVG refers to an outside resource")
-    return svg
+    return _lean(_short_numbers(svg))
+
+
+# Inside an SVG with role="img" (theme.inline) the parts are not read out one by one, so these
+# attributes and empty paths only add bytes; the labels of the marks (aria-label) stay.
+INERT = re.compile(r' (?:aria-hidden="true"|pointer-events="none"|opacity="1"|'
+                   r'role="graphics-(?:object|symbol)"|aria-roledescription="[^"]*")')
+EMPTY_PATH = re.compile(r'<path class="(?:background|foreground)"(?: aria-hidden="true")? '
+                        r'd="(?:M0,0h0v0h0Z)?"(?: pointer-events="none")?(?: display="none")?/>')
+
+
+def _lean(svg: str) -> str:
+    return INERT.sub("", EMPTY_PATH.sub("", svg))
+
+
+def _short_numbers(svg: str) -> str:
+    """Coordinates in path data and transforms with at most three decimals (Vega writes up to
+    sixteen; a thousandth of a pixel is not visible)."""
+    def cut(m: re.Match[str]) -> str:
+        return m.group(1) + re.sub(r"(\d+\.\d{3})\d+", r"\1", m.group(2)) + m.group(3)
+    return re.sub(r'(\s(?:d|transform)=")([^"]*)(")', cut, svg)
 
 
 def fitted_svg(chart: alt.TopLevelMixin, target: int, narrow: bool = False,
-               solar_rows: bool = False) -> str:
+               solar_rows: bool = False, legend: bool = True, aria: bool = True,
+               y_domain: tuple[float, float] | None = None) -> str:
     """SVG of the chart whose total width (plot, labels, legend) is at most `target` px and as
     close to it as the layout allows: drawn once at a guess, then at the plot width that the
-    first drawing gives."""
-    guess = target - 220
-    svg = render(spec(chart, guess, narrow, solar_rows))
-    for _ in range(6):
-        w, _h = svg_size(svg)
-        if target - 4 <= w <= target:
-            break
-        guess = max(80, guess + target - w - (1 if w > target else 0))
-        svg = render(spec(chart, guess, narrow, solar_rows))
-    if svg_size(svg)[0] > target:
-        raise ValueError(f"chart is {svg_size(svg)[0]} px wide, more than {target}")
-    return svg
+    first drawing gives. A legend in two columns that is wider than `target` by itself is
+    set in one column."""
+    for columns in (None, 1):
+        guess = target - 220
+        svg = render(spec(chart, guess, narrow, solar_rows, columns, legend, aria, y_domain))
+        for _ in range(8):
+            w, _h = svg_size(svg)
+            if target - 4 <= w <= target:
+                break
+            guess = max(80, guess + target - w - (1 if w > target else 0))
+            svg = render(spec(chart, guess, narrow, solar_rows, columns, legend, aria,
+                              y_domain))
+        if svg_size(svg)[0] <= target:
+            return svg
+    raise ValueError(f"chart is {svg_size(svg)[0]} px wide, more than {target}")
 
 
 def hats(svg: str) -> str:
