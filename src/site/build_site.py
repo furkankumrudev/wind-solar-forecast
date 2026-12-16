@@ -1,15 +1,21 @@
-"""Static project site (D-56): one self-contained HTML file for the CD, opened by double click,
-without internet.
+"""Static project site (D-56, D-57): one self-contained HTML file for the CD, opened by double
+click, without internet.
 
     python -m src.site.build_site            # writes reports/site/index.html
 
-The text is src/site/content.md; every {group.name} placeholder in it is read from a saved CSV
-under reports/ by src/site/placeholders.py. The charts are the Altair charts of
-src/app/dashboard_charts.py (same colors as the dashboard) on the tables of
-src/app/dashboard_data.py and src/app/dashboard_story.py, rendered to SVG with vl-convert and
-embedded as data URIs. Each chart has a short title (the 'Title: ' line under its marker in
-content.md), the tabs Chart | Table | Sources | Download CSV (the CSV is embedded as a data URI)
-and a one-sentence takeaway built from the saved files.
+The site has six pages in one file (D-57): Home, The problem, Forecasts, Results, Data and About,
+shown one at a time by a small inline script from the address hash (#/home, #/problem,
+#/forecasts, #/results, #/data, #/about; #/results/<id> opens a page at a block or section).
+Without the script every page is shown, one under the other.
+
+The text is src/site/content.md: '=== route | Label' starts a page; every {group.name}
+placeholder in it is read from a saved CSV under reports/ by src/site/placeholders.py. The
+charts are the Altair charts of src/app/dashboard_charts.py (same colors as the dashboard) on the
+tables of src/app/dashboard_data.py and src/app/dashboard_story.py, rendered to SVG with
+vl-convert and embedded as data URIs. Each chart has a short title (the 'Title: ' line under its
+marker in content.md), the tabs Chart | Table | Sources | Download CSV (the CSV is embedded as a
+data URI) and a one-sentence takeaway built from the saved files. A chart with a
+'Solar title: ' line also has its solar version, and a Wind | Solar switch shows one of the two.
 
 τ̂ (τ with a combining circumflex, U+0302) is drawn so that the hat cannot drift onto the next
 character: as MathML in the page text, as a circumflex centred over τ in the chart labels, and
@@ -17,7 +23,8 @@ as 'τ-hat' in attribute values (alt texts), which cannot hold markup.
 
 Nothing is fitted or forecast and nothing of 2026 is computed: only files under reports/ are read
 (and the git HEAD for the code version). The output depends only on these files and the code, so
-two builds give the same bytes. No script, stylesheet or font is loaded from outside the file.
+two builds give the same bytes. No script, stylesheet, font or image is loaded from outside the
+file; the only script is inline.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ import argparse
 import base64
 import hashlib
 import html
+import json
 import math
 import re
 from collections.abc import Callable
@@ -49,23 +57,26 @@ VL_VERSION = ".".join(alt.SCHEMA_VERSION.lstrip("v").split(".")[:2])  # e.g. '6.
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
 CHART_WIDTH = 560  # width of the plot area; with axes and labels the SVG stays near 700 px
 COMPARISONS_WIDTH = 495  # plot area of the five key results; with its row labels about 715 px
-TEXT_WIDTH = 720  # width of the text column (CSS .wrap); no chart is wider
+TEXT_WIDTH = 720  # width of the text column (CSS .content); no chart is wider
 P25, P26 = dd.PERIODS[2025], dd.PERIODS[2026]
+CASE_LABELS = {"wind": "Wind", "solar": "Solar", "both": "Wind and solar"}
 
 # ---------------------------------------------------------------- chart blocks
 
 
 @dataclass(frozen=True)
 class Block:
-    key: str  # id in the page and name of the CSV
+    key: str  # name of the CSV and base of the ids in the page
     chart: alt.TopLevelMixin
     table: pd.DataFrame  # shown in the Table tab and downloaded as CSV
     formats: dict[str, Callable[[object], str]]
     sources: list[str]  # files under reports/ and the functions used
     note: str  # how to read the chart (labels only, no result numbers)
-    alt_text: str
+    alt_text: str  # also the one-line description on the Data page
+    files: tuple[Path, ...]  # the files under reports/ the chart and table are read from
+    case: str  # 'wind', 'solar' or 'both'
     width: int = CHART_WIDTH
-    extra: dict[str, str] = field(default_factory=dict)
+    axis_x: dict[str, object] = field(default_factory=dict)  # site-only x-axis settings
 
 
 def _f(fmt: str) -> Callable[[object], str]:
@@ -131,30 +142,32 @@ def worked_hour_block(root: Path) -> Block:
               "point-forecast bid at the median of the uncalibrated forecast; green path: our "
               "rule at τ̂ on the calibrated forecast. Black line: realized generation."),
         alt_text="Forecast distribution of one hour with the point-forecast bid, the τ̂ bid "
-                 "and the realized generation")
+                 "and the realized generation",
+        files=(HOURLY_FILES["fan"], HOURLY_FILES["decision"], dd.WORKED_EXAMPLE), case="wind")
 
 
-def pinball_block(root: Path) -> Block:
+def pinball_block(root: Path, case: str = "wind") -> Block:
     q = dd.read_report(dd.FORECAST_QUALITY, root)
-    wind = q[q["case"] == "wind"]
-    unknown = set(wind["method"]) - set(METHOD_NAMES)
+    sel = q[q["case"] == case]
+    unknown = set(sel["method"]) - set(METHOD_NAMES)
     if unknown:
         raise ValueError(f"methods without a plain name: {sorted(unknown)}")
-    long = dd.with_model(dd.by_period(wind, ["case", "method"]))
+    long = dd.with_model(dd.by_period(sel, ["case", "method"]))
     order = {m: i for i, m in enumerate(METHOD_NAMES)}
     long = long.assign(o=long["method"].map(order), p=long["period"].map({P25: 0, P26: 1}))
     long = long.sort_values(["o", "p"]).drop(columns=["o", "p"]).reset_index(drop=True)
     long.insert(0, "name", long["method"].map(METHOD_NAMES))
     table = long[["name", "method", "period", "hours", "pinball_mwh"]]
     return Block(
-        key="pinball", chart=ch.pinball_chart(long), table=table,
+        key=f"pinball_{case}", chart=ch.pinball_chart(long), table=table,
         formats={"hours": INT, "pinball_mwh": MWH}, width=470,
-        sources=[f"{dd.FORECAST_QUALITY.as_posix()}: column pinball_mwh of each wind method",
+        sources=[f"{dd.FORECAST_QUALITY.as_posix()}: column pinball_mwh of each {case} method",
                  "Chart: src/app/dashboard_charts.pinball_chart"],
-        note=(f"Wind. Lower is better. QR: quantile regression; A: no weather inputs; B: "
-              "with weather forecasts. Grey: baselines; orange: models, uncalibrated; blue: "
-              f"models, calibrated. Pale bars: {P25}; solid bars: {P26}."),
-        alt_text="Pinball loss of every wind forecasting method in 2025 and 2026")
+        note=(f"{case.capitalize()}. Lower is better. QR: quantile regression; A: no weather "
+              "inputs; B: with weather forecasts. Grey: baselines; orange: models, "
+              f"uncalibrated; blue: models, calibrated. Pale bars: {P25}; solid bars: {P26}."),
+        alt_text=f"Pinball loss of every {case} forecasting method in 2025 and 2026",
+        files=(dd.FORECAST_QUALITY,), case=case)
 
 
 def reliability_block(root: Path, case: str) -> Block:
@@ -173,7 +186,8 @@ def reliability_block(root: Path, case: str) -> Block:
               "right, below zero means too many outcomes above the quantile. Orange: "
               f"uncalibrated; blue: calibrated. Dashed: {P25}; solid: {P26}."),
         alt_text=f"Reliability of the {case} quantiles of LightGBM B, uncalibrated and "
-                 "calibrated, 2025 and 2026")
+                 "calibrated, 2025 and 2026",
+        files=(dd.RELIABILITY,), case=case)
 
 
 def comparisons_block(root: Path) -> Block:
@@ -191,10 +205,12 @@ def comparisons_block(root: Path) -> Block:
                   "(LightGBM)"),
                  ("Chart: src/app/dashboard_charts.interval_chart on "
                   "src/app/dashboard_story.main_comparisons")],
+        # the zero line is thin and runs under the intervals, so the note does not name its color
         note=("Dot: estimate of the cost reduction. Thick bar: 95% interval with 1-day blocks; "
-              f"thin line: 7-day blocks. Solid: {P26}; pale: {P25}. Right of the red zero "
-              "line: the first-named bid or track cost less."),
-        alt_text="Cost reduction of the five main comparisons with 95 percent intervals")
+              f"thin line: 7-day blocks. Solid: {P26}; pale: {P25}. Right of the vertical line "
+              "at zero: the first-named bid or track cost less."),
+        alt_text="Cost reduction of the five main comparisons with 95 percent intervals",
+        files=(dd.COMPARISONS,), case="both")
 
 
 def totals_block(root: Path, case: str = "wind") -> Block:
@@ -210,6 +226,8 @@ def totals_block(root: Path, case: str = "wind") -> Block:
         key=f"totals_{case}", chart=ch.totals_chart(sel), table=table,
         formats={"hours": INT, "total_cost_tl": TL0, "reduction_vs_median_uncal": PCT2},
         width=420,
+        # at 420 px the default ticks put the last label onto the one before it
+        axis_x={"tickCount": 5},
         sources=[(f"{dd.DECISION_TOTALS.as_posix()}: total imbalance cost of each bid, "
                   f"{case}, LightGBM B"),
                  ("Chart: src/app/dashboard_charts.totals_chart on "
@@ -218,25 +236,70 @@ def totals_block(root: Path, case: str = "wind") -> Block:
               "point-forecast bid; green: our rule; light green: τ̂ bid on uncalibrated "
               "quantiles; purple: median of the calibrated forecast; pale grey: "
               "perfect-foresight bound (not achievable)."),
-        alt_text="Total imbalance cost of the five bids, wind, LightGBM B, 2025 and 2026")
+        alt_text=f"Total imbalance cost of the five bids, {case}, LightGBM B, 2025 and 2026",
+        files=(dd.DECISION_TOTALS,), case=case)
 
 
-# [CHART: ...] text of content.md -> block
-CHARTS: dict[str, Callable[[Path], Block]] = {
-    "one-hour forecast curve with the two bids, worked example hour, wind": worked_hour_block,
-    "pinball loss by method, wind, 2025 validation and 2026 test": pinball_block,
+# block key -> builder
+BLOCKS: dict[str, Callable[[Path], Block]] = {
+    "worked_hour": worked_hour_block,
+    "pinball_wind": lambda root: pinball_block(root, "wind"),
+    "pinball_solar": lambda root: pinball_block(root, "solar"),
+    "reliability_wind": lambda root: reliability_block(root, "wind"),
+    "reliability_solar": lambda root: reliability_block(root, "solar"),
+    "comparisons": comparisons_block,
+    "totals_wind": lambda root: totals_block(root, "wind"),
+    "totals_solar": lambda root: totals_block(root, "solar"),
+}
+
+# [CHART: ...] text of content.md -> key of its block
+CHARTS: dict[str, str] = {
+    "one-hour forecast curve with the two bids, worked example hour, wind": "worked_hour",
+    "pinball loss by method, wind, 2025 validation and 2026 test": "pinball_wind",
     "reliability, LightGBM B, wind, uncalibrated vs calibrated, 2025 dashed / 2026 solid":
-        lambda root: reliability_block(root, "wind"),
-    "five key comparisons with 95% intervals, 2025 pale / 2026 solid": comparisons_block,
-    "total cost of the five bids, LightGBM B, wind, 2025 pale / 2026 solid": totals_block,
-    "reliability, LightGBM B, solar, uncalibrated vs calibrated":
-        lambda root: reliability_block(root, "solar"),
+        "reliability_wind",
+    "five key comparisons with 95% intervals, 2025 pale / 2026 solid": "comparisons",
+    "total cost of the five bids, LightGBM B, wind, 2025 pale / 2026 solid": "totals_wind",
+    "reliability, LightGBM B, solar, uncalibrated vs calibrated": "reliability_solar",
+}
+# [CHART: ...] with a 'Solar title: ' line -> key of the solar block behind the Wind | Solar switch
+SOLAR_CHARTS: dict[str, str] = {
+    "pinball loss by method, wind, 2025 validation and 2026 test": "pinball_solar",
+    "reliability, LightGBM B, wind, uncalibrated vs calibrated, 2025 dashed / 2026 solid":
+        "reliability_solar",
+    "total cost of the five bids, LightGBM B, wind, 2025 pale / 2026 solid": "totals_solar",
+}
+
+# files under reports/ named on the Data page -> what they hold (no result numbers)
+FILE_NOTES: dict[Path, str] = {
+    dd.COMPARISONS: ("The pre-registered comparisons of the test plan: cost difference, cost "
+                     "reduction, 95% intervals with 1-day and 7-day blocks and reading, for "
+                     "2025 and 2026."),
+    dd.DECISION_TOTALS: ("Total imbalance cost of every bid (arm) by model family, case and "
+                         "track, with the reduction against the point-forecast bid, for 2025 "
+                         "and 2026."),
+    dd.FORECAST_QUALITY: ("Forecast quality of every method and case: MAE, RMSE, pinball loss, "
+                          "coverage and width of the 80% and 90% ranges, for 2025 and 2026."),
+    dd.RELIABILITY: ("Observed share of outcomes below each of the 19 quantile levels, by case "
+                     "and method, for 2025 and 2026."),
+    ph.RUN_INFO: "First and last day, hours and days of the validation and test periods.",
+    ph.ZERO_PRICE_HOURS: ("Post-hoc: solar daytime hours with a day-ahead price of at most "
+                          "1 TL/MWh, by month, for 2025 and 2026."),
+    ph.TAU_RELATION: ("Post-hoc: estimated τ̂ against the realized τ* for wind, by year "
+                      "(means, correlations, shares)."),
+    dd.WORKED_EXAMPLE: ("The worked-example hour (wind, LightGBM B, 2025): prices, costs, τ̂, "
+                        "quantiles, bids and realized generation."),
+    HOURLY_FILES["fan"]: ("Hourly forecasts of 2025, wind, LightGBM B: the 19 uncalibrated and "
+                          "calibrated quantiles and realized generation."),
+    HOURLY_FILES["decision"]: ("Hourly decisions of 2025, wind, LightGBM B: prices, costs, τ̂, "
+                               "τ*, the bid and imbalance cost of every arm."),
 }
 
 # ---------------------------------------------------------------- rendering of charts
 
 
-def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
+def chart_svg(chart: alt.TopLevelMixin, width: int,
+              axis_x: dict[str, object] | None = None) -> str:
     """SVG of a dashboard chart at the page width, with the legend below the plot."""
     spec = (chart.properties(width=width)
             .configure_legend(orient="bottom", direction="vertical", columns=2,
@@ -244,6 +307,8 @@ def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
                               labelFontSize=12, titleFontSize=12)
             .configure_axis(labelFontSize=12, titleFontSize=13)
             .configure_view(stroke="#d9d9d9"))
+    if axis_x:
+        spec = spec.configure_axisX(**axis_x)
     svg = vlc.vegalite_to_svg(spec.to_json(), vl_version=VL_VERSION)
     if re.search(r"(?:href|src)\s*=\s*[\"']https?:|@import|@font-face|url\(\s*['\"]?https?:",
                  svg):
@@ -251,7 +316,7 @@ def chart_svg(chart: alt.TopLevelMixin, width: int) -> str:
     return svg_hats(svg)
 
 
-HAT = "τ\u0302"  # τ̂: tau with a combining circumflex
+HAT = "τ̂"  # τ̂: tau with a combining circumflex
 # MathML in the font of the text (CSS math.hat), so τ̂ looks like the other τ of the page; the
 # accent is a spacing circumflex (U+02C6) that does not stretch: '<mo>^</mo>' is drawn as a tall
 # arrow-like hat in Edge.
@@ -305,7 +370,7 @@ def data_uri(data: bytes, mime: str) -> str:
 
 def csv_bytes(table: pd.DataFrame) -> bytes:
     """CSV of a table with a byte order mark (Excel then reads τ̂ and − correctly)."""
-    return ("\ufeff" + table.to_csv(index=False, lineterminator="\n")).encode("utf-8")
+    return ("﻿" + table.to_csv(index=False, lineterminator="\n")).encode("utf-8")
 
 
 def table_html(table: pd.DataFrame, formats: dict[str, Callable[[object], str]]) -> str:
@@ -339,30 +404,57 @@ def sources_html(block: Block, takeaway_keys: list[str], root: Path) -> str:
                   f"{html.escape(dd.git_commit(root) or 'unknown')}.</p>")
 
 
-def block_html(block: Block, title: str, takeaway_keys: list[str], root: Path) -> str:
-    """A chart block; `title` is HTML (the 'Title: ' line of content.md)."""
-    svg = chart_svg(block.chart, block.width)
-    w, h = svg_size(svg)
-    if w > TEXT_WIDTH:
-        raise ValueError(f"chart {block.key} is {w} px wide, wider than the text ({TEXT_WIDTH})")
-    k = block.key
-    img = (f'<img src="{data_uri(svg.encode("utf-8"), "image/svg+xml")}" width="{w}" '
-           f'height="{h}" alt="{html.escape(block.alt_text)}">')
+@dataclass
+class Figure:
+    """One chart block placed in the page. `uid` is unique in the page; a block shown twice
+    (the solar reliability, on Forecasts and on Results) has one uid per place."""
+
+    uid: str
+    block: Block
+    title: str  # HTML (the 'Title: ' or 'Solar title: ' line of content.md)
+    route: str
+    section: str
+    img: str  # data URI of the SVG
+    width: int
+    height: int
+    takeaway_id: str = ""
+    takeaway_keys: list[str] = field(default_factory=list)
+
+
+def block_html(fig: Figure, root: Path) -> str:
+    """A chart block: title, the tabs Chart | Table | Sources | Download CSV and the panels."""
+    block, uid = fig.block, fig.uid
+    img = (f'<img src="{fig.img}" width="{fig.width}" height="{fig.height}" '
+           f'alt="{html.escape(block.alt_text)}">')
     csv = data_uri(csv_bytes(block.table), "text/csv;charset=utf-8")
     tabs = []
     for i, (name, label) in enumerate((("chart", "Chart"), ("table", "Table"),
                                        ("sources", "Sources"))):
         checked = " checked" if i == 0 else ""
-        tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{k}" '
-                    f'id="tab-{k}-{name}"{checked}><label for="tab-{k}-{name}">{label}</label>')
-    return (f'<figure class="block" id="fig-{k}">'
-            f"<figcaption>{title}</figcaption>"
+        tabs.append(f'<input type="radio" class="t-{name}" name="tabs-{uid}" '
+                    f'id="tab-{uid}-{name}"{checked}><label for="tab-{uid}-{name}">{label}</label>')
+    takeaway = f' data-takeaway="{fig.takeaway_id}"' if fig.takeaway_id else ""
+    return (f'<figure class="block" id="fig-{uid}" data-key="{block.key}" '
+            f'data-case="{block.case}"{takeaway}>'
+            f"<figcaption>{fig.title}</figcaption>"
             f'<div class="tabs">{"".join(tabs)}'
-            f'<a class="tab-link" href="{csv}" download="{k}.csv">Download CSV</a>'
+            f'<a class="tab-link" href="{csv}" download="{block.key}.csv">Download CSV</a>'
             f'<div class="panel p-chart">{img}<p class="note">{html.escape(block.note)}</p></div>'
             f'<div class="panel p-table">{table_html(block.table, block.formats)}</div>'
-            f'<div class="panel p-sources">{sources_html(block, takeaway_keys, root)}</div>'
+            f'<div class="panel p-sources">'
+            f"{sources_html(block, fig.takeaway_keys, root)}</div>"
             "</div></figure>")
+
+
+def switch_html(figs: list[Figure], root: Path) -> str:
+    """Wind and solar version of a chart; the buttons show one of them (all without script)."""
+    buttons = "".join(
+        f'<button type="button" data-case="{f.block.case}" '
+        f'aria-pressed="{"true" if i == 0 else "false"}">{CASE_LABELS[f.block.case]}</button>'
+        for i, f in enumerate(figs))
+    return (f'<div class="switch-group" id="grp-{figs[0].uid}" data-show="{figs[0].block.case}">'
+            '<div class="case-switch" role="group" aria-label="Show the wind or the solar '
+            f'chart">{buttons}</div>{"".join(block_html(f, root) for f in figs)}</div>')
 
 
 # ---------------------------------------------------------------- schematic (no data)
@@ -419,14 +511,62 @@ def schematic_svg() -> str:
         f"{legend}</svg>")
 
 
+# Original drawings (no data): a three-bladed turbine and a sun, in the site colors.
+BRAND, AMBER = "#0B3D3A", "#E3A21A"
+
+
+def turbine(x: float, y: float, blade: float, base: float, color: str, turn: float = 0,
+            hub: str = "") -> str:
+    """Tower from the hub (x, y) down to `base`, three blades of length `blade`."""
+    w, t = blade * 0.14, max(blade * 0.05, 0.7)
+    tower = (f'<path d="M{x - t * 0.6:.2f} {y:.2f}H{x + t * 0.6:.2f}L{x + t * 1.4:.2f} '
+             f'{base:.2f}H{x - t * 1.4:.2f}z" fill="{color}"/>')
+    shape = (f"M0 0C{w:.2f} {-blade * 0.22:.2f} {w * 0.9:.2f} {-blade * 0.72:.2f} 0 "
+             f"{-blade:.2f}C{-w * 0.55:.2f} {-blade * 0.72:.2f} {-w * 0.75:.2f} "
+             f"{-blade * 0.22:.2f} 0 0z")
+    blades = "".join(f'<path d="{shape}" transform="translate({x:.2f} {y:.2f}) '
+                     f'rotate({turn + k * 120:g})"/>' for k in range(3))
+    centre = (f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{blade * 0.12:.2f}" fill="{color}"'
+              + (f' stroke="{hub}" stroke-width="{blade * 0.05:.2f}"' if hub else "") + "/>")
+    return f'{tower}<g fill="{color}">{blades}</g>{centre}'
+
+
+def sun(x: float, y: float, r: float, rays: int, inner: float, outer: float, width: float,
+        start: float = -90, sweep: float = 360) -> str:
+    step = sweep / rays if sweep < 360 else 360 / rays
+    lines = "".join(
+        f'<line x1="{x + inner * math.cos(a):.2f}" y1="{y + inner * math.sin(a):.2f}" '
+        f'x2="{x + outer * math.cos(a):.2f}" y2="{y + outer * math.sin(a):.2f}"/>'
+        for a in (math.radians(start + k * step)
+                  for k in range(rays + (1 if sweep < 360 else 0))))
+    return (f'<circle cx="{x}" cy="{y}" r="{r}" fill="{AMBER}"/><g stroke="{AMBER}" '
+            f'stroke-width="{width}" stroke-linecap="round">{lines}</g>')
+
+
+LOGO = ('<svg class="logo" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true" '
+        'focusable="false">' + sun(27.5, 12, 6.3, 4, 8.6, 11.2, 1.7, start=-90, sweep=180)
+        + turbine(15, 17, 13, 38, "#fff", turn=8, hub=BRAND) + "</svg>")
+
+HERO_ART = (
+    '<svg class="hero-art" viewBox="0 0 320 300" width="320" height="300" aria-hidden="true" '
+    'focusable="false">' + sun(214, 92, 42, 12, 54, 68, 5)
+    + '<g fill="none" stroke="#13867a" stroke-width="3" stroke-linecap="round" opacity=".35">'
+    '<path d="M18 150c26-12 52-12 78 0s52 12 78 0"/><path d="M40 182c22-10 44-10 66 0"/>'
+    '<path d="M196 214c20-9 40-9 60 0s40 9 60 0"/></g>'
+    + turbine(118, 108, 82, 284, BRAND, turn=14, hub="#f3f7f6")
+    + turbine(248, 186, 46, 284, "#13867a", turn=40, hub="#f3f7f6")
+    + '<path d="M12 285H308" stroke="#0B3D3A" stroke-width="2" stroke-linecap="round" '
+    'opacity=".25"/></svg>')
+
 # ---------------------------------------------------------------- text
 
 
 def markup(text: str) -> str:
-    """Escaped text with `code` and [links](url)."""
+    """Escaped text with `code`, [links](https://...) and links to pages of the site
+    ([Data](#/data))."""
     out = html.escape(text, quote=False)
     out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
-    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', out)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+|#/[^)\s]*)\)", r'<a href="\2">\1</a>', out)
 
 
 def inline(text: str, values: dict[str, str], strong: bool = False) -> str:
@@ -453,38 +593,177 @@ def chart_descriptions(text: str) -> list[str]:
     return re.findall(r"^\[CHART: (.+)\]$", text, flags=re.MULTILINE)
 
 
+TITLE_PREFIX = "Title: "
+SOLAR_PREFIX = "Solar title: "
+
+
+def block_title(lines: list[str], values: dict[str, str]) -> str:
+    """HTML of the 'Title: ' line that follows a [CHART: ...] or [SCHEMATIC: ...] marker; the
+    text in brackets only says what to draw and is not shown."""
+    if len(lines) < 2 or not lines[1].startswith(TITLE_PREFIX):
+        raise ValueError(f"{lines[0]} needs one line '{TITLE_PREFIX}...' under it")
+    return inline(lines[1][len(TITLE_PREFIX):].strip(), values)
+
+
+def solar_title(lines: list[str], values: dict[str, str]) -> str | None:
+    """HTML of the optional 'Solar title: ' line (third line of a [CHART: ...] block)."""
+    if len(lines) == 2:
+        return None
+    if len(lines) != 3 or not lines[2].startswith(SOLAR_PREFIX):
+        raise ValueError(f"{lines[0]}: only a line '{SOLAR_PREFIX}...' may follow the title")
+    return inline(lines[2][len(SOLAR_PREFIX):].strip(), values)
+
+
+# ---------------------------------------------------------------- the site model
+
+
 @dataclass
-class Page:
-    title: str = ""
-    header: list[str] = field(default_factory=list)
-    sections: list[tuple[str, str, list[str]]] = field(default_factory=list)  # id, title, html
+class ChartRef:
+    desc: str
+    title: str
+    solar_title: str | None
 
 
-def parse(text: str, values: dict[str, str], root: Path) -> Page:
-    """Blocks of content.md: '# ' title, '## ' sections, '> ' disclaimer, '- ' lists,
-    '[CARD] ', '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ' and paragraphs."""
-    page = Page()
+@dataclass
+class TakeawayRef:
+    body: str
+    keys: list[str]
+    tid: str = ""  # id of the box, set when it follows a chart
+
+
+@dataclass
+class FeaturedRef:
+    route: str
+    target: str  # a chart key or a section id of the page `route`
+    title: str
+    text: str
+
+
+@dataclass
+class Marker:
+    name: str  # 'CHART INDEX' or 'DATA FILES'
+
+
+@dataclass
+class Section:
+    sid: str
+    title: str
+    parts: list = field(default_factory=list)
+
+
+@dataclass
+class SitePage:
+    route: str
+    label: str
+    kicker: str = ""
+    h1: str = ""
+    subtitle: str = ""
+    intro: str = ""
+    head: list = field(default_factory=list)  # parts before the first section
+    sections: list[Section] = field(default_factory=list)
+
+
+@dataclass
+class Site:
+    name: str = ""
+    tagline: str = ""
+    pages: list[SitePage] = field(default_factory=list)
+    footer: list[Section] = field(default_factory=list)
+    figures: list[Figure] = field(default_factory=list)
+
+    def page(self, route: str) -> SitePage:
+        for p in self.pages:
+            if p.route == route:
+                return p
+        raise KeyError(f"no page '{route}'")
+
+
+def _grouped(target: list, opening: str, closing: str, item: str) -> None:
+    """Append `item` to the group that ends `target` (same opening tag), or start one."""
+    if target and isinstance(target[-1], str) and target[-1].startswith(opening):
+        target[-1] = target[-1][: -len(closing)] + item + closing
+    else:
+        target.append(opening + item + closing)
+
+
+def parse(text: str, values: dict[str, str]) -> Site:
+    """Blocks of content.md: 'Site: ', 'Tagline: ', '=== route | Label' (a page; 'footer' is the
+    footer), 'Kicker: ', '# ', 'Subtitle: ', 'Intro: ', '## ' sections, '> ' disclaimer,
+    '- ' lists, '[CARD case] ', '[BUTTON #/route] ', '[BUTTON-OUTLINE #/route] ',
+    '[STEP] ' (title, then text), '[FEATURED route target] ' (title, then text),
+    '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ', '[CHART INDEX]', '[DATA FILES]' and
+    paragraphs."""
+    site = Site()
+    page: SitePage | None = None
+    in_footer = False
     for raw in re.split(r"\n\s*\n", text.strip()):
         lines = raw.strip().splitlines()
         first = lines[0]
-        target = page.header if not page.sections else page.sections[-1][2]
-        if first.startswith("# "):
-            page.title = first[2:].strip()
+        joined = " ".join(line.strip() for line in lines)
+        if m := re.fullmatch(r"=== ([a-z]+)(?: \| (.+))?", first):
+            in_footer = m.group(1) == "footer"
+            if not in_footer:
+                page = SitePage(route=m.group(1), label=(m.group(2) or m.group(1)).strip())
+                site.pages.append(page)
+            continue
+        if page is None and not in_footer:
+            if first.startswith("Site: "):
+                site.name = first[len("Site: "):].strip()
+            elif first.startswith("Tagline: "):
+                site.tagline = first[len("Tagline: "):].strip()
+            else:
+                raise ValueError(f"content.md: text before the first page: {first}")
+            continue
+        if in_footer:
+            if first.startswith("## "):
+                title = first[3:].strip()
+                site.footer.append(Section(slug(title), title))
+            elif first.startswith("- ") and site.footer:
+                site.footer[-1].parts.extend(inline(line[2:].strip(), values) for line in lines)
+            else:
+                raise ValueError(f"content.md footer: only '## ' and '- ' lines: {first}")
+            continue
+        assert page is not None
+        target = page.sections[-1].parts if page.sections else page.head
+        if first.startswith("Kicker: "):
+            page.kicker = inline(joined[len("Kicker: "):], values)
+        elif first.startswith("# "):
+            page.h1 = inline(first[2:].strip(), values)
+        elif first.startswith("Subtitle: "):
+            page.subtitle = inline(joined[len("Subtitle: "):], values)
+        elif first.startswith("Intro: "):
+            page.intro = inline(joined[len("Intro: "):], values)
         elif first.startswith("## "):
             title = first[3:].strip()
-            page.sections.append((slug(title), title, []))
+            page.sections.append(Section(slug(title), title))
         elif first.startswith("> "):
             body = " ".join(line[2:].strip() for line in lines)
             target.append(f'<p class="disclaimer">{inline(body, values)}</p>')
         elif first.startswith("- "):
             items = "".join(f"<li>{inline(line[2:].strip(), values)}</li>" for line in lines)
             target.append(f"<ul>{items}</ul>")
-        elif first.startswith("[CARD] "):
-            card = inline(" ".join(lines)[len("[CARD] "):], values, strong=True)
-            if target and target[-1].startswith('<div class="cards">'):
-                target[-1] = target[-1][: -len("</div>")] + f'<div class="card">{card}</div></div>'
-            else:
-                target.append(f'<div class="cards"><div class="card">{card}</div></div>')
+        elif m := re.match(r"\[CARD (wind|solar)\] ", joined):
+            case = m.group(1)
+            card = (f'<div class="card" data-case="{case}"><span class="tag tag-{case}">'
+                    f"{CASE_LABELS[case]}</span>"
+                    f"{inline(joined[m.end():], values, strong=True)}</div>")
+            _grouped(target, '<div class="cards">', "</div>", card)
+        elif m := re.match(r"\[BUTTON(-OUTLINE)? (#/[a-z]+)\] ", joined):
+            cls = "btn-outline" if m.group(1) else "btn-primary"
+            button = (f'<a class="btn {cls}" href="{m.group(2)}">'
+                      f"{inline(joined[m.end():], values)}</a>")
+            _grouped(target, '<p class="actions">', "</p>", button)
+        elif first.startswith("[STEP] "):
+            if len(lines) != 2:
+                raise ValueError(f"{first}: a title line, then one text line")
+            step = (f'<li class="step"><h3>{inline(first[len("[STEP] "):], values)}</h3>'
+                    f"<p>{inline(lines[1].strip(), values)}</p></li>")
+            _grouped(target, '<ol class="steps">', "</ol>", step)
+        elif m := re.fullmatch(r"\[FEATURED ([a-z]+) ([a-z0-9_-]+)\] (.+)", first):
+            if len(lines) != 2:
+                raise ValueError(f"{first}: a title line, then one text line")
+            target.append(FeaturedRef(m.group(1), m.group(2), inline(m.group(3), values),
+                                      inline(lines[1].strip(), values)))
         elif re.fullmatch(r"\[SCHEMATIC: (.+)\]", first):
             target.append(f'<figure class="block schematic-block">'
                           f"<figcaption>{block_title(lines, values)}</figcaption>"
@@ -493,136 +772,640 @@ def parse(text: str, values: dict[str, str], root: Path) -> Page:
             desc = m.group(1)
             if desc not in CHARTS:
                 raise KeyError(f"no chart for [CHART: {desc}]")
-            # filled below, when the takeaway that follows is known
-            target.append(("CHART", desc, block_title(lines, values)))  # type: ignore[arg-type]
+            solar = solar_title(lines, values)
+            if (solar is not None) != (desc in SOLAR_CHARTS):
+                raise ValueError(f"[CHART: {desc}]: 'Solar title:' line and SOLAR_CHARTS differ")
+            target.append(ChartRef(desc, block_title(lines, values), solar))
         elif first.startswith("[TAKEAWAY] "):
-            body = " ".join(lines)[len("[TAKEAWAY] "):]
-            keys = PLACEHOLDER.findall(body)
-            target.append(("TAKEAWAY", body, keys))  # type: ignore[arg-type]
+            body = joined[len("[TAKEAWAY] "):]
+            target.append(TakeawayRef(body, PLACEHOLDER.findall(body)))
+        elif first in ("[CHART INDEX]", "[DATA FILES]"):
+            target.append(Marker(first[1:-1]))
         else:
-            cls = ""
-            if not page.sections:
-                cls = ' class="lede"' if len(page.header) == 0 else ' class="byline"'
-            target.append(f"<p{cls}>{inline(' '.join(lines), values)}</p>")
-    for _, _, parts in [("", "", page.header), *page.sections]:
-        resolve_blocks(parts, values, root)
-    return page
+            target.append(f"<p>{inline(joined, values)}</p>")
+    return site
 
 
-TITLE_PREFIX = "Title: "
+def all_parts(site: Site):
+    """(page, section id or '', parts list) in page order."""
+    for page in site.pages:
+        yield page, "", page.head
+        for sec in page.sections:
+            yield page, sec.sid, sec.parts
 
 
-def block_title(lines: list[str], values: dict[str, str]) -> str:
-    """HTML of the 'Title: ' line that follows a [CHART: ...] or [SCHEMATIC: ...] marker; the
-    text in brackets only says what to draw and is not shown."""
-    if len(lines) != 2 or not lines[1].startswith(TITLE_PREFIX):
-        raise ValueError(f"{lines[0]} needs one line '{TITLE_PREFIX}...' under it")
-    return inline(lines[1][len(TITLE_PREFIX):].strip(), values)
+def resolve_charts(site: Site, values: dict[str, str], root: Path) -> None:
+    """Replace the chart markers by their figures (a Wind | Solar switch where the content has a
+    solar title), each with the placeholders of the takeaway that follows it, and the takeaway
+    markers by the takeaway box."""
+    svgs: dict[str, tuple[str, int, int]] = {}
+    used: set[str] = set()
 
+    def figure(key: str, title: str, page: SitePage, sid: str) -> Figure:
+        block = BLOCKS[key](root)
+        if key not in svgs:
+            svg = chart_svg(block.chart, block.width, block.axis_x)
+            w, h = svg_size(svg)
+            if w > TEXT_WIDTH:
+                raise ValueError(f"chart {key} is {w} px wide, wider than the text "
+                                 f"({TEXT_WIDTH})")
+            svgs[key] = (data_uri(svg.encode("utf-8"), "image/svg+xml"), w, h)
+        uid, n = key, 1
+        while uid in used:
+            n += 1
+            uid = f"{key}_{n}"
+        used.add(uid)
+        img, w, h = svgs[key]
+        fig = Figure(uid, block, title, page.route, sid, img, w, h)
+        site.figures.append(fig)
+        return fig
 
-def resolve_blocks(parts: list, values: dict[str, str], root: Path) -> None:
-    """Replace the chart markers by their figure, each with the placeholders of the takeaway
-    that follows it, and the takeaway markers by the green box."""
-    for i, part in enumerate(parts):
-        if isinstance(part, tuple) and part[0] == "CHART":
+    for page, sid, parts in all_parts(site):
+        for i, part in enumerate(parts):
+            if not isinstance(part, ChartRef):
+                continue
+            figs = [figure(CHARTS[part.desc], part.title, page, sid)]
+            if part.solar_title is not None:
+                figs.append(figure(SOLAR_CHARTS[part.desc], part.solar_title, page, sid))
             nxt = parts[i + 1] if i + 1 < len(parts) else None
-            keys = nxt[2] if isinstance(nxt, tuple) and nxt[0] == "TAKEAWAY" else []
-            parts[i] = block_html(CHARTS[part[1]](root), part[2], keys, root)
-    for i, part in enumerate(parts):
-        if isinstance(part, tuple) and part[0] == "TAKEAWAY":
-            parts[i] = (f'<div class="takeaway"><span class="takeaway-label">Takeaway</span>'
-                        f"<p>{inline(part[1], values)}</p></div>")
+            if isinstance(nxt, TakeawayRef):
+                nxt.tid = f"tk-{figs[0].uid}"
+                for f in figs:
+                    f.takeaway_id, f.takeaway_keys = nxt.tid, nxt.keys
+            parts[i] = (switch_html(figs, root) if len(figs) > 1
+                        else block_html(figs[0], root))
+        for i, part in enumerate(parts):
+            if isinstance(part, TakeawayRef):
+                attr = f' id="{part.tid}"' if part.tid else ""
+                parts[i] = (f'<div class="takeaway"{attr}><span class="takeaway-label">'
+                            f"Takeaway</span><p>{inline(part.body, values)}</p></div>")
 
+
+def featured_html(site: Site, ref: FeaturedRef) -> str:
+    """A card on Home: preview of a chart, title, one line; it opens the chart or section."""
+    page = site.page(ref.route)
+    figs = [f for f in site.figures if f.route == ref.route]
+    by_uid = {f.uid: f for f in figs}
+    if ref.target in by_uid:
+        fig, anchor = by_uid[ref.target], f"fig-{ref.target}"
+    elif ref.target in {s.sid for s in page.sections}:
+        in_section = [f for f in figs if f.section == ref.target]
+        if not in_section:
+            raise ValueError(f"[FEATURED {ref.route} {ref.target}]: no chart in that section")
+        fig, anchor = in_section[0], ref.target
+    else:
+        raise ValueError(f"[FEATURED {ref.route} {ref.target}]: no such chart or section")
+    return (f'<a class="feature" href="#/{ref.route}/{anchor}">'
+            f'<span class="thumb"><img src="{fig.img}" width="{fig.width}" '
+            f'height="{fig.height}" alt=""></span><span class="feature-body">'
+            f'<span class="feature-title">{ref.title}</span>'
+            f'<span class="feature-text">{ref.text}</span>'
+            f'<span class="feature-page">{html.escape(page.label)} →</span></span></a>')
+
+
+def chart_index_html(site: Site) -> str:
+    """Data page: one card per chart (a chart shown on two pages once); a click opens the
+    block (script) or goes to it."""
+    labels = {p.route: p.label for p in site.pages}
+    first: dict[str, Figure] = {}
+    routes: dict[str, list[str]] = {}
+    for f in site.figures:
+        first.setdefault(f.block.key, f)
+        routes.setdefault(f.block.key, [])
+        if f.route not in routes[f.block.key]:
+            routes[f.block.key].append(f.route)
+    cards = []
+    for key, f in first.items():
+        case = f.block.case
+        where = ", ".join(labels[r] for r in routes[key])
+        cards.append(
+            f'<a class="data-card" href="#/{f.route}/fig-{f.uid}" data-open="{f.uid}">'
+            f'<span class="tag tag-{case}">{CASE_LABELS[case]}</span>'
+            f'<span class="data-card-title">{f.title}</span>'
+            f'<span class="data-card-text">{html.escape(f.block.alt_text)}.</span>'
+            f'<span class="data-card-meta">{html.escape(where)} · chart, table, sources, '
+            "CSV</span></a>")
+    return f'<div class="chart-index">{"".join(cards)}</div>'
+
+
+def used_files(site: Site, keys: list[str]) -> list[Path]:
+    files = {p for f in site.figures for p in f.block.files}
+    files |= {c.file for k in keys for c in ph.PLACEHOLDERS[k].cells.values()}
+    return sorted(files, key=lambda p: p.as_posix())
+
+
+def data_files_html(site: Site, keys: list[str], root: Path) -> str:
+    """Data page: every file under reports/ the site reads, what it holds and its rows."""
+    rows = []
+    for path in used_files(site, keys):
+        if path not in FILE_NOTES:
+            raise KeyError(f"{path.as_posix()} has no description in FILE_NOTES")
+        n = len(dd.read_report(path, root))
+        name = re.sub(r"([/_])", r"\1<wbr>", html.escape(path.as_posix()))
+        rows.append(f"<tr><td><code>{name}</code></td>"
+                    f"<td>{html.escape(FILE_NOTES[path])}</td><td class=\"num\">{n:,}</td></tr>")
+    return ('<div class="table-wrap files"><table><thead><tr><th>File</th><th>Contents</th>'
+            f'<th class="num">Rows</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+            "</div>")
+
+
+def resolve_rest(site: Site, keys: list[str], root: Path) -> None:
+    for _, _, parts in all_parts(site):
+        for i, part in enumerate(parts):
+            if isinstance(part, FeaturedRef):
+                parts[i] = featured_html(site, part)
+            elif isinstance(part, Marker):
+                parts[i] = (chart_index_html(site) if part.name == "CHART INDEX"
+                            else data_files_html(site, keys, root))
+        # consecutive feature cards in one grid
+        out: list = []
+        for part in parts:
+            if isinstance(part, str) and part.startswith('<a class="feature"'):
+                _grouped(out, '<div class="features">', "</div>", part)
+            else:
+                out.append(part)
+        parts[:] = out
+
+
+# ---------------------------------------------------------------- page, style and script
 
 CSS = """
-:root{--text:#1b1b1b;--muted:#5c5c5c;--line:#dcdcdc;--accent:#1f4e79;--green:#2e7d32;
---green-bg:#edf6ee}
+:root{--ink:#23292c;--muted:#5a6569;--line:#dbe3e1;--soft:#f3f7f6;--brand:#0B3D3A;
+--brand-2:#12524d;--teal:#13867a;--teal-dark:#0c6b62;--teal-bg:#e7f3f1;--amber:#E3A21A;
+--amber-dark:#8a5d00;--amber-bg:#fcf3df;--radius:10px;--header:68px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#fff;color:var(--text);font:17px/1.6 system-ui,-apple-system,
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.65 system-ui,-apple-system,
 "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:0 20px}
-header{border-bottom:1px solid var(--line);padding:40px 0 20px}
-h1{font-size:2rem;line-height:1.2;margin:0 0 12px;letter-spacing:-.01em}
-h2{font-size:1.45rem;line-height:1.25;margin:48px 0 12px;padding-top:8px}
-.lede{font-size:1.2rem;color:#333;margin:0 0 12px}
-.byline{font-size:.9rem;color:var(--muted);margin:0 0 16px}
-.disclaimer{font-size:.9rem;background:#f4f4f4;border-left:4px solid #8c8c8c;padding:8px 12px;
-margin:0}
-nav.toc{border-bottom:1px solid var(--line);padding:14px 0;font-size:.92rem}
-nav.toc ul{margin:6px 0 0;padding:0;list-style:none;columns:2;column-gap:32px}
-nav.toc a{color:var(--accent);text-decoration:none}
-nav.toc a:hover{text-decoration:underline}
-a{color:var(--accent)}
-code{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:.88em;
-background:#f3f3f3;padding:1px 4px;border-radius:3px}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0}
-.card{border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:4px;
-padding:12px 14px;font-size:.95rem;line-height:1.45}
-.card .value{font-size:1.05rem}
-figure{margin:24px 0}
-figcaption{font-weight:650;font-size:1.08rem;margin-bottom:6px}
+a{color:var(--teal-dark)}
+a:hover{color:var(--brand)}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+code{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:.86em;
+background:#eff3f2;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
 math.hat{font-family:inherit;font-size:1em}
+.container{max-width:1140px;margin:0 auto;padding:0 24px}
+[id]{scroll-margin-top:calc(var(--header) + 20px)}
+.js .page{display:none}
+.js .page.is-active{display:block}
+/* header */
+.site-header{position:sticky;top:0;z-index:20;background:var(--brand);color:#fff;
+box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.bar{display:flex;align-items:center;gap:20px;min-height:var(--header)}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none;
+margin-right:auto;min-width:0}
+.brand:hover{color:#fff}
+.logo{flex:none}
+.brand-name{display:block;font-weight:700;font-size:1.04rem;line-height:1.2}
+.brand-sub{display:block;font-size:.76rem;line-height:1.3;color:#a9cdc8;letter-spacing:.02em}
+.menu{display:flex;gap:2px;list-style:none;margin:0;padding:0}
+.menu a{display:block;padding:8px 12px;border-radius:6px;color:#dcebe8;text-decoration:none;
+font-size:.95rem;font-weight:500;line-height:1.3}
+.menu a:hover{background:rgba(255,255,255,.08);color:#fff}
+.menu a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.1);
+box-shadow:inset 0 -3px 0 var(--amber)}
+.menu-button{display:none;align-items:center;gap:8px;font:inherit;font-size:.95rem;
+font-weight:600;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.35);
+border-radius:6px;padding:7px 12px;cursor:pointer}
+.menu-icon,.menu-icon::before,.menu-icon::after{display:block;width:16px;height:2px;
+background:#fff;border-radius:1px}
+.menu-icon{position:relative}
+.menu-icon::before,.menu-icon::after{content:"";position:absolute;left:0}
+.menu-icon::before{top:-5px}
+.menu-icon::after{top:5px}
+@media (max-width:920px){
+.js .menu-button{display:inline-flex}
+.js .site-nav{display:none;position:absolute;left:0;right:0;top:100%;background:var(--brand);
+border-top:1px solid rgba(255,255,255,.14);padding:8px 16px 16px;
+box-shadow:0 10px 20px rgba(0,0,0,.2)}
+.js .nav-open .site-nav{display:block}
+.js .menu{flex-direction:column;gap:2px}
+.js .menu a{padding:11px 12px;font-size:1rem}
+.js .menu a[aria-current="page"]{box-shadow:inset 3px 0 0 var(--amber)}
+html:not(.js) .bar{flex-wrap:wrap;padding:8px 0}
+html:not(.js) .menu{flex-wrap:wrap}}
+@media (max-width:420px){.brand-sub{display:none}.brand-name{font-size:.98rem}}
+/* home */
+.hero{background:var(--soft);border-bottom:1px solid var(--line)}
+.hero .container{padding-top:64px;padding-bottom:52px}
+.hero-art{display:none}
+@media (min-width:1080px){.hero .container{display:grid;
+grid-template-columns:minmax(0,1fr) 320px;gap:56px;align-items:center}
+.hero-art{display:block;width:100%;height:auto}}
+.kicker{font-size:.8rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+color:var(--teal-dark);margin:0 0 14px}
+.hero h1{font-size:clamp(2.05rem,4.4vw,3.1rem);line-height:1.12;letter-spacing:-.02em;
+margin:0 0 16px;max-width:860px}
+.subtitle{font-size:1.22rem;line-height:1.45;color:#3b4649;margin:0 0 22px;max-width:780px}
+.intro{font-size:1.08rem;max-width:740px;margin:0 0 28px}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}
+.btn{display:inline-block;padding:11px 22px;border-radius:8px;font-weight:600;
+text-decoration:none;font-size:1rem;line-height:1.3;border:2px solid var(--teal-dark)}
+.btn-primary{background:var(--teal-dark);color:#fff}
+.btn-primary:hover{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn-outline{background:#fff;color:var(--teal-dark)}
+.btn-outline:hover{background:var(--teal-bg);color:var(--brand)}
+.disclaimer{font-size:.86rem;color:var(--muted);margin:0;padding-left:12px;
+border-left:3px solid var(--amber)}
+.home-body{padding-bottom:40px}
+.home-body h2{font-size:1.55rem;line-height:1.25;letter-spacing:-.01em;margin:52px 0 18px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.card{border:1px solid var(--line);border-top:4px solid var(--teal);border-radius:var(--radius);
+padding:16px 20px 18px;font-size:.98rem;line-height:1.55;background:#fff}
+.card[data-case="solar"]{border-top-color:var(--amber)}
+.card .tag{display:table;margin-bottom:10px}
+.card .value{font-size:1.3rem;line-height:1.2;color:var(--ink)}
+.tag{display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.06em;
+text-transform:uppercase;line-height:1.4;padding:2px 9px;border-radius:999px;
+background:var(--teal-bg);color:var(--teal-dark)}
+.tag-solar{background:var(--amber-bg);color:var(--amber-dark)}
+.tag-both{background:#eceff0;color:#47535a}
+.steps{list-style:none;margin:0;padding:0;display:grid;
+grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;counter-reset:step}
+.step{counter-increment:step;border:1px solid var(--line);border-radius:var(--radius);
+padding:20px;background:#fff}
+.step::before{content:counter(step);display:flex;align-items:center;justify-content:center;
+width:34px;height:34px;border-radius:50%;background:var(--teal-bg);color:var(--teal-dark);
+font-weight:700;margin-bottom:12px}
+.step:last-child::before{background:var(--amber-bg);color:var(--amber-dark)}
+.step h3{font-size:1.1rem;line-height:1.3;margin:0 0 6px}
+.step p{margin:0;font-size:.97rem;color:#3b4649}
+.features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.feature{display:flex;flex-direction:column;border:1px solid var(--line);
+border-radius:var(--radius);overflow:hidden;text-decoration:none;color:inherit;
+background:#fff;transition:border-color .15s,box-shadow .15s}
+.feature:hover{color:inherit;border-color:#a9c4c0;box-shadow:0 6px 18px rgba(11,61,58,.08)}
+.thumb{display:block;height:250px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.thumb img{display:block;width:100%;height:100%;object-fit:contain}
+.feature-body{display:block;padding:14px 18px 16px}
+.feature-title{display:block;font-weight:650;font-size:1.06rem;line-height:1.35}
+.feature-text{display:block;font-size:.93rem;color:var(--muted);margin-top:4px;
+line-height:1.5}
+.feature-page{display:block;font-size:.86rem;font-weight:600;color:var(--teal-dark);
+margin-top:10px}
+/* inner pages */
+.page-head{background:var(--soft);border-bottom:1px solid var(--line)}
+.page-head .container{padding-top:26px;padding-bottom:30px}
+.crumbs{font-size:.86rem;color:var(--muted);margin:0 0 10px}
+.crumbs a{color:var(--teal-dark);text-decoration:none}
+.crumbs a:hover{text-decoration:underline}
+.crumbs span[aria-hidden]{margin:0 6px;color:#9aa7aa}
+.page-head h1{font-size:clamp(1.85rem,3.4vw,2.45rem);line-height:1.15;letter-spacing:-.015em;
+margin:0 0 10px}
+.page-intro{font-size:1.12rem;line-height:1.55;color:#3b4649;margin:0;max-width:720px}
+.page-body{display:grid;grid-template-columns:minmax(0,720px) 230px;gap:72px;
+padding-bottom:56px}
+.content{min-width:0;max-width:720px}
+.content>section:first-child>h2{margin-top:36px}
+.content h2{font-size:1.5rem;line-height:1.25;letter-spacing:-.01em;margin:52px 0 14px}
+.content p{margin:0 0 16px}
+.content ul{padding-left:22px;margin:0 0 16px}
+.content li{margin:0 0 6px}
+.otp{position:sticky;top:calc(var(--header) + 28px);align-self:start;margin-top:40px;
+font-size:.9rem;border-left:2px solid var(--line);padding:2px 0 2px 18px}
+.otp-title{font-weight:700;font-size:.72rem;text-transform:uppercase;letter-spacing:.09em;
+color:var(--muted);margin:0 0 10px}
+.otp ul{list-style:none;margin:0;padding:0}
+.otp li{margin:0 0 9px;line-height:1.35}
+.otp a{color:#3b4649;text-decoration:none}
+.otp a:hover{color:var(--teal-dark);text-decoration:underline}
+@media (max-width:1080px){.page-body{grid-template-columns:minmax(0,1fr);gap:0}
+.otp{position:static;order:-1;margin:24px 0 0;border:1px solid var(--line);
+border-radius:var(--radius);padding:14px 18px;max-width:720px}
+.otp ul{columns:2;column-gap:28px}.otp li{break-inside:avoid}}
+.pager{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:56px 0 0;
+padding-top:24px;border-top:1px solid var(--line)}
+.pager a{display:block;border:1px solid var(--line);border-radius:var(--radius);
+padding:12px 16px;text-decoration:none;color:var(--teal-dark);font-weight:650;
+transition:border-color .15s}
+.pager a:hover{border-color:var(--teal)}
+.pager small{display:block;font-size:.78rem;font-weight:500;color:var(--muted);
+text-transform:uppercase;letter-spacing:.06em}
+.pager .next{grid-column:2;text-align:right}
+/* chart blocks */
+figure{margin:28px 0}
+figcaption{font-weight:650;font-size:1.1rem;line-height:1.35;margin-bottom:8px}
 .schematic{width:100%;height:auto;font-size:13px;fill:#333}
 .schematic .stamp{font-style:italic;fill:#8c8c8c}
-.tabs{display:flex;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;align-items:flex-end}
+.tabs::after{content:"";order:8;flex:0 0 100%;border-top:1px solid var(--line)}
 .tabs input{position:absolute;opacity:0;pointer-events:none}
 .tabs label,.tab-link{padding:6px 14px;font-size:.9rem;cursor:pointer;color:var(--muted);
-border:1px solid transparent;border-bottom:none;border-radius:4px 4px 0 0;margin-bottom:-1px}
-.tab-link{margin-left:auto;text-decoration:none;color:var(--accent)}
-.tabs label:hover,.tab-link:hover{color:var(--text)}
-.tabs input:checked+label{color:var(--text);border-color:var(--line);background:#fff;
+border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;margin-bottom:-1px}
+.tab-link{margin-left:auto;text-decoration:none;color:var(--teal-dark);font-weight:600}
+.tabs label:hover,.tab-link:hover{color:var(--ink)}
+.tabs input:checked+label{color:var(--ink);border-color:var(--line);background:#fff;
 font-weight:600}
-.tabs input:focus-visible+label{outline:2px solid var(--accent)}
+.tabs input:focus-visible+label{outline:3px solid var(--amber)}
 .panel{display:none;order:9;width:100%;padding:12px 0 0}
 .t-chart:checked~.p-chart,.t-table:checked~.p-table,.t-sources:checked~.p-sources{display:block}
 .panel img{max-width:100%;height:auto;display:block}
-.note{font-size:.85rem;color:var(--muted);margin:8px 0 0;line-height:1.45}
-.p-sources{font-size:.9rem}
+.note{font-size:.86rem;color:var(--muted);margin:8px 0 0;line-height:1.5}
+.p-sources{font-size:.9rem;overflow-wrap:anywhere}
 .p-sources ul{padding-left:20px;margin:4px 0 10px}
-.table-wrap{max-height:440px;overflow:auto;border:1px solid var(--line)}
+.table-wrap{max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 table{border-collapse:collapse;font-size:.82rem;width:100%}
-th,td{padding:4px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
-th{position:sticky;top:0;background:#fafafa;font-weight:600}
-td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.takeaway{background:var(--green-bg);border-left:4px solid var(--green);padding:10px 14px;
-margin:8px 0 24px;border-radius:0 4px 4px 0}
+th,td{padding:5px 9px;border-bottom:1px solid #e8eeed;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:#f6f9f8;font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.takeaway{background:var(--teal-bg);border-left:4px solid var(--teal);padding:12px 16px;
+margin:8px 0 28px;border-radius:0 8px 8px 0}
 .takeaway p{margin:0}
-.takeaway-label{display:block;font-size:.75rem;font-weight:700;letter-spacing:.06em;
-text-transform:uppercase;color:var(--green)}
-footer{border-top:1px solid var(--line);margin-top:48px;padding:16px 20px 40px;
-font-size:.85rem;color:var(--muted)}
-@media (max-width:640px){.cards{grid-template-columns:1fr}nav.toc ul{columns:1}
-h1{font-size:1.6rem}}
-@media print{nav.toc,.tabs label,.tab-link{display:none}.p-chart{display:block!important}
-.p-table,.p-sources{display:none!important}}
+.takeaway-label{display:block;font-size:.72rem;font-weight:700;letter-spacing:.08em;
+text-transform:uppercase;color:var(--teal-dark)}
+.switch-group{margin:28px 0}
+.switch-group figure{margin:0}
+.case-switch{display:inline-flex;gap:2px;border:1px solid var(--line);border-radius:999px;
+padding:3px;margin:0 0 12px;background:#fff}
+.case-switch button{font:inherit;font-size:.86rem;font-weight:600;line-height:1.3;border:0;
+background:none;color:var(--muted);padding:5px 16px;border-radius:999px;cursor:pointer}
+.case-switch button:hover{color:var(--ink)}
+.case-switch button[data-case="wind"][aria-pressed="true"]{background:var(--teal);color:#fff}
+.case-switch button[data-case="solar"][aria-pressed="true"]{background:var(--amber);
+color:#2b2100}
+html:not(.js) .case-switch{display:none}
+html:not(.js) .switch-group figure+figure{margin-top:28px}
+.js .switch-group figure{display:none}
+.js .switch-group[data-show="wind"] figure[data-case="wind"],
+.js .switch-group[data-show="solar"] figure[data-case="solar"]{display:block}
+/* data page */
+.chart-index{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;
+margin:0 0 16px}
+.data-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;
+text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+.data-card:hover{color:inherit;border-color:#a9c4c0;box-shadow:0 6px 18px rgba(11,61,58,.08)}
+.data-card-title{font-weight:650;line-height:1.35}
+.data-card-text{font-size:.9rem;color:var(--muted);line-height:1.5}
+.data-card-meta{margin-top:auto;font-size:.82rem;font-weight:600;color:var(--teal-dark)}
+.files{max-height:none}
+.files table{font-size:.86rem}
+.files td:first-child{min-width:210px}
+.files code{background:none;padding:0;overflow-wrap:normal}
+/* dialog */
+.chart-dialog{width:min(800px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;
+border:1px solid var(--line);border-radius:12px;overflow:auto;color:var(--ink);
+box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.chart-dialog::backdrop{background:rgba(8,32,30,.55)}
+.dlg-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;
+justify-content:space-between;gap:12px;padding:10px 16px;background:#fff;
+border-bottom:1px solid var(--line)}
+.dlg-page{font-size:.92rem;font-weight:600;text-decoration:none}
+.dlg-close{font:inherit;font-size:.9rem;font-weight:600;color:var(--ink);background:#fff;
+border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+.dlg-body{padding:0 20px 12px}
+.dlg-body figure{margin:16px 0}
+/* footer */
+.site-footer{background:var(--brand);color:#cfe2df;margin-top:24px;font-size:.92rem;
+line-height:1.6}
+.footer-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;
+padding-top:44px;padding-bottom:28px}
+.site-footer h2{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;
+color:#fff;margin:0 0 12px}
+.site-footer ul{list-style:none;margin:0;padding:0}
+.site-footer li{margin:0 0 8px}
+.site-footer a{color:#fff}
+.site-footer a:hover{color:var(--amber)}
+.site-footer code{background:rgba(255,255,255,.1);color:#fff}
+.footer-base{display:flex;align-items:center;gap:10px;padding:16px 0 28px;
+border-top:1px solid rgba(255,255,255,.14);font-size:.84rem;color:#a9cdc8}
+.footer-base .logo{width:26px;height:26px}
+/* narrow screens */
+@media (max-width:860px){.cards,.steps{grid-template-columns:minmax(0,1fr)}
+.footer-grid{grid-template-columns:minmax(0,1fr);gap:24px}}
+@media (max-width:640px){body{font-size:16px}.container{padding-left:16px;padding-right:16px}
+.hero .container{padding-top:40px;padding-bottom:36px}
+.features,.chart-index{grid-template-columns:minmax(0,1fr)}
+.thumb{height:200px}.otp ul{columns:1}
+.files thead{display:none}
+.files table,.files tbody,.files tr,.files td{display:block}
+.files tr{padding:10px 12px;border-bottom:1px solid #e8eeed}
+.files td{border:0;padding:1px 0}
+.files td:first-child{min-width:0;font-weight:600}
+.files td.num{text-align:left}
+.files td.num::before{content:"Rows: ";color:var(--muted)}
+.pager{grid-template-columns:minmax(0,1fr)}.pager .next{grid-column:1}
+.content h2{font-size:1.32rem}}
+@media print{.site-header,.otp,.pager,.case-switch,.tabs label,.tab-link,.actions,
+.chart-dialog{display:none!important}.p-chart{display:block!important}
+.p-table,.p-sources{display:none!important}
+.js .switch-group figure{display:block}.site-footer{background:#fff;color:#000}
+.site-footer a,.site-footer h2{color:#000}}
+"""
+
+# Hash routes (#/route or #/route/<id>); an old in-page anchor (#<id>) opens the page that holds
+# it. Pages, the menu, the Wind | Solar switches and the chart dialog of the Data page.
+JS = """
+(function () {
+  var d = document, NAME = %(name)s, PAGES = %(pages)s;
+  var ROUTES = PAGES.map(function (p) { return p[0]; });
+  d.documentElement.className += " js";
+  function all(sel, root) {
+    return Array.prototype.slice.call((root || d).querySelectorAll(sel));
+  }
+  function parse(hash) {
+    var h = hash.replace(/^#/, "");
+    try { h = decodeURIComponent(h); } catch (e) { h = ""; }
+    if (h.charAt(0) === "/") {
+      var parts = h.slice(1).split("/");
+      return { route: parts[0] || ROUTES[0], anchor: parts.slice(1).join("/") };
+    }
+    var el = h && d.getElementById(h), page = el && el.closest(".page");
+    if (page) return { route: page.getAttribute("data-route"), anchor: h };
+    return { route: ROUTES[0], anchor: "" };
+  }
+  function setCase(group, kind) {
+    group.setAttribute("data-show", kind);
+    all(".case-switch button", group).forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-case") === kind ? "true" : "false");
+    });
+  }
+  function setMenu(open) {
+    var h = d.querySelector(".site-header"), b = d.querySelector(".menu-button");
+    h.classList.toggle("nav-open", open);
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function show() {
+    var r = parse(location.hash);
+    if (ROUTES.indexOf(r.route) < 0) r = { route: ROUTES[0], anchor: "" };
+    all(".page").forEach(function (p) {
+      p.classList.toggle("is-active", p.getAttribute("data-route") === r.route);
+    });
+    all(".menu a").forEach(function (a) {
+      if (a.getAttribute("data-route") === r.route) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    var label = PAGES[ROUTES.indexOf(r.route)][1];
+    d.title = r.route === ROUTES[0] ? NAME : label + " \\u00b7 " + NAME;
+    setMenu(false);
+    var target = r.anchor && d.getElementById(r.anchor);
+    if (target && target.closest(".page.is-active")) {
+      var fig = target.closest("figure[data-case]");
+      var group = fig && fig.closest(".switch-group");
+      if (group) setCase(group, fig.getAttribute("data-case"));
+      target.scrollIntoView();
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }
+  function openBlock(uid, href) {
+    var dlg = d.getElementById("chart-dialog"), fig = d.getElementById("fig-" + uid);
+    if (!dlg || !dlg.showModal || !fig) return false;
+    var body = dlg.querySelector(".dlg-body"), parts = [fig];
+    var tk = fig.getAttribute("data-takeaway");
+    if (tk && d.getElementById(tk)) parts.push(d.getElementById(tk));
+    body.innerHTML = "";
+    parts.forEach(function (el) {
+      var c = el.cloneNode(true);
+      [c].concat(all("[id]", c)).forEach(function (n) { if (n.id) n.id += "-dlg"; });
+      all("label[for]", c).forEach(function (n) { n.htmlFor += "-dlg"; });
+      all("input[name]", c).forEach(function (n) { n.name += "-dlg"; });
+      body.appendChild(c);
+    });
+    dlg.querySelector(".dlg-page").setAttribute("href", href);
+    dlg.showModal();
+    return true;
+  }
+  d.addEventListener("DOMContentLoaded", function () {
+    all(".case-switch button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        setCase(b.closest(".switch-group"), b.getAttribute("data-case"));
+      });
+    });
+    var mb = d.querySelector(".menu-button");
+    mb.addEventListener("click", function () {
+      setMenu(mb.getAttribute("aria-expanded") !== "true");
+    });
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape") setMenu(false); });
+    all("a.data-card").forEach(function (a) {
+      a.addEventListener("click", function (e) {
+        if (openBlock(a.getAttribute("data-open"), a.getAttribute("href"))) e.preventDefault();
+      });
+    });
+    var dlg = d.getElementById("chart-dialog");
+    dlg.querySelector(".dlg-close").addEventListener("click", function () { dlg.close(); });
+    dlg.querySelector(".dlg-page").addEventListener("click", function () { dlg.close(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", function () { dlg.querySelector(".dlg-body").innerHTML = ""; });
+    all('a[href^="#/"]').forEach(function (a) {
+      a.addEventListener("click", function () {
+        if (a.getAttribute("href") === location.hash) show();
+      });
+    });
+    show();
+  });
+  window.addEventListener("hashchange", show);
+})();
 """
 
 
-def render(page: Page, root: Path) -> str:
-    toc = "".join(f'<li><a href="#{sid}">{html.escape(title)}</a></li>'
-                  for sid, title, _ in page.sections)
-    sections = "".join(f'<section id="{sid}"><h2>{html.escape(title)}</h2>{"".join(parts)}'
-                       "</section>" for sid, title, parts in page.sections)
-    commit = html.escape(dd.git_commit(root) or "unknown")
+def header_html(site: Site) -> str:
+    items = "".join(f'<li><a href="#/{p.route}" data-route="{p.route}">'
+                    f"{html.escape(p.label)}</a></li>" for p in site.pages)
+    home = site.pages[0].route
+    return (
+        '<header class="site-header"><div class="container bar">'
+        f'<a class="brand" href="#/{home}">{LOGO}<span class="brand-text">'
+        f'<span class="brand-name">{html.escape(site.name)}</span>'
+        f'<span class="brand-sub">{html.escape(site.tagline)}</span></span></a>'
+        '<button type="button" class="menu-button" aria-expanded="false" '
+        'aria-controls="site-nav"><span class="menu-icon" aria-hidden="true"></span>Menu'
+        "</button>"
+        f'<nav class="site-nav" id="site-nav" aria-label="Main"><ul class="menu">{items}</ul>'
+        "</nav></div></header>")
+
+
+def sections_html(page: SitePage) -> str:
+    return "".join(f'<section id="{s.sid}"><h2>{html.escape(s.title)}</h2>'
+                   f'{"".join(s.parts)}</section>' for s in page.sections)
+
+
+def home_html(page: SitePage) -> str:
+    head = (f'<p class="kicker">{page.kicker}</p>' if page.kicker else "")
+    head += f"<h1>{page.h1}</h1>"
+    head += f'<p class="subtitle">{page.subtitle}</p>' if page.subtitle else ""
+    head += f'<p class="intro">{page.intro}</p>' if page.intro else ""
+    return (f'<section class="page page-home" id="page-{page.route}" data-route="{page.route}">'
+            f'<div class="hero"><div class="container"><div class="hero-text">{head}'
+            f'{"".join(page.head)}</div>{HERO_ART}</div></div>'
+            f'<div class="container home-body">{sections_html(page)}</div></section>')
+
+
+def inner_html(site: Site, i: int) -> str:
+    page = site.pages[i]
+    home = site.pages[0]
+    crumbs = (f'<nav class="crumbs" aria-label="Breadcrumb"><a href="#/{home.route}">'
+              f'{html.escape(home.label)}</a><span aria-hidden="true">›</span>'
+              f'<span aria-current="page">{html.escape(page.label)}</span></nav>')
+    h1 = page.h1 or html.escape(page.label)
+    intro = f'<p class="page-intro">{page.intro}</p>' if page.intro else ""
+    toc = "".join(f'<li><a href="#/{page.route}/{s.sid}">{html.escape(s.title)}</a></li>'
+                  for s in page.sections)
+    pager = ""
+    if i > 0:
+        prev = site.pages[i - 1]
+        pager += (f'<a class="prev" href="#/{prev.route}"><small>← Previous</small>'
+                  f"{html.escape(prev.label)}</a>")
+    if i + 1 < len(site.pages):
+        nxt = site.pages[i + 1]
+        pager += (f'<a class="next" href="#/{nxt.route}"><small>Next →</small>'
+                  f"{html.escape(nxt.label)}</a>")
+    return (f'<section class="page" id="page-{page.route}" data-route="{page.route}">'
+            f'<div class="page-head"><div class="container">{crumbs}<h1>{h1}</h1>{intro}'
+            '</div></div><div class="container page-body">'
+            f'<div class="content">{"".join(page.head)}{sections_html(page)}'
+            f'<nav class="pager" aria-label="Pages">{pager}</nav></div>'
+            f'<aside class="otp" aria-label="On this page"><p class="otp-title">On this page</p>'
+            f"<ul>{toc}</ul></aside></div></section>")
+
+
+def footer_html(site: Site) -> str:
+    cols = "".join(f'<div><h2>{html.escape(s.title)}</h2><ul>'
+                   f'{"".join(f"<li>{p}</li>" for p in s.parts)}</ul></div>'
+                   for s in site.footer)
+    return (f'<footer class="site-footer"><div class="container footer-grid">{cols}</div>'
+            f'<div class="container"><div class="footer-base">{LOGO}<span>'
+            f"{html.escape(site.name)} · {html.escape(site.tagline)}</span></div></div>"
+            "</footer>")
+
+
+DIALOG = ('<dialog id="chart-dialog" class="chart-dialog" aria-label="Chart with its table, '
+          'sources and CSV"><div class="dlg-head"><a class="dlg-page" href="#/data">Show on its '
+          'page →</a><button type="button" class="dlg-close" autofocus>Close</button></div>'
+          '<div class="dlg-body"></div></dialog>')
+
+
+def render(site: Site) -> str:
+    pages = [home_html(site.pages[0])]
+    pages += [inner_html(site, i) for i in range(1, len(site.pages))]
+    script = JS % {"name": json.dumps(site.name, ensure_ascii=False),
+                   "pages": json.dumps([[p.route, p.label] for p in site.pages],
+                                       ensure_ascii=False)}
     return html_hats(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{html.escape(page.title)}</title>\n<style>{CSS}</style>\n</head>\n<body>\n"
-        f'<header><div class="wrap"><h1>{html.escape(page.title)}</h1>'
-        f'{"".join(page.header)}</div></header>\n'
-        f'<nav class="toc"><div class="wrap"><strong>Contents</strong><ul>{toc}</ul></div></nav>\n'
-        f'<main class="wrap">{sections}</main>\n'
-        f'<footer class="wrap"><p>{html.escape(dd.DISCLAIMER)}</p>'
-        "<p>Built by <code>python -m src.site.build_site</code> from the saved files under "
-        f"<code>reports/</code>, code version {commit}. Static prototype (D-56); it works "
-        "offline and loads nothing from outside this file.</p></footer>\n</body>\n</html>\n")
+        f"<title>{html.escape(site.name)}</title>\n<style>{CSS}</style>\n"
+        f"<script>{script}</script>\n</head>\n<body>\n"
+        f"{header_html(site)}\n<main>{''.join(pages)}</main>\n{footer_html(site)}\n"
+        f"{DIALOG}\n</body>\n</html>\n")
+
+
+def check_ids(page: str) -> None:
+    ids = re.findall(r'\sid="([^"]+)"', page)
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    if dup:
+        raise ValueError(f"ids used twice: {dup}")
 
 
 def build(root: Path = ROOT, content: Path = CONTENT) -> str:
     text = content.read_text(encoding="utf-8")
-    values = ph.resolve_all(content_keys(text), root)
-    return render(parse(text, values, root), root)
+    keys = content_keys(text)
+    values = ph.resolve_all(keys, root)
+    site = parse(text, values)
+    resolve_charts(site, values, root)
+    resolve_rest(site, keys, root)
+    out = render(site)
+    check_ids(out)
+    return out
 
 
 def write(html_text: str, out: Path) -> bytes:

@@ -1,18 +1,59 @@
-# Probabilistic forecasting of wind and solar generation in Türkiye and the decision value of prediction intervals
+Site: Wind & Solar Forecast Value
 
-Do calibrated forecast ranges lower the imbalance cost of day-ahead bids? A retrospective course project.
+Tagline: YTÜ · Mathematical Engineering
 
-Furkan Kumru (25058604) · Advisor: Doç. Dr. Melih Çınar · Department of Mathematical Engineering, Yıldız Technical University · Multidisciplinary Design Project, Fall 2026–2027
+=== home | Home
+
+Kicker: Multidisciplinary design project · YTÜ Mathematical Engineering
+
+# Do honest forecast ranges make cheaper bids?
+
+Subtitle: Probabilistic forecasting of wind and solar generation in Türkiye and the decision value of prediction intervals
+
+Intro: A wind or solar producer has to fix tomorrow's bid today. This project forecasts a range of outcomes for every hour, corrects its probabilities, and bids the point that balances the cost of producing too much against the cost of producing too little. The approach was then tested once, on data the models had never seen, to find out whether it lowers the imbalance cost.
+
+[BUTTON #/problem] Read the story
+
+[BUTTON-OUTLINE #/results] See the results
 
 > Retrospective analysis of historical data. Not a trading system or investment advice.
 
-## Key insights
+## Key numbers, 2026 test
 
-[CARD] {primary.reduction_2026} lower imbalance cost for wind in the 2026 test, using our bidding rule instead of the point-forecast bid. Reading: {primary.verdict_2026}.
+[CARD wind] {primary.reduction_2026} lower imbalance cost for wind in the 2026 test, using our bidding rule instead of the point-forecast bid. Reading: {primary.verdict_2026}.
 
-[CARD] {weather_wind.reduction_2026} lower wind cost when weather forecasts are added to the model. Reading: {weather_wind.verdict_2026}.
+[CARD wind] {weather_wind.reduction_2026} lower wind cost when weather forecasts are added to the model. Reading: {weather_wind.verdict_2026}.
 
-[CARD] Calibrating the solar forecasts raised the 2026 solar cost by {solar_cal.cost_increase_2026}. Reading: {solar_cal.verdict_2026}.
+[CARD solar] Calibrating the solar forecasts raised the 2026 solar cost by {solar_cal.cost_increase_2026}. Reading: {solar_cal.verdict_2026}.
+
+## How it works
+
+[STEP] Forecast a range
+For every hour of tomorrow, the models give 19 quantiles, from 5% to 95%, using weather forecasts available at bidding time.
+
+[STEP] Make the probabilities honest
+Conformal calibration shifts each quantile so that, for example, an 80% range really contains about 80% of outcomes.
+
+[STEP] Bid the right quantile
+The bid is the quantile τ̂ set by recent surplus and shortfall costs, not the middle of the forecast.
+
+## Featured charts
+
+[FEATURED results comparisons] Five key results with 95% intervals
+The pre-registered comparisons of the 2026 test, each with its interval and reading.
+
+[FEATURED problem worked_hour] The rule in one hour
+How τ̂ turns the forecast of one hour into a bid, and what that bid cost.
+
+[FEATURED forecasts reliability_wind] Are the wind forecast probabilities right?
+How often the outcome fell below each forecast quantile, before and after calibration.
+
+[FEATURED results what-did-not-work-solar] What did not work: solar
+Why the solar case did not follow the wind result, and what the post-hoc diagnostics show.
+
+=== problem | The problem
+
+Intro: Why a single best guess is not enough when tomorrow's bid has to be fixed today, and which bid the costs call for.
 
 ## 1. The problem: a bid made a day too early
 
@@ -30,12 +71,17 @@ Title: The rule in one hour: {we.hour} (wind)
 
 [TAKEAWAY] On {we.datetime}, τ̂ = {we.tau_hat}, so the rule bid {we.bid_tau} MWh instead of the point-forecast bid of {we.bid_point} MWh. Generation came in at {we.realized} MWh, and in this hour the rule cost {we.diff_vs_point} TL more. One hour is only an illustration; the rule aims at a lower cost over many hours.
 
+=== forecasts | Forecasts
+
+Intro: How the models forecast a range for every hour of tomorrow, and how the probabilities of that range were checked and corrected.
+
 ## 3. The forecasts: 19 quantiles for every hour
 
 At 10:00 on the day before delivery, the models forecast 19 quantiles, from the 5% to the 95% level, for each hour of the next day. Simple baselines (persistence, seasonal naive and climatology) are compared with linear quantile regression and LightGBM, each without weather inputs (track A) and with ECMWF weather forecasts from Open-Meteo (track B). Generation is scaled by a rolling estimate of capacity, so the growth of the fleet does not dominate the models. All settings were chosen on 2025 data; 2026 was kept aside for a single final test.
 
 [CHART: pinball loss by method, wind, 2025 validation and 2026 test]
 Title: Forecast error by method (wind)
+Solar title: Forecast error by method (solar)
 
 [TAKEAWAY] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_wind_2026} MWh, {pinball.lgbm_b_vs_best_baseline_2026} lower than the best wind baseline.
 
@@ -45,8 +91,13 @@ A forecast range is only useful if its probabilities are right: an 80% range sho
 
 [CHART: reliability, LightGBM B, wind, uncalibrated vs calibrated, 2025 dashed / 2026 solid]
 Title: Are the wind forecast probabilities right?
+Solar title: Are the solar forecast probabilities right?
 
 [TAKEAWAY] In 2026, the 80% range of the wind model covered {cov.wind_uncal_2026} of hours before calibration and {cov.wind_cal_2026} after (target 80%). For solar it went from {cov.solar_uncal_2026} to {cov.solar_cal_2026}.
+
+=== results | Results
+
+Intro: What the single test on the 2026 data showed: the pre-registered results, where the saving came from, and what did not work.
 
 ## 5. The test: did the rule save money?
 
@@ -63,6 +114,7 @@ The total cost can be split into two steps: moving the bid from the median to τ
 
 [CHART: total cost of the five bids, LightGBM B, wind, 2025 pale / 2026 solid]
 Title: Total imbalance cost of the five bids (wind)
+Solar title: Total imbalance cost of the five bids (solar)
 
 [TAKEAWAY] {decomposition.wind_2026}
 
@@ -74,6 +126,32 @@ For solar the picture is different. In 2026, calibration raised the cost instead
 Title: Are the solar forecast probabilities right?
 
 [TAKEAWAY] {decomposition.solar_2026} Hours with a price of at most 1 TL/MWh: {posthoc.zero_hours_2025} in 2025 and {posthoc.zero_hours_2026} in 2026 (post-hoc).
+
+=== data | Data
+
+Intro: Every chart on this site, with the numbers behind it. Each chart has a table, its source files and a CSV download.
+
+## Charts
+
+[CHART INDEX]
+
+## Data files
+
+The files under `reports/` that the charts and numbers of this site are read from.
+
+[DATA FILES]
+
+=== about | About
+
+Intro: Who made this project, what it cannot show, and how every number on this site can be checked.
+
+## About this project
+
+This site summarises a Multidisciplinary Design Project in the Department of Mathematical Engineering at Yıldız Technical University (Fall 2026–2027). The research question is whether calibrated probabilistic prediction intervals reduce the imbalance cost of day-ahead bids compared with a single point forecast. The main case is hourly wind generation in Türkiye; the second case is solar generation in daylight hours.
+
+## People
+
+Author: Furkan Kumru (25058604). Advisor: Doç. Dr. Melih Çınar.
 
 ## 8. Limitations
 
@@ -98,3 +176,22 @@ The interactive dashboard lets you pick any hour of 2025 and see the forecast, t
 ## Cite this work
 
 Kumru, F. (2026). Probabilistic Forecasting of Wind and Solar Generation in Türkiye and the Decision Value of Prediction Intervals. Multidisciplinary Design Project, Department of Mathematical Engineering, Yıldız Technical University.
+
+=== footer
+
+## Project
+
+- Furkan Kumru (25058604)
+- Advisor: Doç. Dr. Melih Çınar
+- Multidisciplinary Design Project, Department of Mathematical Engineering, Yıldız Technical University, Fall 2026–2027
+
+## Data
+
+- Generation, day-ahead prices and imbalance prices: EPİAŞ Transparency Platform.
+- Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Every chart with its numbers: [Data](#/data).
+
+## Note
+
+- Retrospective course-project analysis. Not a trading system or investment advice.
+- Code version {git.commit}. Built from the files under `reports/` by `python -m src.site.build_site`; it works offline.

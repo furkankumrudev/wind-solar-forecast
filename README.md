@@ -73,13 +73,13 @@ Read-only: the dashboard reads only files under `reports/` (and the git HEAD for
 
 ## Project site
 
-A static, single-file version of the main results for the CD (D-56, prototype; it may be replaced by a Streamlit story page): `reports/site/index.html`. Open it by double click in a browser; it works offline and loads nothing from outside the file (styles, the charts as SVG and the data of each chart as CSV are embedded). Rebuild it from the repository root:
+A static, single-file version of the main results for the CD (D-56, D-57; it may be replaced by a Streamlit story page): `reports/site/index.html`. Open it by double click in a browser; it works offline and loads nothing from outside the file (styles, the charts as SVG and the data of each chart as CSV are embedded). It has six pages, shown one at a time by a small inline script from the address: `#/home`, `#/problem`, `#/forecasts`, `#/results`, `#/data` (every chart with its table, sources and CSV, and the list of files read) and `#/about`. Rebuild it from the repository root:
 
 ```
 python -m src.site.build_site
 ```
 
-The text, including the chart titles, is `src/site/content.md`. Every result number in it is a placeholder read from a CSV under `reports/`; `src/site/placeholders.py` gives the file, row and column of each (`python -m src.site.placeholders` prints the table). The charts are the dashboard charts of `src/app/dashboard_charts.py`, rendered to SVG with `vl-convert-python`. Each chart has the tabs Chart, Table, Sources and Download CSV and a one-sentence takeaway built from the saved files. Like the dashboard, the builder trains no model and computes nothing for 2026; two builds from the same commit give the same file (`tests/test_site.py`).
+The text, including the chart titles, is `src/site/content.md`. Every result number in it is a placeholder read from a CSV under `reports/`; `src/site/placeholders.py` gives the file, row and column of each (`python -m src.site.placeholders` prints the table). The charts are the dashboard charts of `src/app/dashboard_charts.py`, rendered to SVG with `vl-convert-python`. Each chart has the tabs Chart, Table, Sources and Download CSV and a one-sentence takeaway built from the saved files. Like the dashboard, the builder trains no model and computes nothing for 2026; two builds from the same commit give the same file (`tests/test_site.py`). With Edge or Chrome installed, the tests also open the page headless at 375 and 1280 px (no page wider than the window, the menu folds on narrow screens); `python -m tests.site_probe reports/site/index.html 375 OUT_DIR` prints the same check and saves a screenshot of every page.
 
 ## Layout
 
