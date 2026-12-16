@@ -105,6 +105,7 @@ EXPECTED = {
     "weather_wind.verdict_2026": reading,
     "solar_cal.cost_increase_2026": lambda r: pct(-float(r["reduction"])),
     "solar_cal.verdict_2026": reading,
+    "solar_cal.cost_change_2026": lambda r: signed(-float(r["reduction"])),
     "we.datetime": lambda r: (f"{day(datetime.fromisoformat(r['value']))} at "
                               f"{datetime.fromisoformat(r['value']):%H:%M} (Türkiye time)"),
     "we.hour": lambda r: (f"{day(datetime.fromisoformat(r['value']))}, "
@@ -118,6 +119,9 @@ EXPECTED = {
     "pinball.lgbm_b_vs_best_baseline_2026": lambda r: pct(best_baseline_reduction(r)),
     "pinball.lgbm_b_solar_2026": lambda r: f"{float(r['value']):,.1f}",
     "pinball.lgbm_b_vs_best_baseline_solar_2026": lambda r: pct(best_baseline_reduction(r)),
+    "pinball.uncal_lower_solar_2026": lambda r: (
+        f"; in 2026 the uncalibrated version was lower still ({float(r['uncal']):,.1f} MWh)"
+        if float(r["uncal"]) < float(r["cal"]) else ""),
     "cov.wind_uncal_2026": lambda r: pct(float(r["value"]), 1),
     "cov.wind_cal_2026": lambda r: pct(float(r["value"]), 1),
     "cov.solar_uncal_2026": lambda r: pct(float(r["value"]), 1),
@@ -185,6 +189,19 @@ def test_decomposition_is_the_dashboard_sentence_with_the_cells(case: str) -> No
     assert text == sentence
     for part in parts:
         assert part in text, (case, part)
+
+
+def test_uncalibrated_clause_follows_the_direction_of_the_csv() -> None:
+    """The clause is written only when the uncalibrated pinball loss is the lower one."""
+    render = ph.PLACEHOLDERS["pinball.uncal_lower_solar_2026"].render
+    assert render({"cal": 609.7, "uncal": 543.2}, ROOT) == (
+        "; in 2026 the uncalibrated version was lower still (543.2 MWh)")
+    assert render({"cal": 543.2, "uncal": 609.7}, ROOT) == ""
+    assert render({"cal": 543.2, "uncal": 543.2}, ROOT) == ""
+    r = raw("pinball.uncal_lower_solar_2026")
+    assert r["cal"] == raw("pinball.lgbm_b_solar_2026")["value"]  # the loss of the sentence
+    shown = ph.resolve("pinball.uncal_lower_solar_2026")
+    assert (shown != "") == (float(r["uncal"]) < float(r["cal"]))
 
 
 def test_git_commit_placeholder() -> None:
@@ -368,6 +385,50 @@ def test_takeaways_are_the_content_with_the_saved_values(page: str) -> None:
     lines = re.findall(r"^\[TAKEAWAY(?: SOLAR)?\] (.+)$", CONTENT_TEXT, flags=re.MULTILINE)
     expected = [bs.PLACEHOLDER.sub(lambda m: values[m.group(1)], line) for line in lines]
     assert takeaways(page) == expected
+
+
+def sentences(text: str) -> list[str]:
+    return re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+
+
+def test_no_takeaway_is_shown_twice(page: str) -> None:
+    """No sentence is in two takeaway boxes of a page (Results: the solar decomposition
+    sentence only under the switch of section 6, not again in 7), and in the whole site no box
+    repeats another or holds the solar decomposition sentence but the one of section 6."""
+    for route in ROUTES:  # defined below, read at run time
+        seen: dict[str, int] = {}
+        for i, text in enumerate(takeaways(page_section(page, route))):
+            for s in sentences(text):
+                assert seen.setdefault(s, i) == i, (route, s)
+    texts = takeaways(page)
+    assert len(texts) == len(set(texts))
+    solar = ph.resolve("decomposition.solar_2026")
+    assert sum(solar in t for t in texts) == 1
+    assert re.search(r'<div class="takeaway" id="tk-totals_solar" data-case="solar">'
+                     r'<span class="takeaway-label">Takeaway</span><p>In the 2026 '
+                     r'pre-registered test \(LightGBM B, solar\)', page)
+
+
+def test_solar_section_takeaway_is_built_from_the_csvs(page: str) -> None:
+    """Section 7: the calibration step of the solar cost, the solar coverage before and after
+    calibration and the near-zero price hours, formatted here from the raw cells."""
+    change = float(raw("solar_cal.cost_change_2026")["reduction"])
+    expected = (f"Calibration changed the 2026 solar cost by {signed(-change)} "
+                f"({reading(raw('solar_cal.verdict_2026'))}), and the 80% range of the solar "
+                f"model covered {pct(float(raw('cov.solar_cal_2026')['value']), 1)} of hours "
+                f"after calibration against {pct(float(raw('cov.solar_uncal_2026')['value']), 1)}"
+                f" before. Hours with a price of at most 1 TL/MWh: "
+                f"{int(raw('posthoc.zero_hours_2025')['value']):,} in 2025 and "
+                f"{int(raw('posthoc.zero_hours_2026')['value']):,} in 2026 (post-hoc).")
+    box = re.search(r'<div class="takeaway" id="tk-reliability_solar_2">.*?<p>(.*?)</p></div>',
+                    page, flags=re.DOTALL)
+    assert box and "tk-reliability_solar_2" in page_section(page, "results")
+    assert plain(box.group(1)) == expected
+    # the same step and reading as in the decomposition sentence of section 6
+    sentence, _ = decomposition_expected("solar")
+    d = raw("decomposition.solar_2026")
+    assert float(d["calibration"]) == change
+    assert f"then changed it by {signed(-change)} ({reading(d, 'calibration_')})" in sentence
 
 
 def test_cards_show_the_saved_values(page: str) -> None:

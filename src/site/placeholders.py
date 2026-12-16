@@ -232,6 +232,15 @@ def lgbm_vs_best_baseline(v: dict[str, Any], _root: Path) -> str:
     return reduction(red)
 
 
+def uncal_lower_clause(v: dict[str, Any], _root: Path) -> str:
+    """A clause for the end of the pinball takeaway when the uncalibrated quantiles had the
+    lower pinball loss; nothing (the clause is left out) when they did not."""
+    if v["uncal"] < v["cal"]:
+        return (f"; in {TEST_YEAR} the uncalibrated version was lower still "
+                f"({mwh(v['uncal'])} MWh)")
+    return ""
+
+
 def pinball_vs_baselines(case: str) -> dict[str, Cell]:
     y = TEST_YEAR
     return {"lgbm": quality(case, LGBM_B, f"pinball_mwh_{y}"),
@@ -270,6 +279,11 @@ def _placeholders() -> dict[str, Placeholder]:
                     cost_increase, "minus the reduction, 2 decimals; reduction must be negative"),
         Placeholder("solar_cal.verdict_2026", verdict_cells("solar_calibration"), verdict,
                     "reading with 1-day blocks, ', fragile' if fragile"),
+        Placeholder("solar_cal.cost_change_2026",
+                    {"reduction": comparison("solar_calibration", f"reduction_{y}")},
+                    lambda v, _root: story.signed(-v["reduction"]),
+                    "cost change = −reduction, signed, 2 decimals (+: cost rose), as in the "
+                    "decomposition sentence"),
         Placeholder("we.datetime", {"value": worked("tau_hat", "hour")}, one(hour_text),
                     "hour of the worked example, Türkiye time"),
         Placeholder("we.hour", {"value": worked("tau_hat", "hour")}, one(hour_title),
@@ -299,6 +313,12 @@ def _placeholders() -> dict[str, Placeholder]:
                     lgbm_vs_best_baseline,
                     "1 − lgbm / (lowest of the four solar baselines), 2 decimals; must be "
                     "positive"),
+        Placeholder("pinball.uncal_lower_solar_2026",
+                    {"cal": quality("solar", LGBM_B, f"pinball_mwh_{y}"),
+                     "uncal": quality("solar", "lightgbm_B_uncal", f"pinball_mwh_{y}")},
+                    uncal_lower_clause,
+                    "'; in 2026 the uncalibrated version was lower still (uncal MWh, 1 "
+                    "decimal)' if uncal < cal, else empty"),
         Placeholder("cov.wind_uncal_2026",
                     {"value": quality("wind", "lightgbm_B_uncal", f"coverage_80_{y}")},
                     one(coverage), "1 decimal"),

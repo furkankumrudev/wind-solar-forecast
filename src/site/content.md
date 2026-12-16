@@ -85,7 +85,7 @@ Solar title: Forecast error by method (solar)
 
 [TAKEAWAY] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_wind_2026} MWh, {pinball.lgbm_b_vs_best_baseline_2026} lower than the best wind baseline.
 
-[TAKEAWAY SOLAR] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_solar_2026} MWh, {pinball.lgbm_b_vs_best_baseline_solar_2026} lower than the best solar baseline.
+[TAKEAWAY SOLAR] In 2026, LightGBM with weather forecasts had a pinball loss of {pinball.lgbm_b_solar_2026} MWh, {pinball.lgbm_b_vs_best_baseline_solar_2026} lower than the best solar baseline{pinball.uncal_lower_solar_2026}.
 
 ## 4. Calibration: making the probabilities honest
 
@@ -129,7 +129,7 @@ For solar the picture is different. In 2026, calibration raised the cost instead
 [CHART: reliability, LightGBM B, solar, uncalibrated vs calibrated]
 Title: Are the solar forecast probabilities right?
 
-[TAKEAWAY] {decomposition.solar_2026} Hours with a price of at most 1 TL/MWh: {posthoc.zero_hours_2025} in 2025 and {posthoc.zero_hours_2026} in 2026 (post-hoc).
+[TAKEAWAY] Calibration changed the 2026 solar cost by {solar_cal.cost_change_2026} ({solar_cal.verdict_2026}), and the 80% range of the solar model covered {cov.solar_cal_2026} of hours after calibration against {cov.solar_uncal_2026} before. Hours with a price of at most 1 TL/MWh: {posthoc.zero_hours_2025} in 2025 and {posthoc.zero_hours_2026} in 2026 (post-hoc).
 
 === data | Data
 
