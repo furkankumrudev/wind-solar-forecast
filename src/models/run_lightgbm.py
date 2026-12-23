@@ -113,8 +113,6 @@ def run_case(table: pd.DataFrame, base: dict[str, object], case: str) -> dict[st
             "summary": pd.DataFrame([f["summary"] for f in fits.values()])}
 
 
-# ---------------------------------------------------------------- figures
-
 METHODS = [*rb.BASELINES, "linear_qr_A", "linear_qr_B", "lightgbm_A", "lightgbm_B"]
 
 
@@ -150,9 +148,6 @@ def reliability_plot(r: pd.DataFrame) -> None:
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, fontsize=8, ncol=4, loc="lower center")
     eda.save(fig, "reliability.png", OUT_DIR, rect=(0, 0.07, 1, 1))
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

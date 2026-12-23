@@ -28,9 +28,6 @@ from src.models import baselines as bl
 BUFFER_DAYS = 7
 
 
-# ---------------------------------------------------------------- blocked cross-prediction
-
-
 def monthly_blocks(index: pd.DatetimeIndex, months: int = 1
                    ) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
     """[start, end) of every calendar block of `months` months (1: months, 3: quarters) that
@@ -56,9 +53,6 @@ def block_folds(train_index: pd.DatetimeIndex, buffer_days: int = BUFFER_DAYS, m
                 ) -> Iterator[tuple[pd.Timestamp, pd.Timestamp, np.ndarray]]:
     for start, end in monthly_blocks(train_index, months):
         yield start, end, block_training_mask(train_index, start, end, buffer_days)
-
-
-# ---------------------------------------------------------------- windows
 
 
 def window_end(days: pd.DatetimeIndex, case: str) -> pd.DatetimeIndex:

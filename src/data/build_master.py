@@ -149,9 +149,6 @@ def feature_candidates(columns: list[str]) -> list[str]:
     return [c for c in columns if column_role(c) == "observed"]
 
 
-# ---------------------------------------------------------------- loading
-
-
 def usable_months(service: str, log_path: Path, raw_dir: Path) -> list[str]:
     """Months whose file may be used: latest status valid, or invalid with only missing rows."""
     log = pd.read_csv(log_path, dtype={"month": str})
@@ -181,9 +178,6 @@ def load_service(service: str, raw_dir: Path = DEFAULT_OUT_DIR,
     if data.index.duplicated().any():
         raise ValueError(f"{service}: duplicated timestamps")
     return data
-
-
-# ---------------------------------------------------------------- building
 
 
 def build(sources: dict[str, pd.DataFrame]) -> pd.DataFrame:

@@ -58,9 +58,6 @@ SMALL_WINDOW = 20  # reported only: share of hours with fewer residuals than thi
 LABELS = {"A": "A long", "B": "B"}
 
 
-# ---------------------------------------------------------------- out-of-sample forecasts
-
-
 def fit_model(family: str, train: pd.DataFrame, case: str, track: str,
               max_iter: int = qr.MAX_ITER) -> tuple[object, dict[str, object]]:
     """A fitted model of the family and its solver summary: whether every level converged,
@@ -151,9 +148,6 @@ def out_of_sample_raw(table: pd.DataFrame, case: str, track: str, train_end: pd.
     return pd.concat(parts).sort_index(), pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- evaluation
-
-
 def scores(y: pd.Series, cy: pd.Series, q_norm: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
     q = q_norm.mul(cy, axis=0)
     r = rel.reliability(y, q)
@@ -206,9 +200,6 @@ def save_forecasts(fc: dict[tuple, pd.DataFrame], ctx: dict[str, pd.Series], rec
         out.to_parquet(FORECAST_DIR / f"{family}_{r['case']}_{r['track']}.parquet")
 
 
-# ---------------------------------------------------------------- one case
-
-
 def run_case(table: pd.DataFrame, base: dict[str, object], case: str, family: str = "linear",
              block_months: int = 1
              ) -> tuple[dict[str, pd.DataFrame], dict[tuple, pd.DataFrame], tuple]:
@@ -249,9 +240,6 @@ def run_case(table: pd.DataFrame, base: dict[str, object], case: str, family: st
     info = pd.concat([i for _, i in oos.values()], ignore_index=True)
     return ({"metrics": pd.DataFrame(metric_rows), "reliability": pd.concat(rel_rows),
              "monthly": pd.concat(month_rows), "crossfit_info": info}, kept, (y, cy))
-
-
-# ---------------------------------------------------------------- figures
 
 
 CURVES = ["uncalibrated", "calibrated, cross-fit (chosen window)",
@@ -324,9 +312,6 @@ def monthly_plot(mo: pd.DataFrame, rec: pd.DataFrame, out_dir: Path = OUT_DIR,
                  "(dashed: nominal)", color=eda.INK,
                  x=0.01, ha="left", fontsize=12)
     eda.save(fig, "monthly_coverage.png", out_dir, rect=(0, 0.04, 1, 1))
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

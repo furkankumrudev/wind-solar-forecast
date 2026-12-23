@@ -64,9 +64,6 @@ WEATHER_VARS = {
 TARGET_COLUMNS = ["target_mwh", "capacity_target", "target_norm", "evaluate", "weather_missing"]
 
 
-# ---------------------------------------------------------------- registry
-
-
 def _lag_specs(source: str) -> dict[str, list[Feature]]:
     out = {f"lag_obs_h{k}": [Feature(f"lag_obs_h{k}", "lag", source, "last_observed",
                                      hours_back=k)] for k in OBS_HOURS_BACK}
@@ -110,9 +107,6 @@ def weather_columns(case: str) -> list[str]:
 def track_a_columns(case: str) -> list[str]:
     return [c for c, specs in column_sources(case).items()
             if specs[0].kind != "weather" and c != "horizon"]
-
-
-# ---------------------------------------------------------------- pieces
 
 
 def delivery_index(first: str = FIRST_DAY, last: str = LAST_DAY
@@ -181,9 +175,6 @@ def weather_features(runs: pd.DataFrame, case: str, hours: pd.DatetimeIndex) -> 
         if var == "wind_speed_100m":
             out[f"{var}_mean_cubed"] = wide.mean(axis=1, skipna=False) ** 3
     return pd.DataFrame(out, index=hours)
-
-
-# ---------------------------------------------------------------- table
 
 
 def build(master: pd.DataFrame, case: str, runs: pd.DataFrame, gap_days: set[str],

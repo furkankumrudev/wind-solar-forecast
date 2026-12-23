@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -39,6 +40,14 @@ def no_sleep(_: float) -> None:
     pass
 
 
+def fetch_month(get: Callable[[str], Response], kind: str, month: str,
+                tmp_path: Path) -> fw.MonthResult:
+    """One month with every output in `tmp_path`, also the known gaps: their default file is
+    the committed reports/data_audit/weather_known_gaps.csv."""
+    return fw.fetch_month(get, kind, month, tmp_path, 0.0, no_sleep, budget_left=10_000,
+                          gaps_path=tmp_path / "gaps.csv")
+
+
 def test_run_times_and_delivery_window() -> None:
     day = pd.Timestamp("2025-03-10")
     assert fw.run_time(day, "d2_12z") == pd.Timestamp("2025-03-08 12:00", tz="UTC")
@@ -58,8 +67,7 @@ def test_request_url_parameters() -> None:
 
 def test_fetch_month_complete(tmp_path: Path) -> None:
     calls: list[str] = []
-    r = fw.fetch_month(fake_get_factory(calls=calls), "d2_12z", "2025-02", tmp_path, 0.0,
-                       no_sleep, budget_left=10_000)
+    r = fetch_month(fake_get_factory(calls=calls), "d2_12z", "2025-02", tmp_path)
     assert r.status == "ok" and r.requests == 28 and len(calls) == 28
     assert r.weighted_calls == 28 * len(fw.LOCATIONS)
     assert r.missing_day_locations == 0
@@ -68,7 +76,7 @@ def test_fetch_month_complete(tmp_path: Path) -> None:
 
 def test_fetch_month_records_missing_days(tmp_path: Path) -> None:
     get = fake_get_factory(fail_runs={"2025-02-08T12:00"})  # run for delivery day 2025-02-10
-    r = fw.fetch_month(get, "d2_12z", "2025-02", tmp_path, 0.0, no_sleep, budget_left=10_000)
+    r = fetch_month(get, "d2_12z", "2025-02", tmp_path)
     assert r.status == "incomplete"
     assert r.missing_day_locations == len(fw.LOCATIONS)
     assert "2025-02-10/canakkale" in r.missing and "HTTP 400" in r.error
@@ -83,10 +91,9 @@ def test_nan_values_count_as_missing() -> None:
 
 
 def test_resume_skips_valid_month(tmp_path: Path) -> None:
-    fw.fetch_month(fake_get_factory(), "d1_00z", "2025-02", tmp_path, 0.0, no_sleep, 10_000)
+    fetch_month(fake_get_factory(), "d1_00z", "2025-02", tmp_path)
     calls: list[str] = []
-    r = fw.fetch_month(fake_get_factory(calls=calls), "d1_00z", "2025-02", tmp_path, 0.0,
-                       no_sleep, 10_000)
+    r = fetch_month(fake_get_factory(calls=calls), "d1_00z", "2025-02", tmp_path)
     assert r.status == "skipped_valid" and calls == []
 
 
@@ -110,7 +117,7 @@ def test_plan_counts() -> None:
 
 
 def test_pilot_delivery_table_lead_hours_and_local_hours(tmp_path: Path) -> None:
-    fw.fetch_month(fake_get_factory(), "d2_12z", "2025-02", tmp_path, 0.0, no_sleep, 10_000)
+    fetch_month(fake_get_factory(), "d2_12z", "2025-02", tmp_path)
     df = pd.read_csv(fw.raw_path(tmp_path, "d2_12z", "2025-02"))
     table = wp.delivery_table(df, "d2_12z", "2025-02")
     assert (table["lead_hours"].min(), table["lead_hours"].max()) == (33, 56)
@@ -121,13 +128,9 @@ def test_pilot_delivery_table_lead_hours_and_local_hours(tmp_path: Path) -> None
     assert check["date offset"] == "+0300"
 
 
-# ---------------------------------------------------------------- archive start, status, verify
-
-
 def test_days_before_archive_start_are_not_requested(tmp_path: Path) -> None:
     calls: list[str] = []
-    r = fw.fetch_month(fake_get_factory(calls=calls), "d2_12z", "2024-03", tmp_path, 0.0,
-                       no_sleep, budget_left=10_000)
+    r = fetch_month(fake_get_factory(calls=calls), "d2_12z", "2024-03", tmp_path)
     # D-2 12 UTC runs exist from 2024-03-14 12:00, so delivery days 1..15 are expected missing.
     assert r.expected_missing_days == 15 and len(calls) == 31 - 15
     assert r.status == "ok" and r.missing_day_locations == 0

@@ -79,9 +79,6 @@ class FetchResult:
     error: str
 
 
-# ---------------------------------------------------------------- months and expectations
-
-
 def month_range(start: str, end: str) -> list[str]:
     """Inclusive list of months 'YYYY-MM' from start to end."""
     periods = pd.period_range(pd.Period(start, "M"), pd.Period(end, "M"), freq="M")
@@ -112,9 +109,6 @@ def month_dates(month: str) -> tuple[str, str]:
 
 def raw_path(out_dir: Path, service: str, month: str) -> Path:
     return out_dir / f"{service}_{month}.csv"
-
-
-# ---------------------------------------------------------------- validation
 
 
 def validate_hourly(df: pd.DataFrame | None, month: str) -> list[str]:
@@ -179,9 +173,6 @@ def is_valid_file(path: Path, month: str) -> tuple[bool, int]:
     return not validate_hourly(df, month), len(df)
 
 
-# ---------------------------------------------------------------- error scrubbing
-
-
 def scrub(message: str, max_len: int = 300) -> str:
     """Remove credentials and tickets from an error message and shorten it."""
     secrets = [os.environ.get("EPTR_USERNAME"), os.environ.get("EPTR_PASSWORD")]
@@ -192,9 +183,6 @@ def scrub(message: str, max_len: int = 300) -> str:
     message = re.sub(r"(?i)(password|passwd|pwd|username|tgt)\s*[=:]\s*\S+", r"\1=***", message)
     message = " ".join(message.split())
     return message[:max_len]
-
-
-# ---------------------------------------------------------------- fetching
 
 
 def fetch_month(

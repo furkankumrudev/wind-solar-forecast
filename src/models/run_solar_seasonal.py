@@ -166,9 +166,6 @@ def choose(m: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- decision
-
-
 def decision(kept: dict[tuple, dict], ctx: dict[str, tuple], rec: pd.DataFrame
              ) -> dict[str, pd.DataFrame]:
     p = sim.load_prices()
@@ -192,9 +189,6 @@ def decision(kept: dict[tuple, dict], ctx: dict[str, tuple], rec: pd.DataFrame
     return {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
 
 
-# ---------------------------------------------------------------- figure
-
-
 def residual_plot(months: pd.DataFrame) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.2), sharey=True)
     for ax, family in zip(axes, FAMILIES, strict=True):
@@ -215,9 +209,6 @@ def residual_plot(months: pd.DataFrame) -> None:
     fig.suptitle("Monthly median of out-of-sample solar residuals (2024: cross-prediction to "
                  "October, 2025: fixed model)", color=eda.INK, x=0.01, ha="left", fontsize=11)
     eda.save(fig, "residual_median_by_month.png", OUT_DIR, rect=(0, 0.07, 1, 1))
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

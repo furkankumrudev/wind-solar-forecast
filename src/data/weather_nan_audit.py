@@ -59,7 +59,7 @@ def load_runs(raw_dir: Path = fw.OUT_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:
     """All run-days and all delivery rows of the single-runs files."""
     days, delivered = [], []
     for kind in fw.KINDS:
-        for path in sorted(raw_dir.glob(f"single_runs_{kind}_*.csv")):
+        for path in fw.run_files(kind, raw_dir):
             month = path.stem.rsplit("_", 1)[-1]
             df = pd.read_csv(path)
             days.append(run_days(df, kind, month))

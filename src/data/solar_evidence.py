@@ -20,7 +20,6 @@ from src.data.build_master import OUT_PATH as MASTER_PATH
 OUT_DIR = Path("reports/data_audit/solar")
 SWITCH = "2025-03"  # month from which kgup solar looked like uevm (DATA_NOTES section 8.3)
 SERIES = {"sun_rt": "rt-gen", "sun_uevm": "uevm", "kgup_sun": "kgup"}
-# Default categorical slots 1 to 3 (dataviz reference palette, light mode).
 COLORS = {"sun_rt": "#2a78d6", "sun_uevm": "#eb6834", "kgup_sun": "#1baf7a"}
 
 

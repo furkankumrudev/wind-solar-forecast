@@ -61,9 +61,6 @@ BOOTSTRAP = 1000
 SEED = 20251125
 
 
-# ---------------------------------------------------------------- inputs
-
-
 def load_prices(start: pd.Timestamp = PRICE_START, end: pd.Timestamp = TEST_START
                 ) -> pd.DataFrame:
     """Prices and unit costs in [start, end). Default: 2026 is not read (D-38)."""
@@ -92,9 +89,6 @@ def load_forecasts(family: str, case: str, track: str
     meta = {"window_days": int(f["cal_window_days"].iloc[0]),
             "pool_hours": int(f["cal_pool_hours"].iloc[0])}
     return f["y_mwh"], q["uncal"], q["cal"], meta
-
-
-# ---------------------------------------------------------------- one model
 
 
 def simulate(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat: pd.Series
@@ -229,9 +223,6 @@ def price_counts(h: pd.DataFrame, p: pd.DataFrame) -> dict[str, int]:
     return out
 
 
-# ---------------------------------------------------------------- figures
-
-
 def reduction_plot(b: pd.DataFrame) -> None:
     arms = [a for a in ARMS if a != REFERENCE]
     fig, axes = plt.subplots(len(FAMILIES), len(CASE_TRACKS), figsize=(16, 7), sharex=True)
@@ -326,9 +317,6 @@ def tau_plot(h: dict[str, pd.DataFrame]) -> None:
     fig.suptitle("Cost ratio tau, validation 2025 (dashed: end levels 0.05 and 0.95)",
                  color=eda.INK, x=0.01, ha="left", fontsize=11)
     eda.save(fig, "tau_distribution.png", OUT_DIR)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

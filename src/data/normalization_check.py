@@ -114,9 +114,6 @@ def window_full_share(index: pd.DatetimeIndex) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- figures
-
-
 def profile_panels(profiles: dict[str, pd.DataFrame], title: str, unit: str, name: str) -> None:
     fig, axes = plt.subplots(1, 4, figsize=(13, 4.2))
     for ax, (cand, p) in zip(axes, profiles.items(), strict=True):
@@ -149,9 +146,6 @@ def ramp_panels(table: pd.DataFrame, name: str) -> None:
     fig.suptitle("Hours with a large change from the previous hour, by year (2026: Jan to Sep)",
                  color=eda.INK, x=0.01, ha="left", fontsize=11)
     eda.save(fig, name, OUT_DIR)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

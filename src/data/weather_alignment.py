@@ -57,7 +57,7 @@ def load_runs(raw_dir: Path, kind: str, gaps: pd.DataFrame,
     """All rows of the single-runs files of `kind` without the known gap days.
     Adds tz-aware `t` (UTC), `run` (UTC) and `delivery_day` ('YYYY-MM-DD').
     With `until` ('YYYY-MM'), files of later delivery months are not read."""
-    paths = sorted(raw_dir.glob(f"single_runs_{kind}_*.csv"))
+    paths = fw.run_files(kind, raw_dir)
     if until is not None:
         paths = [p for p in paths if p.stem.rsplit("_", 1)[-1] <= until]
     frames = [pd.read_csv(p) for p in paths]

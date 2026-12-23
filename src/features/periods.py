@@ -31,7 +31,7 @@ TARGET_END = {"wind_rt": "2026-09-30", "sun_uevm": "2026-08-31"}
 def first_weather_day(raw_dir: Path = fw.OUT_DIR, kind: str = MAIN_RUN) -> pd.Timestamp:
     """First delivery day covered by the downloaded runs of `kind`."""
     first = min(pd.read_csv(p, usecols=["run_utc"])["run_utc"].min()
-                for p in raw_dir.glob(f"single_runs_{kind}_*.csv"))
+                for p in fw.run_files(kind, raw_dir))
     days_before, _ = fw.KINDS[kind]
     return pd.Timestamp(first).normalize() + pd.Timedelta(days=days_before)
 

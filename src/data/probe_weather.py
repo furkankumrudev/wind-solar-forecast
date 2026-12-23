@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -63,7 +63,6 @@ class Response:
     body: Any
     seconds: float
     error: str = ""
-    extra: dict[str, Any] = field(default_factory=dict)
 
 
 def coords(names: list[str]) -> dict[str, str]:

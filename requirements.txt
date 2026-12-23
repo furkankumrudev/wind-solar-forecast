@@ -1,10 +1,17 @@
-eptr2
-pandas
-numpy
-python-dotenv
-pyarrow
-matplotlib
-lightgbm
+# Fixed versions: those of the saved results (Python 3.13). The lines with a condition name
+# the version that exists for older or newer Python versions.
+eptr2==1.3.9
+pandas==3.0.6
+numpy==2.5.3; python_version >= "3.12"
+numpy==2.4.6; python_version < "3.12"
+scipy==1.18.1; python_version >= "3.12"
+scipy==1.17.1; python_version < "3.12"
+python-dotenv==1.2.4
+pyarrow==25.0.1; python_version < "3.15"
+pyarrow==26.0.1; python_version >= "3.15"
+matplotlib==3.11.2
+lightgbm==4.7.0
+altair==6.4.0
 streamlit==1.68.0
 vl-convert-python==1.9.0.post1
 fonttools==4.66.1

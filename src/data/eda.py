@@ -36,7 +36,7 @@ NORMALIZERS = {
     "d_max_all_time": (None, None),
 }
 
-# Reference palette of the dataviz skill (light mode), validated with validate_palette.js.
+# Chart colors for a light background.
 SURFACE, INK, INK_2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
 BLUE_RAMP = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
@@ -44,9 +44,6 @@ ORDINAL_YEARS = ["#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#256abf", "#184f95
 DIVERGING = LinearSegmentedColormap.from_list(
     "blue_red", ["#2a78d6", "#f0efec", "#e34948"])
 SEQUENTIAL = LinearSegmentedColormap.from_list("blue", BLUE_RAMP)
-
-
-# ---------------------------------------------------------------- computations
 
 
 def series(master: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -164,9 +161,6 @@ def wind_by_status(master: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- figures
-
-
 def style(ax: plt.Axes, title: str, xlabel: str, ylabel: str) -> None:
     ax.set_facecolor(SURFACE)
     ax.set_title(title, color=INK, loc="left", fontsize=11)
@@ -262,9 +256,6 @@ def corr_plot(c: pd.DataFrame, title: str, name: str) -> None:
     ax.grid(False)
     fig.colorbar(im, ax=ax)
     save(fig, name)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

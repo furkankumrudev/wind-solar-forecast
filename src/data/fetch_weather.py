@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
+import os
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -104,9 +106,6 @@ class MonthResult:
     error: str
 
 
-# ---------------------------------------------------------------- time helpers
-
-
 def delivery_days(month: str) -> list[pd.Timestamp]:
     start = pd.Timestamp(f"{month}-01")
     return list(pd.date_range(start, start + pd.offsets.MonthEnd(0), freq="D"))
@@ -132,9 +131,6 @@ def delivery_window_utc(day: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
 
 def month_range(start: str, end: str) -> list[str]:
     return [str(p) for p in pd.period_range(start, end, freq="M")]
-
-
-# ---------------------------------------------------------------- requests and parsing
 
 
 def request_url(run: pd.Timestamp) -> str:
@@ -185,9 +181,6 @@ def missing_day_locations(df: pd.DataFrame, kind: str, month: str,
     return missing
 
 
-# ---------------------------------------------------------------- known gaps
-
-
 def load_known_gaps(path: Path = KNOWN_GAPS_PATH) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame(columns=GAP_FIELDS)
@@ -215,9 +208,6 @@ def save_known_gaps(rows: list[dict[str, Any]], path: Path = KNOWN_GAPS_PATH,
     out = out.sort_values(["kind", "delivery_day"], ignore_index=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(path, index=False)
-
-
-# ---------------------------------------------------------------- requests with retries
 
 
 @dataclass
@@ -267,11 +257,16 @@ def get_with_retry(get: Callable[[str], Response], url: str, max_attempts: int =
     return Outcome(None, "failed", error, max_attempts)
 
 
-# ---------------------------------------------------------------- fetching
-
-
 def raw_path(out_dir: Path, kind: str, month: str) -> Path:
     return out_dir / f"single_runs_{kind}_{month}.csv"
+
+
+def run_files(kind: str, raw_dir: Path = OUT_DIR) -> list[Path]:
+    """The downloaded files of `kind`, by delivery month."""
+    files = sorted(raw_dir.glob(f"single_runs_{kind}_*.csv"))
+    if not files:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(raw_dir))
+    return files
 
 
 def calls_today(log_path: Path) -> int:

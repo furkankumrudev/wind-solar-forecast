@@ -48,9 +48,6 @@ DIFFS = (("tau_cal", "tau_uncal"), ("tau_uncal", "median_uncal"), ("tau_cal", "m
 YEAR = {"validation": 2025, "test": 2026}
 
 
-# ---------------------------------------------------------------- (a) wind, tau
-
-
 def tau_relation(tau_hat: pd.Series, tau_real: pd.Series) -> dict[str, float]:
     side = np.sign(tau_hat - 0.5) == np.sign(tau_real - 0.5)
     return {"hours": len(tau_hat), "mean_tau_hat": tau_hat.mean(),
@@ -132,9 +129,6 @@ def wind_period(name: str) -> dict[str, list[pd.DataFrame]]:
     return out
 
 
-# ---------------------------------------------------------------- (b) solar, residuals
-
-
 def month_stats(r: pd.Series, prefix: str) -> pd.DataFrame:
     g = r.groupby(r.index.month)
     return pd.DataFrame({f"{prefix}_hours": g.size(), f"{prefix}_median": g.median(),
@@ -196,9 +190,6 @@ def solar_residuals() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.concat(rows, ignore_index=True), pd.DataFrame(checks)
 
 
-# ---------------------------------------------------------------- figures
-
-
 def tau_plot(bins: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(7, 4.6))
     ax.plot([0, 1], [0, 1], color=eda.INK_2, linewidth=1, linestyle="--")
@@ -233,9 +224,6 @@ def solar_plot(t: pd.DataFrame) -> None:
     fig.suptitle(f"Solar residuals by month ({LABEL})", color=eda.INK, x=0.01, ha="left",
                  fontsize=11)
     eda.save(fig, "solar_residual_medians.png", OUT_DIR, rect=(0, 0.07, 1, 1))
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

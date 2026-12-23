@@ -21,9 +21,6 @@ def problem(n: int = 400, seed: int = 3) -> tuple[np.ndarray, np.ndarray]:
     return X, 1 + 2 * X[:, 1] + rng.normal(0, 0.3, n)
 
 
-# ---------------------------------------------------------------- solver
-
-
 def test_stalled_rule_on_histories() -> None:
     assert not qr.stalled([1.0] * 5, stall_iter=5)  # not enough iterations
     assert qr.stalled([1.0, 0.5] + [0.5] * 3, stall_iter=3)  # no improvement in 3
@@ -93,9 +90,6 @@ def test_solver_summary_counts_stop_reasons() -> None:
     assert s["levels_not_converged"] == 2 and s["levels_stopped_stalled"] == 1
     assert s["levels_stopped_max_iter"] == 1 and s["levels_stopped_nonfinite"] == 0
     assert s["levels_nonfinite"] == 0 and s["max_relative_gap"] == 3e-6
-
-
-# ---------------------------------------------------------------- calibration and decision
 
 
 def residual_frame(days: int = 40) -> pd.DataFrame:

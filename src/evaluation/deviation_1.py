@@ -61,9 +61,6 @@ CONFIGS = [("main", MAIN_RUN, "wind", 0.10, ("A", "B")),
 LABEL = {LIMIT_PRE: "pre-registered (limit 100)", LIMIT_DEV: "Deviation 1 (limit 500)"}
 
 
-# ---------------------------------------------------------------- solver status
-
-
 def convergence(info: pd.DataFrame) -> pd.DataFrame:
     """Per track: models, models with a level not converged, levels not converged, levels
     non-finite, largest relative gap (NaN if a level is non-finite), largest finite relative
@@ -85,9 +82,6 @@ def convergence(info: pd.DataFrame) -> pd.DataFrame:
                      "fixed_model_converged": bool(g.loc[g["block"] == "fixed",
                                                          "all_converged"].iloc[0])})
     return pd.DataFrame(rows)
-
-
-# ---------------------------------------------------------------- results of linear wind
 
 
 def track_comparison(ha: pd.DataFrame, hb: pd.DataFrame) -> pd.DataFrame:
@@ -167,9 +161,6 @@ def check(t: dict[str, pd.DataFrame]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- exact reference
-
-
 def exact_check(master: pd.DataFrame, runs: pd.DataFrame, gaps: set[str], case: str,
                 share: float, track: str, info: pd.DataFrame) -> list[dict]:
     """Every level not converged at the limit 100: interior-point fit against HiGHS."""
@@ -209,9 +200,6 @@ def exact_check(master: pd.DataFrame, runs: pd.DataFrame, gaps: set[str], case: 
                          "mean_abs_pred_diff_mwh": float(np.nanmean(d * cap)),
                          "max_abs_pred_diff_mwh": float(np.nanmax(d * cap))})
     return rows
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

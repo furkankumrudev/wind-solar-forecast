@@ -87,9 +87,6 @@ PERIODS = {
 }
 
 
-# ---------------------------------------------------------------- frozen windows
-
-
 def check_frozen() -> pd.DataFrame:
     """FROZEN against the choice files written on 2025."""
     rows = []
@@ -122,9 +119,6 @@ def frozen_shifts(res: pd.DataFrame, days: pd.DatetimeIndex, case: str, kind: st
         end_num = cm.day_numbers(ends)
         intervals.append((end_num - (window - 1), end_num))
     return cm.shifts_intervals(res, days, intervals, pool)
-
-
-# ---------------------------------------------------------------- forecasts
 
 
 def forecasts(master: pd.DataFrame, runs: pd.DataFrame, gaps: set[str], case: str,
@@ -192,9 +186,6 @@ def quality(fc: dict[str, object], case: str) -> tuple[list[dict], list[pd.DataF
                                          "coverage_90": mm["coverage_90"],
                                          "pinball_mwh": mm["pinball_mwh"]}]))
     return rows, rels, months
-
-
-# ---------------------------------------------------------------- decision
 
 
 def category(lo: float, hi: float) -> str:
@@ -288,9 +279,6 @@ def decision(fcs: dict[str, dict], p: pd.DataFrame) -> tuple[dict[str, pd.DataFr
     return tables, hours
 
 
-# ---------------------------------------------------------------- sensitivity
-
-
 def sensitivity(fcs: dict[str, dict], p: pd.DataFrame, period: Period) -> pd.DataFrame:
     rows = []
 
@@ -316,9 +304,6 @@ def sensitivity(fcs: dict[str, dict], p: pd.DataFrame, period: Period) -> pd.Dat
         add("daytime_share", f"{share:.0%}", False, "solar",
             forecasts(master, runs, gaps, "solar", period, share=share))
     return pd.DataFrame(rows)
-
-
-# ---------------------------------------------------------------- one period
 
 
 def run_period(period: Period) -> None:
@@ -358,9 +343,6 @@ def run_period(period: Period) -> None:
     with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(tables["run_info"].T.to_string())
         print(tables["comparisons"].to_string(index=False))
-
-
-# ---------------------------------------------------------------- combine
 
 
 def load(period: str, name: str) -> pd.DataFrame:
@@ -460,8 +442,6 @@ def reproduction() -> pd.DataFrame:
                                         / mq["pinball_mwh_ref"]).abs().max())})
     return pd.DataFrame(rows)
 
-
-# ---------------------------------------------------------------- figures
 
 MODEL_KEYS = [(f, t) for f in FAMILIES for t in TRACKS]
 
@@ -627,9 +607,6 @@ def tau_plot(by_hour: pd.DataFrame, by_hour_2025: pd.DataFrame) -> None:
     fig.suptitle("Cost ratio tau, test 2026 (solid) and validation 2025 (dashed)",
                  color=eda.INK, x=0.01, ha="left", fontsize=11)
     eda.save(fig, "tau_by_hour.png", OUT_DIR)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

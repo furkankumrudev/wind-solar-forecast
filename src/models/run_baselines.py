@@ -51,9 +51,6 @@ CASES: dict[str, dict[str, object]] = {
 }
 
 
-# ---------------------------------------------------------------- forecasts
-
-
 def point_forecasts(x_norm_src: pd.Series, cap_x: pd.Series, days: pd.DatetimeIndex
                     ) -> dict[str, pd.Series]:
     """Normalized lag baselines: raw lag values divided by the lag capacity of day D."""
@@ -88,9 +85,6 @@ def metrics(y: pd.Series, point: pd.Series, q: pd.DataFrame, scale: pd.Series
         out[f"coverage_{width}"] = ((y >= low) & (y <= high)).mean()
         out[f"width_{width}_mwh"] = (high - low).mean()
     return out
-
-
-# ---------------------------------------------------------------- one case
 
 
 def baseline_forecasts(master: pd.DataFrame, name: str, gap_days: set[str],
@@ -179,9 +173,6 @@ def run_case(master: pd.DataFrame, name: str, gap_days: set[str]) -> dict[str, p
             "error_quantiles": pd.concat(eq_rows, ignore_index=True), "info": info}
 
 
-# ---------------------------------------------------------------- figures
-
-
 def mae_plot(m: pd.DataFrame) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
     for ax, (case, g) in zip(axes, m.groupby("case", sort=False), strict=True):
@@ -225,9 +216,6 @@ def coverage_plot(m: pd.DataFrame) -> None:
         ax.set_ylim(0.5, 1)
         ax.legend(frameon=False, fontsize=8, loc="lower left")
     eda.save(fig, "interval_coverage.png", OUT_DIR)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

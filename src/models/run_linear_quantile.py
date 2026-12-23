@@ -45,9 +45,6 @@ TRACK_B_START = pd.Timestamp("2024-03-16", tz=bf.fw.TZ)
 TRACKS = {"A": ("A", "A"), "A_short": ("A", "B"), "B": ("B", "B")}
 
 
-# ---------------------------------------------------------------- design
-
-
 def columns(case: str, track: str) -> list[str]:
     cols = bf.track_a_columns(case)
     return cols + bf.weather_columns(case) if track == "B" else cols
@@ -75,9 +72,6 @@ def rows_for(table: pd.DataFrame, cols: list[str], track: str) -> pd.Series:
     if track == "B":
         ok &= ~table["weather_missing"] & (table.index >= TRACK_B_START)
     return ok
-
-
-# ---------------------------------------------------------------- one track
 
 
 def track_rows(table: pd.DataFrame, case: str, track: str) -> pd.Series:
@@ -140,9 +134,6 @@ def fit_predict(table: pd.DataFrame, case: str, track: str, train_end: pd.Timest
                         "fit_seconds_19_quantiles": round(fit_seconds, 2),
                         "crossing_share_before_sort": float(crossing.mean()),
                         "all_converged": all(i["converged"] for i in info)}}
-
-
-# ---------------------------------------------------------------- one case
 
 
 def run_case(table: pd.DataFrame, base: dict[str, object], case: str
@@ -213,8 +204,6 @@ def baseline_unsorted(base: dict[str, object], b: str, hours: pd.DatetimeIndex) 
     return pd.DataFrame(eq.reindex(hours.hour).to_numpy() + f.to_numpy()[:, None], index=hours,
                         columns=eq.columns)
 
-
-# ---------------------------------------------------------------- figures
 
 MODELS = [f"linear_qr_{t}" for t in TRACKS]
 METHOD_ORDER = [*rb.BASELINES, *MODELS]
@@ -315,9 +304,6 @@ def crossing_plot(hl: pd.DataFrame, case: str = "solar", method: str = "linear_q
     cb.set_label("Share of hours where the pair crosses", color=eda.INK_2)
     cb.ax.tick_params(colors=eda.INK_2, labelsize=8)
     eda.save(fig, f"crossing_{case}_{method}.png", OUT_DIR)
-
-
-# ---------------------------------------------------------------- main
 
 
 def main() -> int:

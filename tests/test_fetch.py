@@ -38,9 +38,6 @@ def no_sleep(_: float) -> None:
     pass
 
 
-# ---------------------------------------------------------------- chunking
-
-
 def test_month_range_inclusive_and_across_years() -> None:
     assert fe.month_range("2020-11", "2021-02") == ["2020-11", "2020-12", "2021-01", "2021-02"]
     assert len(fe.month_range("2020-01", "2026-09")) == 81
@@ -62,9 +59,6 @@ def test_request_parameters_cover_whole_month(tmp_path: Path) -> None:
     client = FakeClient([hourly_frame("2021-04")])
     fe.fetch_month(client, "imb", "2021-04", tmp_path, sleep=no_sleep)
     assert client.calls == [("mcp-smp-imb", {"start_date": "2021-04-01", "end_date": "2021-04-30"})]
-
-
-# ---------------------------------------------------------------- row-count validation
 
 
 def test_validate_accepts_full_month() -> None:
@@ -89,9 +83,6 @@ def test_validate_flags_dates_outside_month() -> None:
     df = hourly_frame("2025-08")
     df.loc[0, "date"] = "2025-07-31T23:00:00+03:00"
     assert any("outside" in p for p in fe.validate_hourly(df, "2025-08"))
-
-
-# ---------------------------------------------------------------- empty table
 
 
 def test_empty_table_is_failure_and_not_saved(tmp_path: Path) -> None:
@@ -125,9 +116,6 @@ def test_error_message_is_scrubbed(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "abc123" not in r.error
 
 
-# ---------------------------------------------------------------- resume
-
-
 def test_valid_existing_file_is_not_downloaded_again(tmp_path: Path) -> None:
     hourly_frame("2025-08").to_csv(fe.raw_path(tmp_path, "gen", "2025-08"), index=False)
     client = FakeClient([])  # any call would fail with IndexError
@@ -153,9 +141,6 @@ def test_run_continues_after_failure_and_writes_log(tmp_path: Path) -> None:
     logged = pd.read_csv(log)
     assert list(logged.columns) == fe.LOG_FIELDS
     assert logged["status"].tolist() == ["error", "ok"]
-
-
-# ---------------------------------------------------------------- kgup and eak
 
 
 def wide_frame(month: str, gunes: float | None) -> pd.DataFrame:
