@@ -1,11 +1,12 @@
-# Site design: plan for the redesign of reports/site
+# Site design: reports/site
 
-Status: **approved by the student and built** (2026-12-16, D-58). Nothing here changes the data
-rules of D-56: one HTML file that works offline from the CD, no outside requests, every number
-read from the CSVs under `reports/` through `src/site/placeholders.py`, status labels kept. The
-first round built only the hero as a preview (section 7); the second built the whole site
-(`reports/site/index.html` by `python -m src.site.build_site`; section 9). The questions of
-section 8 are decided there.
+Status: built, texts approved by the student (section 7). Decisions: D-56 (data
+rules), D-58 (one story page, Literata, colours), D-61 (opening as a preview of the thesis), D-62
+(Data, About and the footer). Earlier drafts of this document are in the git history.
+
+The site is one HTML file that works offline from the CD. It asks for nothing outside the file.
+Every result number in the text is read from a CSV under `reports/` through
+`src/site/placeholders.py`; the status labels stand next to the results.
 
 ## 1. Subject, audience, job
 
@@ -20,22 +21,25 @@ section 8 are decided there.
 
 ### Colour: the palette is the charts' encoding
 
-Every hue on the page means what it means in the charts (`src/app/dashboard_charts.py`). Text,
-links, rules and controls use only paper, ink and graphite.
+Every hue on the page means what it means in the charts (palette `LIGHT` of
+`src/app/dashboard_charts.py`; the dashboard has its own dark palette, D-60). Text, links, rules
+and controls use only paper, ink and graphite.
 
 | Token | Hex | Meaning (same in every chart) |
 |---|---|---|
 | `paper` | `#FFFFFF` | Page and chart ground. Neutral white, not cream. |
 | `ink` | `#000000` | What happened: realized generation. Also body text, links, the bid handle. |
 | `graphite` | `#636363` | Secondary text, axes, ticks (6.0:1 on paper). |
-| `forecast` | `#2171B5` | The calibrated forecast (the quantile curve, fan lines). Tint `band` `#DEEBF7` for fan bands only. |
-| `rule` | `#238B45` | Our rule: the τ̂ bid. Marks only; text next to it stays ink (4.3:1). |
-| `solar` | `#A6761D` | Solar case (ochre, ColorBrewer Dark2). Replaces the old amber `#E3A21A`. |
+| `forecast` | `#2171B5` | The calibrated forecast (the quantile curve). Tints for the ranges only: 80% `#DEEBF7`, 50% `#9ECAE1`. |
+| `rule` | `#238B45` | Our rule: the τ̂ bid. Marks only; text next to it stays ink (4.3:1). As a line over the forecast bands: `#31A354`. |
+| `solar` | `#A6761D` | Solar case (ochre, ColorBrewer Dark2). |
 | `uncalibrated` | `#E6550D` | Data colour: the uncalibrated forecast (pinball bars, reliability lines), set against the calibrated `forecast` blue. Marks only (3.7:1 on paper). |
 
 The other categorical colours of the charts stay as they are and appear only inside charts and
-their legends: point-forecast bid `#737373`, median bid (calibrated) `#9E9AC8` (in the hero the
-darker `#807DBA`, 3.8:1). There is no brand colour and no colour for decoration.
+their legends: point-forecast bid `#737373`, median bid (calibrated) `#9E9AC8` (in the figure of
+one hour the darker `#807DBA`, 3.8:1). The picture of the year in the Data view has two ramps for
+the amount generated: a sea blue for wind, apart from the blue of the forecasts, and the ochre of
+the solar charts; white means no forecast. There is no brand colour and no colour for decoration.
 
 ### Type: one family, typeset like a mathematics text
 
@@ -51,7 +55,8 @@ long reading on screens. Only one family: charts, tables, prose and the headline
   (*pre-registered test*, *validation*, *post-hoc*, *exploratory*, *illustrative single hour,
   not evidence*). No capitals, no pills, no letter-spacing.
 - Embedded as a WOFF2 subset (Latin, Latin-1, Turkish, lowercase Greek, combining marks, dashes,
-  quotes, minus, ≤ ≥ ×; roman weights 400–600, italic 400; 154 KB); `src/site/subset_fonts.py` rebuilds it from the upstream files.
+  quotes, minus, ≤ ≥ ×; roman weights 400–600, italic 400; 154 KB); `src/site/subset_fonts.py`
+  rebuilds it from the upstream files.
 
 ### Type scale (px; classical scale of *The Elements of Typographic Style*)
 
@@ -75,66 +80,19 @@ and ragged right; numbers in tables are right aligned on tabular figures.
 8 px base: 4, 8, 12, 16, 24, 32, 48, 72, 96. Hierarchy comes from size and space, not boxes:
 no cards, no shadows, one border radius (4 px) only on interactive controls.
 
-## 3. Layout concept
+## 3. Layout
 
-**One page that reads like a short paper and works like an instrument: the figure of one hour
-opens it, the story runs beside a figure that stays in view, and Data and About are reference
-views.** Routes: `#/` (the story, with `#/story/<chapter>` anchors), `#/data`, `#/about`; the
-D-57 routes (`#/problem`, `#/results` …) are kept as aliases that scroll to their chapter.
+One page that reads like a short paper, with two reference views. Routes: `#/` (the story, with
+`#/story/<chapter>` anchors), `#/data`, `#/about`. The routes of D-57 (`#/problem`, `#/results`
+and others) lead to their chapter.
 
-Hero, desktop (1280; 12 columns of the 1160 px measure, 24 px gutters). The headline is the
-title of the figure: it spans the plot's eight columns and starts on its left edge; the subtitle
-sits beside it on the readout column. The curve, the cut axis and the live sentence fit in the
-first 800 px; the intro and the 2026 answer follow under the figure.
-
-```
-+---------------------------------------------------------------------------+
-| Wind and solar forecast value                     The story   Data   About |
-|                                                                           |
-| Do honest forecast ranges                  | Probabilistic forecasting of |
-| make cheaper bids?                         | wind and solar generation .. |
-|                                            |                              |
-| MWh                                        | One hour of wind             |
-| Generation came in at 7,080.7 MWh          | 1 August 2025, 02:00 ...     |
-| 7,000 -------------------------------------| Illustrative single hour,    |
-|              |  1,456.0 MWh beyond   __/   | not evidence.                |
-| 6,000        |            ______----       |                              |
-|  ............o___----  median              | Bidding at τ = 0.386 means   |
-| 5,000      / :                             | offering 5,624.7 MWh ... the |
-|          /   :                             | hour cost 139,774.43 TL.     |
-| 4,000   / τ̂ = 0.386                        |                              |
-|   0    0.25 [=]  0.5      0.75        1    | So the rule bids at          |
-|   |=========|=============================| |      150.34                 |
-|   too much 150.34    too little 239.00     | τ̂ = --------------- = 0.386  |
-|   The grey bar splits the axis ... drag    |     150.34 + 239.00          |
-|                                            | Numbers and sources ...      |
-| A wind or solar producer ...   | In the 2026 pre-registered test, ...     |
-+---------------------------------------------------------------------------+
-```
-
-Hero, mobile (390): headline, subtitle, then the figure (on the first screen), its note, the
-readout, the intro and the 2026 answer.
-
-```
-+------------------------------+
-| Wind and solar forecast value|
-| The story  Data  About       |
-| Do honest forecast           |
-| ranges make cheaper bids?    |
-| Probabilistic forecasting... |
-| [figure, full width, 360 px] |
-| [axis cut by the two costs]  |
-| note: the bar; how to drag   |
-| One hour of wind ... live    |
-| sentence, then the fraction  |
-| Intro, then the 2026 answer  |
-+------------------------------+
-```
-
-Story flow, desktop: chapters 1–7 in order (problem, rule, forecasts, calibration, test, where
-the saving came from, solar); text in columns 1–5, the figure sticky in columns 6–12 and changed
-by the step in view (IntersectionObserver, vanilla JS). Under the figure, one line opens its
-table, sources and CSV (the D-56 block, kept).
+**Story.** The cover holds the question, the title, the names, five days of wind and the findings
+of the 2026 test in four sentences. "How it works" gives the method in four steps, each with a
+drawing that holds no data and a link to its chapter. Chapters 1 to 8 follow, from the problem to
+the limitations. On screens of 900 px and more the text of a chapter runs in columns 1 to 5 and
+its figure stays in view in columns 6 to 12; under 900 px each text is followed by its figure.
+The figure of chapter 2 is one hour in which the reader moves the bid and reads its cost. Under
+each chart: Chart, Table, Sources, Download CSV.
 
 ```
 +---------------------------------------------------------------------------+
@@ -147,28 +105,18 @@ table, sources and CSV (the D-56 block, kept).
 +---------------------------------------------------------------------------+
 ```
 
-Story flow, mobile: no sticky figure; each step is its text followed by its figure.
+**Data.** "Any day of 2025" comes first: the year in one picture, a column per day and a row per
+hour, darker where more was generated, with bars for the cost difference between the two bids.
+The day the reader chooses (click, drag, arrow keys, buttons, date field or one of four examples)
+is shown below with its ranges, both bids, generation and cost. Then six chart pictures that open
+the charts, More results (the saved tables that the story leaves out) and the list of files, both
+closed until opened.
 
-Data (reference view): a plain index grouped by chapter, one row per chart: title (opens the
-block), what it shows, the files with their row counts, CSV download; then the data-files table.
+**About.** A map of the five places whose weather forecasts the models read; one day of bids on a
+line of time; seven years of generation with the years for learning, choosing and testing; ten
+words explained; then who made it, what it is not, how to check a number, sources and licences.
 
-```
-+---------------------------------------------------------------------------+
-| Data                                                                      |
-| Every chart on this site, with the numbers behind it.                     |
-| 2 The bidding rule                                                        |
-|   The rule in one hour        one hour, τ̂ and the two bids   worked_ex.. |
-| 3 Forecasts                                                               |
-|   Forecast error by method    pinball loss, wind and solar   forecast_q.. |
-| ...                                                                       |
-| Data files     file                         contents           rows      |
-+---------------------------------------------------------------------------+
-```
-
-About (reference view): one 34 em column; about the project, people, how to explore further,
-data and methods, how to cite. The limitations close the story as a short chapter 8. Footer on every view: three short paragraphs (project,
-data with the Open-Meteo attribution, the disclaimer and code version), without headings in
-capitals.
+**Footer.** One sentence and a link to "Sources and licences" in About.
 
 ## 4. Principles
 
@@ -177,198 +125,79 @@ capitals.
    real fraction with the numbers of the hour; the reader moves the bid and watches the cost.
 3. **Numbers live in sentences.** Each number sits in the sentence that says what it means, with
    its status in italic and its source one step away; no big-number tiles.
-4. **Structure only where the content has it.** Chapter numbers 1–7 because the story is a
-   sequence; no eyebrows, no labels above headings, no dividers between sections.
-5. **One moment of motion.** On load the realized-generation line is drawn once (the outcome
-   arrives after the forecast); everything else moves only when the reader moves it. Under
-   `prefers-reduced-motion` nothing animates.
-6. **The honest case is on the first screen.** The hour of the hero is one where the rule cost
-   more than the median; the label says it is an illustration, not evidence.
-7. **Quality floor without fuss.** Works without JavaScript (the figure's numbers and table are in
-   the HTML), keyboard and screen reader can move the bid (`role="slider"`), visible focus,
-   no horizontal overflow at 375 px.
+4. **Structure only where the content has it.** Chapter numbers because the story is a sequence;
+   no labels above headings, no cards, no pills.
+5. **One moment of motion.** The line of the realized generation on the cover is drawn once;
+   everything else moves only when the reader moves it. Under `prefers-reduced-motion` nothing
+   moves by itself.
+6. **The honest case is on the first screen.** The five days of the cover are the default days of
+   the dashboard, not a selection: on them our bid cost more than the point-forecast bid
+   (`tests/test_site_cover.py`). The label says that they are an illustration, not evidence. The
+   first day of the explorer is one of them; its four examples are the extremes of the year and
+   are named as such.
+7. **Quality floor without fuss.** The texts, charts and tables are in the HTML and can be read
+   without JavaScript (only the day explorer needs it, and says so); keyboard and screen reader
+   can move the bid and the day
+   (`role="slider"`); visible focus; no horizontal overflow at 390 px; print rules (the story
+   takes about ten A4 pages, the first with the cover and the findings).
 
-## 5. Technical notes (as built)
+## 5. Technical notes
 
-- Charts in the page font: `src/site/chart_theme.py` (site only; the dashboard's
-  `src/app/dashboard_charts.py` is unchanged) takes the dashboard's Altair charts, sets the site
-  tokens (Literata, ink, graphite, grid `#EBEBEB`, solar rows of the five results in ochre) and
-  renders them with static Literata instances registered in vl-convert
-  (`vl_convert.register_font_directory`), so labels are measured in the font they are shown in.
-  Each chart is drawn twice and inlined as SVG: 640 px for the figure column (13 px text) and
-  360 px for phones (12 px text, long row labels on two lines, fewer x ticks). Axis labels
-  closer than 6 px are thinned by Vega. τ̂ in a chart is an italic τ with a circumflex moved
-  back over it by the glyph metrics of the font (`hat_shifts`).
-- Values computed in JavaScript (the hero's bid and cost) are derived only from CSV values
-  embedded in the page, and tests compare them with the Python functions
-  (`src.decision.costs.quantile_at`, `imbalance_cost`) at every handle position.
-- Budget: fonts about 0.2 MB of the 1.5 MB limit for the whole file; the whole site is about
-  0.79 MB.
-- Scrollytelling: on screens of 900 px and more each chapter is a 12-column grid, text in
-  columns 1–5, the figure sticky in 6–12. An IntersectionObserver (with the document as root,
-  so that it also works inside a frame) reports steps crossing a band in the middle of the
+- **Charts.** `src/site/chart_theme.py` takes the dashboard's Altair charts, sets the site tokens
+  (Literata, ink, graphite, grid `#EBEBEB`, solar in ochre) and renders them with static Literata
+  instances registered in vl-convert, so labels are measured in the font they are shown in. Each
+  chart is drawn twice and inlined as SVG: 640 px for the figure column (13 px text) and 360 px
+  for phones (12 px text). τ̂ in a chart is an italic τ with a circumflex moved back over it by
+  the glyph metrics of the font (`hat_shifts`).
+- **Numbers of the page script.** The bid and cost of the hour in chapter 2 are derived only from
+  CSV values embedded in the page; tests compare them with `src.decision.costs.quantile_at` and
+  `imbalance_cost` at every handle position. The explorer (`src/site/explore.py`) embeds the cells
+  of the hourly files rounded to whole MWh and sums by day made from the unrounded cells; its
+  script subtracts one cost from the other and computes nothing else; tests compare every day of
+  2025 with the files.
+- **What the explorer cannot show.** The hours of 2026 were not saved (D-53) and the site computes
+  nothing of 2026. The calibrated solar hours of 2025 were not saved either, so the solar ranges
+  and bids are those before calibration; the notes say so.
+- **About** (`src/site/about.py`). Outline of the map: Natural Earth, public domain, thinned and
+  saved in `src/site/turkiye.json`. The line of time holds 57 hours to scale, from the weather run
+  to the end of the delivery day; generation is black where it was known at the bid and on the
+  delivery day, grey between.
+- **Sticky figures.** An IntersectionObserver reports steps crossing a band in the middle of the
   window; the active step is the last one whose top has passed 55 % of the window. When the
-  takeaway is read, the marks it speaks about stay and the others are dimmed (`data-focus`:
-  fragments of the marks' aria labels, read from the same CSV cells as the takeaway). A figure
-  taller than the window sticks by its bottom edge; the last step gets the room that keeps the
-  figure in place while it is read. Under 900 px: one column, no sticky figure, nothing dimmed.
+  takeaway is read, the marks it speaks about stay and the others are dimmed (`data-focus`).
+- **Size.** Fonts about 0.2 MB, embedded year data about 0.26 MB; the whole file about 1.8 MB, with
+  a limit of 2 MB in the tests.
 
-## 6. Review against the brief
-
-The first draft of this plan was written, then checked against the brief and against what a
-generic "data project site" would get. These parts read as defaults and were changed:
-
-| First draft | Why it read as a default | Revision |
-|---|---|---|
-| Split hero: headline and two buttons on the left, the chart in a white card with a shadow on the right | The template hero of any product page; the card and buttons repeat the SaaS kit the brief rules out | The headline and intro share the top band; the figure takes the measure below with its live sentence beside it; no buttons (the story starts right under the hero) |
-| Source Serif 4 for headings, Source Sans 3 for text | The usual academic web pairing, picked before looking at the content | One family, Literata, chosen for τ, τ̂, fractions, tabular figures and optical sizes from axis labels to headline |
-| A link and button accent in a bright blue | Blue already means "forecast" in every chart; a UI accent would blur that | Links and controls in ink; colour only for data |
-| "Key results" row of three number tiles | Big number with small label is explicitly ruled out, and it hides the status of each number | The 2026 answer as two sentences under the intro, status in italic, numbers from placeholders |
-| Status labels as small capital "pills" | Capitals and pills are the template chrome the brief removes | Italic status text inside the sentence it qualifies |
-| Fade-and-slide-up for every story step | Scattered entrance motion reads as generated | One drawn line on load; step changes swap the figure state without entrance effects |
-| Headline set inside the chart's empty upper-left area | Clever but fragile: it fights the realized-generation line near the top and breaks on phones | Headline above the figure as its title, on the plot's columns |
-| Menu folded behind a "Menu" button on phones | Three links do not need a menu | Links on a second line under the site name |
-
-## 7. Hero draft (first round): build notes and critique
-
-The preview and its builder (`src/site/hero_preview.py`, `tests/test_hero_preview.py`) were
-folded into the site in the second round: the hero is now `src/site/hero.py`, its tests
-`tests/test_site_hero.py`; the preview files are no longer built and are ignored by git.
-
-Built: `reports/site/preview_hero.html` (243 KB, one file) by `python -m src.site.hero_preview`
-from `reports/presentation/worked_example.csv` (the hour, embedded as JSON with the values as
-written) and `src/site/placeholders.py` (the 2026 answer); fonts from `src/site/fonts/`
-(Literata 3.103, OFL, `OFL.txt` beside them; `python -m src.site.subset_fonts` rebuilds them).
-Screenshots: `reports/site/preview_hero_1280.png`, `reports/site/preview_hero_390.png`.
-Tests: `tests/test_hero_preview.py` (in headless Edge at 1280 and 390 px, every one of the 92
-handle positions, 0.05 to 0.95 in steps of 0.01 and τ̂, shows the bid and cost of
-`src.decision.costs.quantile_at` and `imbalance_cost`; at τ̂ and 0.5 they are the values of
-`worked_example.csv` and of the hourly decision file; nothing is loaded from outside).
-
-**First screenshots, what was wrong and what changed**
-
-| Seen | Change |
-|---|---|
-| At 1280 x 800 the figure started below the fold: the intro and the answer filled an 11-line top band, so the curve was not the first thing | The headline became the figure's title on the plot's columns, the subtitle moved beside it; the intro and the answer moved under the figure. The curve, the cut axis and the live sentence now fit in 800 px |
-| Nothing said the figure moves; the handle looked like one more dot | A slider thumb on the τ axis; the drag and keyboard hint moved under the plot |
-| Five bold numbers in the live sentence | Only τ, the bid and the cost (what the reader changes and what it costs) |
-| The grey bar was not explained where it is | A note under the plot; the bar labels use the intro's words, "too much" and "too little" |
-| 390 px: the gap label ran off the left edge | The label tries the right, then the left, then a shorter text, and never leaves the plot (tested at all 92 positions, also at 768, 1024, 1100) |
-| 390 px: the marker of "Numbers and sources" sat outside the margin | Marker inside the text |
-| At high τ (bid above generation) the dotted bid line struck through "Generation came in at" | Layers reordered: lines under the labels, labels with a white halo, handle on top |
-
-**Still open after the first round, and what the second round did**
-
-- The median dot was the charts' pale purple (about 2.5:1): now `#807DBA` (3.8:1), labelled
-  "median of this forecast".
-- The readout column is long; at 1280 x 800 the fraction ends just above the fold (kept).
-- The focus ring around the whole plot was heavy: now a thin ring around the handle only.
-- The grey bar's labels gave the unit on one side: now "TL/MWh" on both; the right label moves
-  to a second line if the two would meet.
-- The header links did nothing in the preview: they work in the site.
-
-## 8. Questions of the first round (decided 2026-12-16, D-58)
-
-Decisions: (1) one story page `#/` with Data and About as reference views; (2) one curve, the
-0.5 point named "median of this forecast", with a note under the figure giving the bid of the
-pre-registered comparison and the cost difference of this hour, from the CSV; (3) the 2026
-answer stays under the hero; (4) Literata only, ochre `#A6761D` for solar; (5) the drafted
-texts approved; (6) the preview and its screenshots stay local (ignored by git); fonts, subset
-script, site code and tests are committed; brotli pinned so that the font test runs.
-
-The questions as asked:
-
-1. **Structure.** Merge Home, The problem, Forecasts and Results into one story page (`#/`) and
-   keep Data and About as reference views, with the D-57 routes as aliases? This changes D-57
-   and would be recorded as a new decision.
-2. **The median in the hero.** The figure shows the calibrated forecast, so τ = 0.5 is the
-   calibrated median (5,827.3 MWh, the worked example's comparison), not the point-forecast bid
-   of the test (the uncalibrated median, 5,643.6 MWh, against which the rule cost 1,806.05 TL
-   more in this hour). Keep it so, or add the uncalibrated curve and its median?
-3. **The answer in the hero.** The wind sentence (`primary.sentence_2026`) and the solar sentence
-   of card 3, slightly reworded ("For solar, calibrating the forecasts raised the 2026 cost by
-   … (reading: …)"). Keep them under the figure?
-4. **Typeface and colours.** Literata as the only family (about 205 KB of the file); ochre
-   `#A6761D` for solar instead of amber.
-5. **Texts drafted by Claude** that need the student's approval (rule 7): "Wind and solar
-   forecast value", "The story", "One hour of wind", the live sentence, the note under the
-   plot, "So the rule bids at", the labels "too much", "too little", "Generation came in at",
-   and the hint.
-6. **Files.** Commit the preview, its screenshots and the font files with the next round, or
-   keep the preview local until the full site is rebuilt?
-
-## 9. Full site (second round): build notes and critique
-
-Built: `reports/site/index.html` (about 790 KB) by `python -m src.site.build_site`; the same
-bytes when built twice. Views `#/` (hero, chapters 1–8), `#/data` (chart index by chapter and
-the data-files table; a chart title opens its block with table, sources and CSV in a dialog),
-`#/about`. Tests: `tests/test_site.py` (placeholders, views, links, switches, takeaways and their
-focus, τ̂, chart widths and axis labels; in headless Edge at 1280, 1024, 768 and 390 px:
-overflow with every tab and switch, takeaways of each case, the dialog, sticky figure and
-dimming, visible focus) and `tests/test_site_hero.py`.
-
-**Screenshots (headless Edge, 1280 and 390 px, every view), what was wrong and what changed**
-
-| Seen | Change |
-|---|---|
-| Both chart sizes shown at once on desktop (the class of the inlined SVG was not set) | Class and accessible name set on the `<svg class="marks">` element, checked by the build |
-| Data view: the chart index used half the width (it is a list, caught by the 34 em measure of prose lists) | The measure applies to prose lists only |
-| Phones: the Data and About titles touched the header (the side padding rule reset the top padding) | Side padding set on its own |
-| Phones: pinball chart with about 80 px for its bars; row labels took the rest | Long row labels break after ', ' too (from 20 characters) |
-| Phones: x labels "800" and "1,000" touched | Labels closer than 6 px are thinned by Vega (all charts) |
-| Phones: Sources tab wider than the screen (long file paths and selectors) | Sources text may break anywhere |
-| Desktop: while the takeaway was read the figure had already scrolled half away (the chapter ended under the takeaway) | Room below the last step, computed from the figure's height |
-| Scrolling back to the text left the takeaway's highlight on (steps overlapping the band report no change) | The active step is computed from the position of the steps whenever the observer reports |
-| A figure taller than a short window would need a scroll bar of its own | It sticks by its bottom edge instead |
-
-**Not fixed / known limits**
+## 6. Known limits
 
 - At 1024 px the wide charts are scaled to about 0.82, so their text is about 10.7 px.
-- Between the steps of a chapter there is deliberate empty space (about a quarter of the window)
-  so that each step can be read beside the figure; on a long page this reads as gaps.
-- The solar reliability chart appears twice (chapter 4 under the switch, chapter 7); in the Data
-  index its second row says "Also in section 4" with a link to the first.
+- Between the steps of a chapter there is empty space (about a quarter of the window), so that
+  each step can be read beside the figure.
+- The comparison names in the interval chart are long, which leaves about half of the 640 px for
+  the intervals.
 - The IntersectionObserver itself cannot run in the headless test (no frames are drawn with
   virtual time); the tests run the same update of the active step through a resize event.
-- The aria labels of some chart marks keep the dashboard's ' · ' between group and period (read
-  by screen readers, not shown).
+- The page was tested in Edge; Chrome uses the same engine. Firefox and Safari were not tested.
 
-**Third round (2026-12-16, after the student's check of 2fe7618)**
+## 7. Texts written by Claude Code
 
-- Chapter 2 draws the hour the way the hero does: quantile level τ across, generation up; the
-  guides rise from the τ axis to the curve and run left to the bid (`build_site.hour_chart`, same
-  data and colours as the dashboard chart, which keeps its orientation).
-- The gap label of the hero is placed where it meets neither the curve, the realized and bid
-  lines, another label nor a dot (first the side of the gap away from the curve; long text,
-  then short; no label if no place is free). Checked at every handle position at 1280, 1024,
-  768 and 390 px; the old placement met the curve at 44 of 85 positions at 390 px.
-- Data view: the second row of the solar reliability chart says "Also in section 4".
+Drafted by Claude Code (`src/site/content.md`) and approved by the student on 2026-12-24; the
+other texts were approved with D-58.
 
-**Fourth round (2026-12-17): More results in the Data view**
-
-- The Data view ends with the saved tables of `reports/test/` that the dashboard keeps in its
-  detail sections (`src/site/more_results.py`): one entry each, title, one line, the block
-  with Chart (if any), Table, Sources and Download CSV; Wind | Solar switches for monthly
-  coverage and reliability; the post-hoc tables last under their label, each table with the
-  label as caption. Tables keep a row on one line and scroll sideways in their frame.
-- Small multiples (τ by hour, monthly coverage, reliability of the four models) are drawn once
-  at 308 px, two side by side in the 640 px column and one under the other on phones; they
-  share one key drawn from the charts' own scales, and the reliability panels share one
-  vertical scale so the models can be compared.
-- Budget: the new charts are drawn without a label per mark (inside an SVG with role="img"
-  these are not read out; the table carries the data) and all chart SVGs drop inert
-  attributes and extra decimals; the whole site is about 1.40 MB.
-- Not changed: the comparison names in the chart are long, which leaves about half of the
-  640 px for the intervals (on phones less).
-
-**Fifth round (2026-12-17): closed entries**
-
-- Each More results entry is a `<details>`: the summary is the title and its one line, with a
-  small chevron (right when closed, down when open) and a hairline between entries; opened,
-  the block sits under the title, indented as far as the title (no indent on phones). A
-  route to an entry or a block opens it. The post-hoc checks of the recomputed numbers have
-  their own heading after the diagnostics.
-- The coverage charts start at the tenth below the lowest month (the note says so), not at 0%.
-- A table wider than its frame shows a 40 px fade to white at the right edge until it is
-  scrolled to its end; it is the only hint, no arrow or label.
-
+1. Cover: title and note of the chart; "What the 2026 test showed" with its four sentences and the
+   line on the words in italics. The sentences are filled from the saved cells, with the reading
+   of the test plan in italics, and draw no conclusion; an answer to the question of the title in
+   one sentence is left to the student.
+2. The step "Test it once".
+3. Chapter 2: the sentence that leads to the formula. Chapter 3: the last two sentences (settings,
+   training on all data before 2026, single test). Chapter 5: "before the models were run on
+   2026". Chapter 8: the window behind τ̂; the two weather choices; "issued at 12:00 UTC two days
+   before delivery".
+4. Chart notes: what the pinball loss is; "LightGBM with weather forecasts (B)".
+5. Data: the introduction; the explanation of the picture and the two sentences about the year;
+   the names of the four example days; titles and lines of the six chart pictures; the line under
+   "More results" and "Source files".
+6. About: the introduction; the note under the map; the four moments of the day of bids; the three
+   texts about the years; the ten words; "Who made it", "What it is not" (its second sentence),
+   "Check a number", "Try the dashboard".
+7. Footer: "A student project that looks back at past data. It is not investment advice."

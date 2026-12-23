@@ -1,6 +1,6 @@
 # PLAN
 
-Working plan for the project (about 12 weeks, individual). If the advisor's weekly structure conflicts with this plan, the advisor's structure wins. Update the status column as work progresses.
+Working plan for the project (about 12 weeks, individual), with its state on 2026-12-24. If the advisor's weekly structure conflicts with this plan, the advisor's structure wins.
 
 ## Research question
 
@@ -21,28 +21,36 @@ Do not start a stage before the previous one is finished.
 
 | Stage | Weeks | Done when | Status |
 |---|---|---|---|
-| 1. Data | 1-2 | Wind, solar and PTF for 2020 to today saved as raw and clean CSV; missing-hour report; coverage-check figure; weather source decision | Not started |
-| 2. Baselines | 3-4 | Metrics table for persistence and SARIMA. **Checkpoint 1 (week 4)** | Not started |
-| 3. Probabilistic models | 5-6 | Quantile regression and LightGBM; pinball loss and coverage comparison (wind) | Not started |
-| 4. Calibration | 7-8 | Conformal calibration; end-to-end wind version. **Checkpoint 2 (week 8)** | Not started |
-| 5. Decision and solar | 9-10 | Decision simulation; solar case (daytime hours) | Not started |
-| 6. Results and report | 11-12 | Sensitivity analysis; dashboard; report draft (**checkpoint 3, week 11**); code repository and README | Not started |
+| 1. Data | 1-2 | Wind, solar and PTF for 2020 to today saved as raw and clean CSV; missing-hour report; coverage-check figure; weather source decision | **Done.** Raw monthly CSV files for 2020-01 to 2026-09 and one hourly master table; missing hours in `reports/data_audit/master_checks.csv`; solar coverage in `reports/data_audit/solar/`; weather from Open-Meteo, ECMWF IFS runs (D-24) |
+| 2. Baselines | 3-4 | Metrics table for persistence and SARIMA. **Checkpoint 1 (week 4)** | **Done without SARIMA** (skipped, D-39). Four simple baselines in `reports/baselines/metrics.csv` |
+| 3. Probabilistic models | 5-6 | Quantile regression and LightGBM; pinball loss and coverage comparison (wind) | **Done**, for wind and solar: `reports/models/linear_quantile/`, `reports/models/lightgbm/` |
+| 4. Calibration | 7-8 | Conformal calibration; end-to-end wind version. **Checkpoint 2 (week 8)** | **Done.** Conformal correction per quantile level (D-41, D-42): `reports/models/calibration/`, `reports/models/calibration_lightgbm/` |
+| 5. Decision and solar | 9-10 | Decision simulation; solar case (daytime hours) | **Done.** `reports/decision/`; seasonal calibration for solar (D-48) in `reports/models/calibration_solar_seasonal/` |
+| 6. Results and report | 11-12 | Sensitivity analysis; dashboard; report draft (**checkpoint 3, week 11**); code repository and README | **Done**, apart from the report, which is a separate document. Sensitivity analyses in `reports/decision/sensitivity/`; the single test on 2026 in `reports/test/` (D-49); dashboard in `app/`; project page `reports/site/index.html` |
 
-## Stage 1 task list (draft)
+## Changes from the plan
 
-- [ ] Python environment and dependencies
-- [ ] `src/data/fetch_epias.py`: monthly chunks, resumable, row-count validation
-- [ ] `src/data/clean.py`: timezone-aware index, missing-hour flags, no silent filling
-- [ ] Missing-hour report
-- [ ] Solar coverage-check figure (`rt-gen` vs `uevm`)
-- [ ] Decide solar target series (D-04)
-- [ ] Choose weather source and test access
+- SARIMA was skipped (D-39).
+- The approximate CRPS is not listed separately: computed from quantiles, it is twice the mean pinball loss over the levels, which is reported.
+- A rolling-origin evaluation with repeated training was not done. The order in time is kept: training up to 2024, choices on 2025, training again with 2025 added (D-37), one test on 2026 (D-38). The windows behind the capacity, the calibration and the cost ratio move with the forecast day.
+- The clean data are one hourly table (Parquet) instead of CSV files.
+- Added: the test plan written before the models were run on 2026 (`docs/TEST_PLAN.md`, D-49), diagnostics after the test (labelled post-hoc) and the project page.
+
+## Stage 1 task list
+
+- [x] Python environment and dependencies (`requirements.txt`, D-16)
+- [x] `src/data/fetch_epias.py`: monthly chunks, resumable, row-count validation
+- [x] `src/data/build_master.py`: timezone-aware index, missing-hour flags, no silent filling
+- [x] Missing-hour report (`reports/data_audit/master_checks.csv`)
+- [x] Solar coverage-check figure, `rt-gen` vs `uevm` (`reports/data_audit/solar/solar_monthly.png`)
+- [x] Decide solar target series (D-04): `uevm` (D-22)
+- [x] Choose weather source and test access: Open-Meteo (D-24)
 
 ## Evaluation
 
-- Probabilistic quality: pinball loss, approximate CRPS, coverage, mean interval width
-- Validation: rolling-origin (time ordered)
-- Baselines: persistence (same hour previous day / previous week), seasonal naive, SARIMA
+- Probabilistic quality: pinball loss, coverage, mean interval width, reliability of the quantiles (D-44)
+- Validation: time ordered, never shuffled (D-10)
+- Baselines: last known value, same hour two days and one week earlier, climatology
 - Probabilistic models: quantile regression, LightGBM with quantile loss
 - Decision outcome: total imbalance cost difference versus point-forecast bidding, with sensitivity analysis
 
@@ -55,4 +63,4 @@ Do not start a stage before the previous one is finished.
 
 ## Milestones from the advisor
 
-To be filled in (midterm and jury dates are open, see D-15).
+The midterm and jury dates are not recorded in this repository (D-15).

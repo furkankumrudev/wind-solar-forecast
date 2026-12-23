@@ -87,7 +87,7 @@ Units of the generation columns (MW or MWh per hour) are **not verified**.
 
 ## 7. Candidate services (probe, 2026-10-08)
 
-Probe only, no bulk download. Script: `python -m src.data.probe_services`. Windows: 2025-08-01 to 2025-08-03, plus the single days 2020-08-01 and 2022-08-01. Raw responses, a summary and a comparison with local `rt-gen` and `uevm` are in `reports/data_audit/probe/` (`probe_summary.csv`, `probe_comparison.csv`). Every number below comes from those files. The choice of services is the student's (not decided yet).
+Probe only, no bulk download. Script: `python -m src.data.probe_services`. Windows: 2025-08-01 to 2025-08-03, plus the single days 2020-08-01 and 2022-08-01. A summary, a comparison with local `rt-gen` and `uevm` and the `ren-capacity` responses are in `reports/data_audit/probe/` (`probe_summary.csv`, `probe_comparison.csv`, `ren-capacity_*.csv`); the raw `kgup` and `eak` responses were removed from the repository on 2026-12-23 (last in commit 1de11fc; the script writes them again). Every number below comes from those files. The choice of services is the student's (not decided yet).
 
 Parameters (from the `eptr2` 1.3.9 help mapping): `kgup` and `eak` require `start_date, end_date, region` (optional `org_id, uevcb_id`); the probe used `region="TR1"` and no organization filter. `ren-capacity` requires `period` (first day of a month). No general (non-YEKDEM) installed capacity service was found among the `eptr2` call keys by searching titles for "installed" or "capacity" (that service may exist on the platform but is not exposed in `eptr2`, **not verified**).
 
@@ -322,7 +322,7 @@ Script: `python -m src.data.imbalance_regime`. Output: `reports/data_audit/imbal
 
 ## 12. Weather sources (probe, 2026-10-09)
 
-Probe only, no bulk download: 21 small GET requests, about 0.3 to 0.8 seconds each. Script: `python -m src.data.probe_weather`. Output: `reports/data_audit/weather_probe/` (`probe_summary.csv` plus one CSV per probe and location). No API key, account or credential was used; none is needed for the free API. `.env` was not read.
+Probe only, no bulk download: 21 small GET requests, about 0.3 to 0.8 seconds each. Script: `python -m src.data.probe_weather`. Output: `reports/data_audit/weather_probe/` (`probe_summary.csv`; the CSV per probe and location was removed from the repository on 2026-12-23, last in commit 1de11fc; the script writes them again). No API key, account or credential was used; none is needed for the free API. `.env` was not read.
 
 Locations are **city centre coordinates, not plant locations** (limitation): wind Çanakkale (40.15, 26.41), İzmir (38.42, 27.14), Balıkesir (39.65, 27.89), Hatay (36.20, 36.16); solar Konya (37.87, 32.48), Şanlıurfa (37.16, 38.80). The API snaps them to its grid (ERA5 0.25°: for example Çanakkale → 40.25, 26.50).
 
