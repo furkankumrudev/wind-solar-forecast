@@ -2,11 +2,10 @@
 source CSV (cell by cell, by period where the file has a column per year), every chart draws
 the rows of its table, and the page holds exactly those tables, CSVs and charts. The size
 limit, the two builds with the same bytes, outside requests and overflow at 1280 to 390 px are
-checked for the whole page in tests/test_site.py and tests/test_site_hero.py."""
+checked for the whole page in tests/test_site.py and tests/test_site_one_hour.py."""
 
 from __future__ import annotations
 
-import base64
 import html
 import math
 import re
@@ -68,9 +67,6 @@ def check_by_period(file: pd.DataFrame, table: pd.DataFrame, ids: list[str],
                 assert same(row.iloc[0][name], r[col]), (dict(r[ids]), col)
 
 
-# ---------------------------------------------------------------- the list
-
-
 def test_entries_titles_and_order(entries: list[mr.Entry]) -> None:
     head = [(e.key, e.title) for e in entries[:7]]
     assert head == [("comparisons_all", "All pre-registered comparisons"),
@@ -82,7 +78,8 @@ def test_entries_titles_and_order(entries: list[mr.Entry]) -> None:
                     ("frozen_windows", "Frozen calibration windows")]
     posthoc = entries[7:]
     csvs, _ = dd.posthoc_files(ROOT)
-    assert sorted(e.title for e in posthoc) == sorted(p.name for p in csvs)
+    assert sorted(e.text for e in posthoc) == sorted(p.name for p in csvs)
+    assert all(e.title == mr.POSTHOC_NOTES[e.text].rstrip(".") for e in posthoc)
     assert all(i.label == mr.POSTHOC == "post-hoc, not pre-registered"
                for e in posthoc for i in e.items)
     assert all(i.label == "" for e in entries[:7] for i in e.items)
@@ -103,13 +100,10 @@ def test_checks_of_recomputed_numbers_come_after_the_diagnostics(
         entries: list[mr.Entry]) -> None:
     checks = ["wind_check.csv", "solar_check.csv", "solar_zero_price_check.csv",
               "recompute_deviation.csv", "recompute_display_margins.csv"]
-    groups = [(e.group, e.title) for e in entries]
+    groups = [(e.group, e.text) for e in entries]
     assert [t for g, t in groups if g == "checks"] == checks
     assert [g for g, _ in groups] == [""] * 7 + ["posthoc"] * 7 + ["checks"] * 5
     assert all(e.items[0].label == mr.POSTHOC for e in entries if e.group)
-
-
-# ---------------------------------------------------------------- tables = files
 
 
 def test_all_comparisons_are_the_file() -> None:
@@ -238,13 +232,10 @@ def test_frozen_windows_are_the_two_files() -> None:
 def test_posthoc_tables_are_the_files_as_saved(entries: list[mr.Entry]) -> None:
     for e in entries[7:]:
         (item,) = e.items
-        saved = pd.read_csv(ROOT / dd.POSTHOC_DIR / e.title, dtype=str, keep_default_na=False)
-        assert item.table.equals(saved), e.title
+        saved = pd.read_csv(ROOT / dd.POSTHOC_DIR / e.text, dtype=str, keep_default_na=False)
+        assert item.table.equals(saved), e.text
         assert set(saved["label"]) == {mr.POSTHOC}
         assert all(item.formats[c](v) == v for c in item.formats for v in saved[c])
-
-
-# ---------------------------------------------------------------- the page
 
 
 def view(page: str) -> str:
@@ -259,29 +250,32 @@ def block(page: str, key: str) -> str:
     return m.group(1)
 
 
-def test_section_is_last_in_the_data_view_with_its_sentence(page: str) -> None:
+def test_sections_of_the_data_view(page: str) -> None:
     body = view(page)
-    assert re.findall(r'<section id="([\w-]+)"><h2>', body) == ["charts", "data-files",
-                                                                 "more-results"]
-    sentence = ("The interactive dashboard adds any hour of 2025 and an exploratory fixed-τ "
-                'what-if; see <a href="#/about">About</a>.')
+    assert re.findall(r'<section id="([\w-]+)"><h2>', body) == [
+        "any-day-of-2025", "charts", "more-results", "source-files"]
+    sentence = "Tables and charts that the story leaves out. Click a line to open it."
     assert f'<section id="more-results"><h2>More results</h2><p>{sentence}</p>' in body
+
+
+def level(e: mr.Entry) -> int:
+    """Heading level of an entry: the post-hoc ones stand under a heading of their own."""
+    return 4 if e.group else 3
 
 
 def test_every_item_shows_its_table_csv_and_charts(page: str,
                                                    entries: list[mr.Entry]) -> None:
     body = view(page)
     for e in entries:
-        level = f"h{bs.GROUPS[e.group][0]}"
         title = bs.html_hats(html.escape(e.title, quote=False))
-        assert f'<{level} id="more-{e.key}-h">{title}</{level}>' in body, e.key
+        assert f'<h{level(e)} id="more-{e.key}-h">{title}</h{level(e)}>' in body, e.key
         for item in e.items:
             part = block(body, item.key)
             caption = bs.status(html.escape(item.label)) if item.label else ""
             assert bs.html_hats(bs.table_html(item.table, item.formats, caption)) in part
             uri = re.search(r'href="(data:text/csv[^"]*)" download="([\w]+)\.csv"', part)
             assert uri.group(2) == item.key
-            assert base64.b64decode(uri.group(1).split(",", 1)[1]) == bs.csv_bytes(item.table)
+            assert ts.decode(uri.group(1)) == bs.csv_bytes(item.table)
             tabs = re.findall(rf'id="tab-res-{item.key}-(\w+)"', part)
             assert tabs == (["chart", "table", "sources"] if item.panels
                             else ["table", "sources"])
@@ -301,6 +295,17 @@ def test_every_item_shows_its_table_csv_and_charts(page: str,
                 assert part.count('<div class="key">') == 1
 
 
+def inside(body: str, eid: str) -> str:
+    """The content of the <details> with this id, the entries in it included."""
+    start = body.index(f'id="{eid}"')
+    depth = 1
+    for m in re.finditer(r"<details\b|</details>", body[start:]):
+        depth += 1 if m.group(0) != "</details>" else -1
+        if depth == 0:
+            return body[start:start + m.start()]
+    raise AssertionError(eid)
+
+
 def test_entries_are_closed_with_their_title_and_line_as_summary(
         page: str, entries: list[mr.Entry]) -> None:
     body = view(page)
@@ -308,50 +313,41 @@ def test_entries_are_closed_with_their_title_and_line_as_summary(
                        r"<summary><h(\d) id=\"more-\w+-h\">(.*?)</h\d>"
                        r'<span class="more-text">(.*?)</span></summary>'
                        r'<div class="more-body">', body)
+
+    def line(e: mr.Entry) -> str:
+        text = html.escape(e.text)
+        return f"<code>{text}</code>" if e.group else bs.html_hats(text)
+
     assert [(k, int(lv), int(h), t, x) for lv, k, h, t, x in found] == [
-        (e.key, bs.GROUPS[e.group][0], bs.GROUPS[e.group][0],
-         bs.html_hats(html.escape(e.title, quote=False)), bs.html_hats(html.escape(e.text)))
+        (e.key, level(e), level(e), bs.html_hats(html.escape(e.title, quote=False)), line(e))
         for e in entries]
-    assert body.count("<details") == len(entries) == body.count("</details>")
+    # + the entry around the post-hoc tables and the list of the source files
+    assert body.count("<details") == len(entries) + 2 == body.count("</details>")
     assert not re.search(r"<details[^>]*\bopen\b", body)  # closed until opened
-    # every block sits inside its own entry
-    for e in entries:
-        part = re.search(rf'id="more-{e.key}"[^>]*>(.*?)</details>', body, flags=re.DOTALL)
-        assert all(f'id="res-{i.key}"' in part.group(1) for i in e.items), e.key
+    for e in entries:  # every block sits inside its own entry
+        assert all(f'id="res-{i.key}"' in inside(body, f"more-{e.key}") for i in e.items), e.key
 
 
-def test_checks_heading_between_the_diagnostics_and_the_checks(
+def test_posthoc_entries_stand_together_under_their_label(
         page: str, entries: list[mr.Entry]) -> None:
+    """One closed entry holds them, the diagnostics first; its line and every table in it say
+    'post-hoc, not pre-registered', and no table outside it does."""
     body = view(page)
+    label = '<i class="nb">post-hoc</i>, not pre-registered'
+    assert ('<details class="more-entry lvl-3" id="more-posthoc"><summary><h3>Looked at after '
+            f'the test</h3><span class="more-text">Diagnostics and checks, {label}.</span>'
+            "</summary>") in body
+    group = inside(body, "more-posthoc")
     heading = '<h4 class="more-group" id="more-checks">Checks of recomputed numbers</h4>'
-    assert body.count(heading) == 1
-    at = body.index(heading)
-    posthoc = body.index('id="more-posthoc"')
-    for e in entries:
-        where = body.index(f'id="more-{e.key}"')
-        if e.group == "checks":
-            assert where > at, e.key
-        elif e.group == "posthoc":
-            assert posthoc < where < at, e.key
-        else:
-            assert where < posthoc, e.key
-
-
-def test_posthoc_heading_and_every_table_carry_the_label(page: str,
-                                                         entries: list[mr.Entry]) -> None:
-    body = view(page)
-    label = "<i>post-hoc</i>, not pre-registered"
-    assert (f'<h3 class="more-group" id="more-posthoc">Post-hoc diagnostics ({label})</h3>'
-            in body)
-    head = body.index('id="more-posthoc"')
+    assert body.count(heading) == group.count(heading) == 1
     for e in entries:
         part = block(body, e.items[0].key)
-        if e.items[0].label:
-            assert body.index(f'id="res-{e.items[0].key}"') > head
-            assert f"<caption>{label}</caption>" in part
-        else:
-            assert body.index(f'id="res-{e.items[0].key}"') < head
-            assert "<caption>" not in part
+        assert (f'id="more-{e.key}"' in group) == bool(e.group), e.key
+        assert (f"<caption>{label}</caption>" in part) == bool(e.group), e.key
+        assert bool(e.items[0].label) == bool(e.group), e.key
+        if e.group:
+            after = group.index(f'id="more-{e.key}"') > group.index(heading)
+            assert after == (e.group == "checks"), e.key
 
 
 def test_switches_show_wind_first(page: str) -> None:
@@ -362,7 +358,7 @@ def test_switches_show_wind_first(page: str) -> None:
         assert m, key
         assert re.findall(r'data-case="(\w+)" aria-pressed="(\w+)"', m.group(1)) == [
             ("wind", "true"), ("solar", "false")]
-    assert body.count('data-show="wind"') == 2
+    assert body.count('data-show="wind"') == 3  # + the explorer
 
 
 ALLOWED = ("(1 − ", "1-day", "7-day", "90%", "D−2", "h±1", "h − 1", "h + 1", "Progress Report 2",
@@ -370,7 +366,7 @@ ALLOWED = ("(1 − ", "1-day", "7-day", "90%", "D−2", "h±1", "h − 1", "h + 
 
 
 def test_texts_hold_no_result_number(entries: list[mr.Entry]) -> None:
-    texts = [e.title for e in entries] + [e.text for e in entries]
+    texts = [e.title for e in entries] + [e.text for e in entries if not e.group]
     texts += [i.note for i in items(entries)] + [p.title for i in items(entries)
                                                  for p in i.panels]
     texts += list(mr.POSTHOC_NOTES.values())

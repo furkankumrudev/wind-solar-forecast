@@ -25,6 +25,7 @@ import pandas as pd
 
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
+from src.site import explore
 
 ROOT = dd.ROOT
 TEST_YEAR = 2026
@@ -39,9 +40,6 @@ BASELINES = ("last_value", "same_hour_d2", "same_hour_d7", "climatology")
 LGBM_B = "lightgbm_B_cal"  # LightGBM with weather forecasts, calibrated: the quantiles of our rule
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")
-
-
-# ---------------------------------------------------------------- formats
 
 
 def reduction(x: float) -> str:
@@ -99,9 +97,6 @@ def period_text(first: str, last: str) -> str:
     return f"{start} to {day_text(b)}"
 
 
-# ---------------------------------------------------------------- cells
-
-
 @dataclass(frozen=True)
 class Cell:
     """One value of a saved CSV: the row where every `where` column equals its value (compared
@@ -157,9 +152,6 @@ def totals(case: str, arm: str, column: str) -> Cell:
                                      "arm": arm}, column)
 
 
-# ---------------------------------------------------------------- placeholders
-
-
 Render = Callable[[dict[str, Any], Path], str]
 
 
@@ -169,6 +161,7 @@ class Placeholder:
     cells: dict[str, Cell]
     render: Render
     how: str  # how the text is formed from the cells
+    files: tuple[Path, ...] = ()  # read as a whole, for a value that is not one cell
 
 
 def require(ok: bool, message: str) -> None:
@@ -195,6 +188,30 @@ def verdict_cells(key: str) -> dict[str, Cell]:
     y = TEST_YEAR
     return {"category": comparison(key, f"category_1d_{y}"),
             "fragile": comparison(key, f"fragile_{y}")}
+
+
+# reading of a comparison -> what it did to the cost, for '... the cost'
+EFFECT = {"supported": "lowered", "contradicted": "raised",
+          "no clear difference": "made no clear difference to"}
+
+
+def effect(v: dict[str, Any], _root: Path) -> str:
+    require(not v["fragile"], "the text gives this reading without the word 'fragile'")
+    return EFFECT[str(v["category"])]
+
+
+def window(days: int) -> dict[str, Cell]:
+    """The sensitivity run of our wind rule with another window behind tau-hat."""
+    where = {"analysis": "tau_window", "setting": f"{days} days", "family": "lightgbm",
+             "case": "wind", "track": "B"}
+    return {name: cell(dd.SENSITIVITY, where, f"{column}_{TEST_YEAR}") for name, column in
+            (("reduction", "reduction"), ("low", "reduction_ci_low"),
+             ("high", "reduction_ci_high"))}
+
+
+def window_reduction(v: dict[str, Any], _root: Path) -> str:
+    require(v["low"] <= 0 <= v["high"], "the text says 'each 95% interval includes zero'")
+    return reduction(v["reduction"])
 
 
 def primary_sentence(v: dict[str, Any], _root: Path) -> str:
@@ -257,6 +274,24 @@ def git_commit(_v: dict[str, Any], root: Path) -> str:
     return dd.git_commit(root) or "unknown"
 
 
+def year_placeholders(case: str) -> list[Placeholder]:
+    """The sentence under the year of the explorer: a count of days, and the total of 2025."""
+    arm = f"tau_{dd.WHATIF_KIND[case]}"  # the bid the explorer shows as ours
+    files = (dd.hourly_path("decision", case),)
+    how = f"count of days: sum of cost_{arm} of the day below the sum of cost_median_uncal"
+    return [
+        Placeholder(f"year.{case}_cheaper", {},
+                    lambda _v, root: count(explore.cheaper_days(case, root)[0]), how, files),
+        Placeholder(f"year.{case}_days", {},
+                    lambda _v, root: count(explore.cheaper_days(case, root)[1]),
+                    "count of days with a forecast", files),
+        Placeholder(f"year.{case}_total",
+                    {"reduction": totals(case, arm, "reduction_vs_median_uncal_2025")},
+                    lambda v, _root: (f"{reduction(abs(v['reduction']))} "
+                                      f"{'less' if v['reduction'] > 0 else 'more'}"),
+                    "2 decimals; 'less' for a reduction, 'more' for an increase")]
+
+
 def one(fmt: Callable[[Any], str]) -> Render:
     return lambda v, _root: fmt(v["value"])
 
@@ -264,6 +299,15 @@ def one(fmt: Callable[[Any], str]) -> Render:
 def _placeholders() -> dict[str, Placeholder]:
     y = TEST_YEAR
     items = [
+        Placeholder("primary.reduction_2026",
+                    {"reduction": comparison("wind_rule", f"reduction_{y}")},
+                    positive_reduction, "reduction, 2 decimals; must be positive"),
+        Placeholder("primary.verdict_2026", verdict_cells("wind_rule"), verdict,
+                    "reading with 1-day blocks, ', fragile' if fragile"),
+        Placeholder("wind_cal.effect_2026", verdict_cells("wind_calibration"), effect,
+                    "the reading in words"),
+        Placeholder("solar_rule.effect_2026", verdict_cells("solar_rule"), effect,
+                    "the reading in words"),
         Placeholder("weather_wind.reduction_2026",
                     {"reduction": comparison("wind_weather", f"reduction_{y}")},
                     positive_reduction, "reduction, 2 decimals; must be positive"),
@@ -350,10 +394,16 @@ def _placeholders() -> dict[str, Placeholder]:
         Placeholder("posthoc.corr_2026",
                     {"value": cell(TAU_RELATION, {"year": 2026}, "pearson")}, one(corr),
                     "Pearson, 3 decimals"),
+        *(Placeholder(f"window.reduction_{days}_2026", window(days), window_reduction,
+                      "reduction, 2 decimals; its 95% interval must include zero")
+          for days in (7, 14, 60)),
+        *(p for case in explore.CASES for p in year_placeholders(case)),
         Placeholder("test.period",
                     {"first": cell(RUN_INFO, {"period": "2026 (test)"}, "first_day"),
                      "last": cell(RUN_INFO, {"period": "2026 (test)"}, "last_day")},
                     lambda v, _root: period_text(v["first"], v["last"]), "first to last day"),
+        Placeholder("site.disclaimer", {}, lambda _v, _root: dd.DISCLAIMER,
+                    "the disclaimer of the dashboard (src/app/dashboard_data.DISCLAIMER)"),
         Placeholder("git.commit", {}, git_commit,
                     "short id of the checked-out commit, read from .git (not a CSV)"),
     ]
@@ -390,7 +440,8 @@ def source_table(root: Path = ROOT) -> pd.DataFrame:
         cells = p.cells or {"": None}
         for name, c in cells.items():
             rows.append({"placeholder": key, "cell": name,
-                         "file": c.file.as_posix() if c else ".git (HEAD)",
+                         "file": (c.file.as_posix() if c else
+                                  ", ".join(f.as_posix() for f in p.files) or ".git (HEAD)"),
                          "selector": c.selector() if c else "",
                          "column": c.column if c else "",
                          "value": c.read(root, frames) if c else "", "how": p.how,

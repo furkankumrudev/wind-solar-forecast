@@ -1,4 +1,4 @@
-"""The opening figure of the site (src/site/hero.py, docs/SITE_DESIGN.md, D-58).
+"""The figure of chapter 2 of the site (src/site/one_hour.py, docs/SITE_DESIGN.md, D-58, D-61).
 
 Its numbers are the values of reports/presentation/worked_example.csv, which agree with the hour
 in the hourly decision file; in a headless browser, the bid and cost the page shows at every
@@ -28,7 +28,7 @@ import pytest
 from src.app import dashboard_data as dd
 from src.decision import costs
 from src.site import build_site as bs
-from src.site import hero
+from src.site import one_hour
 from src.site import placeholders as ph
 from tests import site_probe
 
@@ -55,7 +55,7 @@ def decision_row() -> dict[str, str]:
 
 
 W = worked()
-LEVELS = hero.LEVELS
+LEVELS = one_hour.LEVELS
 Q = pd.DataFrame([[float(W[f"cal_q{lv}"]) for lv in LEVELS]],
                  columns=[float(lv) for lv in LEVELS])
 Y = float(W["y_realized"])
@@ -74,11 +74,8 @@ def python_cost(bid: float) -> float:
                                       float(W["imb_price_neg"]) * one).iloc[0])
 
 
-def hero_part(page: str) -> str:
-    return re.search(r'<section class="hero".*?</section>', page, flags=re.DOTALL).group(0)
-
-
-# ---------------------------------------------------------------- the file
+def figure_part(page: str) -> str:
+    return re.search(r'<figure class="hour".*?</figure>', page, flags=re.DOTALL).group(0)
 
 
 def test_embedded_data_is_the_csv(page: str) -> None:
@@ -134,25 +131,15 @@ def test_note_names_the_pre_registered_bid_with_the_csv_values(page: str) -> Non
                 f"uncalibrated forecast ({ph.mwh(float(d['bid_median_uncal']))} MWh); in this "
                 f"hour the rule cost {ph.tl(diff)} TL more than that bid.")
     notes = [html.unescape(re.sub(r"<[^>]+>", "", n)) for n in
-             re.findall(r'<p class="fig-note">(.*?)</p>', hero_part(page), flags=re.DOTALL)]
+             re.findall(r'<p class="fig-note">(.*?)</p>', figure_part(page), flags=re.DOTALL)]
     assert expected in notes
     # the dot at 0.5 is the median of this (calibrated) forecast, not that bid
-    assert "median of this forecast" in bs.HERO_JS
+    assert "median of this forecast" in bs.ONE_HOUR_JS
     assert ph.mwh(float(W["bid_median"])) != ph.mwh(float(d["bid_median_uncal"]))
 
 
-def test_answer_sentences_come_from_the_placeholders(page: str) -> None:
-    text = html.unescape(re.sub(r"<[^>]+>", "", re.search(r'<p class="answer">(.*?)</p>',
-                                                          page).group(1)))
-    assert ph.resolve("primary.sentence_2026") in text
-    assert (f"lowered the 2026 wind cost by {ph.resolve('weather_wind.reduction_2026')} "
-            f"(reading: {ph.resolve('weather_wind.verdict_2026')})") in text
-    assert (f"raised the 2026 cost by {ph.resolve('solar_cal.cost_increase_2026')} "
-            f"(reading: {ph.resolve('solar_cal.verdict_2026')})") in text
-
-
 def test_labels_and_notes_are_kept(page: str) -> None:
-    assert "<i>Illustrative single hour, not evidence.</i>" in hero_part(page)
+    assert "<i>Illustrative single hour, not evidence.</i>" in figure_part(page)
     assert html.escape(dd.DISCLAIMER, quote=False) in page
     assert 'Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a>' in page
     assert "CC BY 4.0" in page
@@ -180,28 +167,30 @@ def test_median_dot_and_marks_keep_their_contrast() -> None:
 
 
 def test_bar_labels_have_their_unit_on_both_sides() -> None:
-    assert '"too much " + fmt(Number(it.mean_c_surplus_window), 2) + " TL/MWh"' in bs.HERO_JS
-    assert '"too little " + fmt(Number(it.mean_c_short_window), 2) + " TL/MWh"' in bs.HERO_JS
+    assert '"too much " + fmt(Number(it.mean_c_surplus_window), 2) + " TL/MWh"' in bs.ONE_HOUR_JS
+    assert '"too little " + fmt(Number(it.mean_c_short_window), 2) + " TL/MWh"' in bs.ONE_HOUR_JS
 
 
 def test_fonts_are_embedded_subsets_with_their_licence(page: str) -> None:
     faces = re.findall(r'@font-face\{font-family:"Literata";font-style:(\w+);.*?'
                        r"base64,([A-Za-z0-9+/=]+)\)", page)
     assert [s for s, _ in faces] == ["normal", "italic"]
-    for (_, data), (name, _) in zip(faces, hero.FONTS.values(), strict=True):
-        file = (ROOT / hero.FONT_DIR / name).read_bytes()
+    for (_, data), (name, _) in zip(faces, one_hour.FONTS.values(), strict=True):
+        file = (ROOT / one_hour.FONT_DIR / name).read_bytes()
         assert file[:4] == b"wOF2"
         assert data == base64.b64encode(file).decode("ascii")
-    licence = (ROOT / hero.FONT_DIR / "OFL.txt").read_text(encoding="utf-8")
+    licence = (ROOT / one_hour.FONT_DIR / "OFL.txt").read_text(encoding="utf-8")
     assert "SIL Open Font License, Version 1.1" in licence
-    assert len(page.encode("utf-8")) < 1_500_000
+    assert len(page.encode("utf-8")) < 2_000_000
 
 
 def shown_characters(page: str) -> set[str]:
-    """Characters of the text of the page and of its charts (not of scripts, styles, data URIs
-    or attributes)."""
+    """Characters of the text of the page and of its charts and of the labels of the chart marks,
+    which are shown under the pointer (not of scripts, styles, data URIs or other attributes)."""
     body = re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.DOTALL)
-    text = html.unescape(re.sub(r"<[^>]+>", "", body))
+    marks = re.findall(r'<g class="mark-[\w-]+ role-mark[^>]*>(.*?)</g>', body, flags=re.DOTALL)
+    labels = " ".join(a for m in marks for a in re.findall(r'aria-label="([^"]*)"', m))
+    text = html.unescape(re.sub(r"<[^>]+>", "", body) + labels)
     return set(text) - set("\n\r\t")
 
 
@@ -211,22 +200,21 @@ def test_font_subsets_have_every_character_of_the_site(page: str) -> None:
 
     chars = shown_characters(page)
     for js_text in ("Generation came in at ", "median of this forecast", "beyond the bid",
-                    "short of the bid", "too much ", "too little ", "Quantile level ", "τˆ−"):
+                    "short of the bid", "too much ", "too little ", "Quantile level ", "τˆ−",
+                    "Point at an hour to read its numbers. Tap ", ": 80% range  to  MWh, "):
         chars |= set(js_text)
     assert {"τ", "ˆ", "Ç", "ı", "İ", "Ş", "−", "–"} <= chars
-    for name, _ in hero.FONTS.values():
-        cmap = TTFont(ROOT / hero.FONT_DIR / name).getBestCmap()
+    for name, _ in one_hour.FONTS.values():
+        cmap = TTFont(ROOT / one_hour.FONT_DIR / name).getBestCmap()
         missing = sorted(c for c in chars if ord(c) not in cmap and c not in "  ")
         assert missing == [], (name, missing)
 
-
-# ---------------------------------------------------------------- in the browser
 
 PROBE = r"""
 <script>
 (function () {
   function wait() {
-    if (document.documentElement.getAttribute("data-hero") !== "ready") return setTimeout(wait, 30);
+    if (document.documentElement.getAttribute("data-hour") !== "ready") return setTimeout(wait, 30);
     setTimeout(run, 30);
   }
   function run() {

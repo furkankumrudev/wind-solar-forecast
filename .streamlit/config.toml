@@ -1,6 +1,33 @@
-# Dashboard settings (D-54, D-55). Read by `streamlit run app/Summary.py` started from the
+# Dashboard settings (D-54, D-55, D-60). Read by `streamlit run app/Summary.py` started from the
 # repository root. No secrets here: the dashboard needs none.
 
 [client]
 # Viewer toolbar: no Deploy button and no developer options in the app menu.
 toolbarMode = "viewer"
+
+[server]
+# Only the computer that runs the dashboard can open it. Without this, Windows asks for a
+# firewall permission at the first start.
+address = "127.0.0.1"
+# Without this, the first start on a computer waits for an e-mail address in the terminal.
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# Always dark, also when the computer is set to light: the colours of the charts are chosen for
+# this background (DARK in src/app/dashboard_charts.py).
+base = "dark"
+backgroundColor = "#12161c"
+secondaryBackgroundColor = "#1b2129"
+textColor = "#e6e9ed"
+borderColor = "#303843"
+# Controls. The default red would read as "contradicted"; a grey would make the chosen button look
+# switched off, and the chosen day of the calendar has white text on this colour.
+primaryColor = "#3a7de0"
+grayColor = "#a3adb8"
+paddingTop = "1rem"
+paddingBottom = "2.5rem"
+headingFontSizes = ["2rem"]
+metricValueFontSize = "1.75rem"

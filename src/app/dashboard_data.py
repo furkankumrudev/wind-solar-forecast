@@ -49,8 +49,6 @@ SENSITIVITY = TEST_DIR / "sensitivity.csv"
 TAU_BY_HOUR = {2025: VALIDATION_DIR / "tau_by_hour.csv", 2026: TEST_2026_DIR / "tau_by_hour.csv"}
 SAVED_TOTALS_2025 = VALIDATION_DIR / "totals.csv"
 
-# ---------------------------------------------------------------- labels (no result numbers)
-
 DISCLAIMER = "Retrospective course-project analysis. Not a trading system or investment advice."
 NO_HOURLY_2026 = ("2026 hourly outputs were not stored; 2026 is shown only as summaries "
                   "(D-53).")
@@ -91,9 +89,6 @@ CASES = {
     "solar": Case("solar", "Solar LightGBM B", ("uncal",), ex.CASES["solar"]["arms"],
                   "tau_uncal"),
 }
-BID_ARMS = ("median_uncal",)  # always drawn; the tau arm of the case is added
-
-# ---------------------------------------------------------------- hourly view
 
 MAX_DAYS = 31
 DEFAULT_RANGE = (date(2025, 8, 1), date(2025, 8, 5))  # 2025-08-06 to 08-11: gap days (D-26)
@@ -187,6 +182,13 @@ def line_frame(fan: pd.DataFrame, dec: pd.DataFrame, case: str, kind: str,
     return pd.concat(parts, ignore_index=True)
 
 
+def extreme_hours(dec: pd.DataFrame, case: str) -> dict[str, pd.Timestamp]:
+    """The 2025 hours in which the tau-hat bid saved the most and cost the most against the
+    point-forecast bid."""
+    diff = dec[f"cost_{CASES[case].tau_arm}"] - dec["cost_median_uncal"]
+    return {"saving": diff.idxmin(), "extra cost": diff.idxmax()}
+
+
 def hour_text(ts: pd.Timestamp) -> str:
     return ts.tz_convert(TZ).strftime("%Y-%m-%d %H:%M")
 
@@ -206,9 +208,6 @@ def hour_arms(dec: pd.DataFrame, ts: pd.Timestamp, case: str) -> pd.DataFrame:
                          "arm": list(CASES[case].arms),
                          "bid_mwh": [float(r[f"bid_{a}"]) for a in CASES[case].arms],
                          "cost_tl": [float(r[f"cost_{a}"]) for a in CASES[case].arms]})
-
-
-# ---------------------------------------------------------------- worked example
 
 
 def half_unit(unit: str) -> float:
@@ -260,17 +259,9 @@ def worked_example_comparison(worked: pd.DataFrame, fan: pd.DataFrame,
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- what-if (2025 only)
-
 WHATIF_KIND = {"wind": "cal", "solar": "uncal"}  # quantiles of the arm CASES[case].tau_arm
 TAU_GRID = np.round(np.arange(0.05, 0.951, 0.05), 2)
-TAU_SLIDER = (0.05, 0.95, 0.01)
-
-
-def slider_grid() -> np.ndarray:
-    """The levels the what-if slider offers: 0.05 to 0.95 in steps of 0.01."""
-    lo, hi, step = TAU_SLIDER
-    return np.round(np.arange(lo, hi + step / 2, step), 2)
+TAU_SLIDER = (0.05, 0.95, 0.01)  # lowest, highest, step
 
 
 def rule_costs(fan: pd.DataFrame, dec: pd.DataFrame, kind: str, tau: pd.Series) -> pd.Series:
@@ -315,9 +306,6 @@ def saved_total(arm: str, case: str, root: Path = ROOT) -> tuple[float, int]:
 
 def same_at_saved_precision(value: float, saved: float) -> bool:
     return ex.same_at_saved_precision(value, saved)
-
-
-# ---------------------------------------------------------------- summaries (2025 and 2026)
 
 
 def read_report(path: Path, root: Path = ROOT) -> pd.DataFrame:
@@ -483,9 +471,6 @@ def posthoc_files(root: Path = ROOT) -> tuple[list[Path], list[Path]]:
     csvs = sorted(p.relative_to(root) for p in d.glob("*.csv"))
     pngs = sorted(p.relative_to(root) for p in d.glob("*.png"))
     return csvs, pngs
-
-
-# ---------------------------------------------------------------- footer
 
 
 def manifest_sources(root: Path = ROOT) -> pd.DataFrame:

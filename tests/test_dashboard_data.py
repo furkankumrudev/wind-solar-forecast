@@ -36,9 +36,6 @@ FILES = {f"hourly_{kind}_lightgbm_{case}_B_2025.csv": (kind, case)
          for case in ("wind", "solar") for kind in ("fan", "decision")}
 
 
-# ---------------------------------------------------------------- read-only guard
-
-
 def imported_modules(path: Path) -> set[str]:
     names: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -82,9 +79,6 @@ def test_guard_detects_model_code_behind_simulate() -> None:
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                          text=True, check=True).stdout.split()
     assert {"lightgbm", "src.models.run_calibration", "src.models.run_lightgbm"} <= set(out)
-
-
-# ---------------------------------------------------------------- same logic as the pipeline
 
 
 def test_constants_match_pipeline() -> None:
@@ -172,9 +166,6 @@ def test_round_trip_keeps_offset_and_values() -> None:
     assert (t["label"] == ex.LABEL).all()
     assert np.abs(ex.quantile_frame(t, "uncal").to_numpy() - q["uncal"].to_numpy()).max() \
         <= 0.0005 + 1e-9
-
-
-# ---------------------------------------------------------------- committed outputs
 
 
 @pytest.fixture(scope="module")

@@ -8,7 +8,7 @@ https://github.com/google/fonts/tree/main/ofl/literata (commit 4e5f06d):
     Literata-Italic[opsz,wght].ttf  sha256 d483dfaeba9cbf4ce71d32a52ee65df82f7e35b15fff8d1011cdb242d1fcd465
 
 Run once, not by the site build: python -m src.site.subset_fonts DIR_WITH_THE_TTF_FILES
-Needs fontTools (a dependency of matplotlib) and brotli (for WOFF2; not a project dependency).
+Needs fontTools and brotli (for WOFF2), both in requirements.txt.
 The optical-size axis is kept whole (7-72); the weight axis is cut to 400-600 in the roman
 (text 400, headline 560) and fixed at 400 in the italic (symbols and status labels).
 """

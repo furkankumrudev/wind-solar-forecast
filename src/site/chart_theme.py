@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import atexit
 import copy
+import html
 import json
 import math
 import re
 import shutil
 import tempfile
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
@@ -48,9 +50,6 @@ SOLAR_ROW = "indexof(datum.row, 'Solar') === 0"
 
 HAT = "τ̂"  # τ with a combining circumflex (U+0302)
 HAT_PLAIN = "τ-hat"  # in attribute values (aria labels of the marks)
-
-
-# ---------------------------------------------------------------- fonts
 
 
 @cache
@@ -118,9 +117,6 @@ def register_fonts() -> Path:
     return folder
 
 
-# ---------------------------------------------------------------- the spec
-
-
 def _recolor(node: object) -> object:
     if isinstance(node, dict):
         return {k: _recolor(v) for k, v in node.items()}
@@ -136,6 +132,7 @@ def _layers(spec: dict) -> list[dict]:
 
 
 LEGEND_LABEL = "replace(datum.label, ' · ', ', ')"
+ROW_PX = 52  # height of a row of an interval chart on phones, with its label above
 # rows of more than LONG characters break (on phones) after the first ': ', else before the
 # first ' (', else after the first ', '
 LONG = 20
@@ -159,6 +156,27 @@ def _row_labels(spec: dict) -> None:
             axis = y.setdefault("axis", {})
             axis["labelExpr"] = SPLIT_LABEL
             axis["labelLimit"] = 260
+
+
+def _is_interval(layer: dict) -> bool:
+    mark = layer["mark"]
+    return (mark["type"] if isinstance(mark, dict) else mark) == "rule" and (
+        "x2" in layer.get("encoding", {}))
+
+
+def _labels_above(spec: dict) -> None:
+    """Interval charts on phones: each row label stands above its intervals, which then have
+    the full width."""
+    rows = 0
+    for layer in _layers(spec):
+        y = layer.get("encoding", {}).get("y")
+        if isinstance(y, dict) and y.get("type") == "nominal":
+            rows = max(rows, len(y["sort"]))
+            y["scale"] = {**y.get("scale", {}), "paddingInner": 0.52, "paddingOuter": 0.42}
+            y["axis"] = {**y.get("axis", {}), "labelAlign": "left", "labelPadding": 0,
+                         "labelOffset": -ROW_PX / 2 + 5, "labelLimit": 350, "ticks": False,
+                         "domain": False}
+    spec["height"] = ROW_PX * rows
 
 
 def _legend_keys(node: object) -> None:
@@ -241,7 +259,12 @@ def spec(chart: alt.TopLevelMixin, width: int, narrow: bool = False,
             if isinstance(y, dict) and "field" in y:
                 y["scale"] = {**y.get("scale", {}), "domain": list(y_domain), "nice": False}
     _legend_keys(d)
-    if narrow:
+    if any(_is_interval(layer) for layer in _layers(d)):
+        # a scale on both sides of zero: its first and last label stand under their tick
+        d["config"]["axis"]["labelFlush"] = False
+        if narrow:
+            _labels_above(d)
+    elif narrow:
         _row_labels(d)
     if solar_rows:
         _solar_rows(d)
@@ -262,9 +285,6 @@ def legend_key(chart: alt.TopLevelMixin) -> tuple[str, list[tuple[str, str, list
             return color.get("title", ""), list(zip(labels, color["scale"]["range"],
                                                     dash["scale"]["range"], strict=True))
     raise ValueError("no keyed legend in the chart")
-
-
-# ---------------------------------------------------------------- SVG
 
 
 def svg_size(svg: str) -> tuple[int, int]:
@@ -296,10 +316,10 @@ def _lean(svg: str) -> str:
 
 
 def _short_numbers(svg: str) -> str:
-    """Coordinates in path data and transforms with at most three decimals (Vega writes up to
-    sixteen; a thousandth of a pixel is not visible)."""
+    """Coordinates in path data and transforms with at most two decimals (Vega writes up to
+    sixteen; a hundredth of a pixel is not visible)."""
     def cut(m: re.Match[str]) -> str:
-        return m.group(1) + re.sub(r"(\d+\.\d{3})\d+", r"\1", m.group(2)) + m.group(3)
+        return m.group(1) + re.sub(r"(\d+\.\d{2})\d+", r"\1", m.group(2)) + m.group(3)
     return re.sub(r'(\s(?:d|transform)=")([^"]*)(")', cut, svg)
 
 
@@ -325,6 +345,20 @@ def fitted_svg(chart: alt.TopLevelMixin, target: int, narrow: bool = False,
     raise ValueError(f"chart is {svg_size(svg)[0]} px wide, more than {target}")
 
 
+def picture(chart: alt.TopLevelMixin, width: int, height: int,
+            solar_rows: bool = False) -> str:
+    """A chart as a small picture: its marks alone, without axes, grid, labels and legend."""
+    margin = 3
+    d = spec(chart, width - 2 * margin, solar_rows=solar_rows, legend=False, aria=False)
+    d["height"], d["padding"], d["autosize"] = height - 2 * margin, margin, {"type": "none"}
+    for layer in _layers(d):
+        for name in ("x", "y"):
+            channel = layer.get("encoding", {}).get(name)
+            if isinstance(channel, dict) and "field" in channel:
+                channel["axis"] = None
+    return render(d)
+
+
 def hats(svg: str) -> str:
     """τ̂ in the text of a chart SVG as an italic τ with a positioned circumflex; in attribute
     values (aria labels of the marks) as 'τ-hat'."""
@@ -340,6 +374,27 @@ def hats(svg: str) -> str:
 
     svg = re.sub(r">([^<]*" + HAT + r"[^<]*)<", text, svg)
     return svg.replace(HAT, HAT_PLAIN)
+
+
+MARKS = re.compile(r'(<g class="mark-([\w-]+) role-mark[^>]*>)(.*?)(</g>)', re.DOTALL)
+LABEL = re.compile(r' aria-label="([^"]*)"')
+
+
+def mark_labels(svg: str, say: Callable[[dict[str, str]], tuple[str, str]]) -> str:
+    """The label Vega writes on every mark ('field: value; field: value') as a short text, which
+    the page shows under the pointer and by which it finds the marks of a takeaway. `say` gives
+    the name and the value of a mark; a line holds many values and keeps its name only, a
+    reference line gets no label."""
+    def group(m: re.Match[str]) -> str:
+        def label(a: re.Match[str]) -> str:
+            fields = dict(part.split(": ", 1) for part in html.unescape(a.group(1)).split("; "))
+            if "v" in fields:
+                return ""
+            name, value = say(fields)
+            text = name if m.group(2) == "line" else f"{name}: {value}"
+            return f' aria-label="{html.escape(text)}"'
+        return m.group(1) + LABEL.sub(label, m.group(3)) + m.group(4)
+    return MARKS.sub(group, svg)
 
 
 def inline(svg: str, prefix: str, cls: str, label: str) -> str:

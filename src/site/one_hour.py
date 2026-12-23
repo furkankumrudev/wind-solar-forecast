@@ -1,13 +1,13 @@
-"""The opening figure of the site (docs/SITE_DESIGN.md, D-58): one wind hour that the reader can
+"""The figure of chapter 2 (docs/SITE_DESIGN.md, D-58, D-61): one wind hour that the reader can
 bid on.
 
 The hour of reports/presentation/worked_example.csv is embedded as JSON with its values as
 written in the CSV; the page script draws the 19 calibrated quantiles and moves the bid along
 them. Before the script runs, the page shows the CSV values at τ̂; the script computes the bid
 and cost of every handle position from the embedded quantiles and prices as
-src.decision.costs.quantile_at and imbalance_cost do (tests/test_site_hero.py compares them in
-a browser). The headline, the notes, the intro and the 2026 answer are text of
-src/site/content.md with placeholders.
+src.decision.costs.quantile_at and imbalance_cost do (tests/test_site_one_hour.py compares them
+in a browser). The note on the pre-registered bid is text of src/site/content.md with
+placeholders.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import base64
 import html
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -31,8 +32,6 @@ HOUR_ITEMS = ("ptf", "imb_price_pos", "imb_price_neg", "c_surplus", "c_short", "
               "mean_c_surplus_window", "mean_c_short_window", "window_first_day",
               "window_last_day", "y_realized", "bid_median", "bid_tau_hat", "cost_median",
               "cost_tau_hat", "surplus_tau_hat", "shortfall_tau_hat")
-
-# ---------------------------------------------------------------- data
 
 
 def hour_items(root: Path = ROOT) -> tuple[str, dict[str, str]]:
@@ -65,7 +64,15 @@ MATH_HAT = ('<mover accent="true"><mi mathvariant="normal" class="sym">τ</mi>'
             '<mo stretchy="false">ˆ</mo></mover>')
 
 
-# ---------------------------------------------------------------- markup
+def cost(name: str) -> str:
+    return (f'<msub><mi mathvariant="normal" class="sym">c</mi><mtext>{name}</mtext></msub>')
+
+
+# the quantile of the bidding rule, for the text of chapter 2
+RULE = ('<math display="block" class="rule" aria-label="tau = c surplus / (c surplus + c short)">'
+        '<mrow><mi mathvariant="normal" class="sym">τ</mi><mo>=</mo>'
+        f'<mfrac>{cost("surplus")}<mrow>{cost("surplus")}<mo>+</mo>{cost("short")}</mrow></mfrac>'
+        "</mrow></math>")
 
 
 def live_sentence(v: dict[str, str]) -> str:
@@ -122,13 +129,13 @@ def numbers_table(hour: str, v: dict[str, str], root: Path) -> str:
     ]
     body = "".join(f'<tr><th scope="row">{esc(a)}</th><td><code>{esc(b)}</code></td>'
                    f'<td class="n">{c}</td><td>{esc(d)}</td></tr>' for a, b, c, d in rows)
-    csv = base64.b64encode((root / dd.WORKED_EXAMPLE).read_bytes()).decode("ascii")
+    csv = quote((root / dd.WORKED_EXAMPLE).read_bytes(), safe=",:;/()+=*|")
     return ('<details class="sources"><summary>Numbers and sources for this hour</summary>'
             f"<p>All values of the hour {esc(hour)} are read from "
             f"<code>{dd.WORKED_EXAMPLE.as_posix()}</code>; the same hour is in "
             f"<code>{dd.hourly_path('decision', 'wind').as_posix()}</code> and "
             f"<code>{dd.hourly_path('fan', 'wind').as_posix()}</code>. "
-            f'<a download="worked_example.csv" href="data:text/csv;base64,{csv}">'
+            f'<a download="worked_example.csv" href="data:text/csv,{csv}">'
             "Download the CSV</a>.</p>"
             '<div class="table-wrap"><table><thead><tr><th scope="col">Value</th>'
             '<th scope="col">Item</th><th scope="col" class="n">Number</th>'
@@ -152,24 +159,19 @@ def hour_data(root: Path = ROOT) -> str:
                       separators=(",", ":"))
 
 
-def hero_html(h1: str, subtitle: str, note: str, intro: str, answer: str,
-              root: Path = ROOT) -> str:
-    """The first screen: headline, subtitle, the figure of one hour with its readout and notes,
-    the intro and the 2026 answer. Text arguments are HTML."""
+def figure_html(note: str, root: Path = ROOT) -> str:
+    """The figure of one hour with its readout and notes; `note` is HTML."""
     hour, v = hour_items(root)
     window = window_text(v["window_first_day"], v["window_last_day"])
     s = ph.tl(float(v["mean_c_surplus_window"]))
     k = ph.tl(float(v["mean_c_short_window"]))
     hhmm = pd.Timestamp(hour).strftime("%H:%M")
-    return f"""<section class="hero" aria-labelledby="title"><div class="wrap hero-grid">
-<h1 id="title" tabindex="-1">{h1}</h1>
-<p class="subtitle">{subtitle}</p>
-<figure class="hour" aria-labelledby="hour-title">
+    return f"""<figure class="hour" aria-labelledby="hour-title">
 <div class="plot-col"><div id="plot"><p class="nojs">The figure needs JavaScript; its numbers are in the table under “Numbers and sources for this hour”.</p></div>
-<p class="fig-note">The grey bar splits the axis in proportion to the mean costs at {hhmm} on {esc(window)} of producing one MWh too much ({s} TL) and too little ({k} TL); the split is τ̂. Drag across the figure, or select it and use the arrow keys, to move the bid.</p>
+<p class="fig-note">The grey bar splits the axis in proportion to the mean costs at {hhmm} on {esc(window)} of producing one MWh too much ({s} TL) and too little ({k} TL); the split is τ̂. <span class="screen">Drag across the figure, or select it and use the arrow keys, to move the bid.</span></p>
 <p class="fig-note">{note}</p></div>
 <figcaption class="readout">
-<h2 class="hour-title" id="hour-title">One hour of wind</h2>
+<h3 class="hour-title" id="hour-title">One hour of wind</h3>
 <p class="when">{esc(ph.hour_title(hour))}, Türkiye time. LightGBM with weather forecasts, calibrated quantiles, 2025 <i>validation</i>. <i>Illustrative single hour, not evidence.</i></p>
 {live_sentence(v)}
 <p class="aside">One hour is only an illustration; the rule aims at a lower cost over many hours.</p>
@@ -177,7 +179,4 @@ def hero_html(h1: str, subtitle: str, note: str, intro: str, answer: str,
 {fraction(v)}
 {numbers_table(hour, v, root)}
 </figcaption>
-</figure>
-<p class="lede">{intro}</p>
-<p class="answer">{answer}</p>
-</div></section>"""
+</figure>"""

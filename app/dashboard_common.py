@@ -1,12 +1,14 @@
-"""Thin Streamlit layer of the read-only dashboard (D-52, D-53, D-55): import path, cached
+"""Thin Streamlit layer of the read-only dashboard (D-52, D-53, D-55, D-60): import path, cached
 readers of the saved files (st.cache_data around the pure functions of src/app/dashboard_data.py)
-and the frame of every page: the question as title with the disclaimer, the short answer, closed
-"Details" expanders, the link to the next page, and attribution and sources at the bottom.
+and the parts every page shares: the question as title with the disclaimer, the short answer, the
+wind/solar choice, result cards, charts, tables, closed "Details" sections, the link to the next
+page and the sources at the bottom.
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +18,9 @@ if str(ROOT) not in sys.path:  # `streamlit run app/Summary.py` puts only app/ o
 import pandas as pd
 import streamlit as st
 
+from src.app import dashboard_charts as charts
 from src.app import dashboard_data as dd
+from src.app import dashboard_story as story
 
 
 @st.cache_data(show_spinner=False)
@@ -62,41 +66,63 @@ def git_commit() -> str | None:
 
 
 # Number formats of the tables (D-54): thousands separator; MWh 1 decimal; TL 0 decimals (2 in
-# the hourly tables); prices and unit costs in TL/MWh 2 decimals; tau 3 decimals; shares in %.
-def mwh(label: str | None = None, help: str | None = None):
-    return st.column_config.NumberColumn(label, format="%,.1f", help=help)
+# the hourly tables); prices and unit costs in TL/MWh 2 decimals; tau 3 decimals; shares in %
+# with 1 decimal, cost reductions with 2 as in Progress Report 2. Percent columns hold
+# fractions; `table` turns them into percent. The percent format of Streamlit is not used: it
+# follows the language of the browser ("%7,53" in Turkish) and cuts decimals instead of rounding
+# them (7.528% was shown as 7.52%, D-60).
+PERCENT = "%%"
 
 
-def tl(label: str | None = None, help: str | None = None, decimals: int = 0):
-    return st.column_config.NumberColumn(label, format=f"%,.{decimals}f", help=help)
+def number(label: str, spec: str, help: str | None = None):
+    return st.column_config.NumberColumn(label, format=spec, help=help)
 
 
-def price(label: str | None = None, help: str | None = None):
-    return st.column_config.NumberColumn(label, format="%,.2f", help=help)
+def mwh(label: str, help: str | None = None):
+    return number(label, "%,.1f", help)
 
 
-def tau(label: str | None = None, help: str | None = None):
-    return st.column_config.NumberColumn(label, format="%.3f", help=help)
+def tl(label: str, help: str | None = None, decimals: int = 0):
+    return number(label, f"%,.{decimals}f", help)
 
 
-def share(label: str | None = None, help: str | None = None):
-    return st.column_config.NumberColumn(label, format="percent", help=help)
+def price(label: str, help: str | None = None):
+    return number(label, "%,.2f", help)
 
 
-def reduction(label: str | None = None, help: str | None = None):
-    """Cost reductions with exactly 2 decimals, as in Progress Report 2 (the step sets the
-    precision of the percent format)."""
-    return st.column_config.NumberColumn(label, format="percent", step=0.0001, help=help)
+def tau(label: str, help: str | None = None):
+    return number(label, "%.3f", help)
 
 
-def count(label: str | None = None, help: str | None = None):
-    return st.column_config.NumberColumn(label, format="%,d", help=help)
+def share(label: str, help: str | None = None, decimals: int = 1):
+    return number(label, f"%.{decimals}f{PERCENT}", help)
 
 
-def chart(title: str, figure, alt: str) -> None:
-    """A chart with its title written above it, so the title is never cut (D-54)."""
-    st.markdown(f"**{title}**")
-    st.altair_chart(figure, alt=alt)
+def reduction(label: str, help: str | None = None):
+    return share(label, help, decimals=2)
+
+
+def count(label: str, help: str | None = None):
+    return number(label, "%,d", help)
+
+
+# columns of the tables of comparisons
+INTERVAL_COLUMNS = {"reduction": reduction("Cost reduction"),
+                    "reduction_ci_low_1d": reduction("95% low (1-day)"),
+                    "reduction_ci_high_1d": reduction("95% high (1-day)"),
+                    "reduction_ci_low_7d": reduction("95% low (7-day)"),
+                    "reduction_ci_high_7d": reduction("95% high (7-day)")}
+READING_COLUMNS = {"category_1d": "Reading (1-day blocks)",
+                   "category_7d": "Reading (7-day blocks)", "fragile": "Fragile"}
+
+
+def table(data: pd.DataFrame, columns: dict, alt: str) -> None:
+    """The columns of `data` named in `columns`, in that order. `columns`: column -> its plain
+    name, or one of the number formats above with the plain name."""
+    percent = [name for name, config in columns.items() if isinstance(config, dict)
+               and str(config["type_config"].get("format")).endswith(PERCENT)]
+    st.dataframe(data[list(columns)].assign(**{name: 100 * data[name] for name in percent}),
+                 hide_index=True, column_config=columns, alt=alt)
 
 
 def header(title: str, page_title: str) -> None:
@@ -113,12 +139,56 @@ def answer(text: str) -> None:
     st.markdown(ANSWER_PREFIX + text)
 
 
+CASE_KEY = "case"
+
+
+def pick_case() -> str:
+    """Wind or solar; the choice is kept when the reader moves to another page. Every page has
+    its own widget with this key, and a new widget does not take over the value of the old one,
+    so the choice is set again in each run."""
+    st.session_state[CASE_KEY] = st.session_state.get(CASE_KEY) or "wind"
+    return st.segmented_control("Case", options=list(dd.CASES), key=CASE_KEY, required=True,
+                                format_func=story.CASE_NAME.get, persist_state="session")
+
+
+READING_HELP = ("Reading rule of the test plan, from the 95% interval with 1-day blocks. "
+                "Supported: the whole interval is on the lower-cost side. Contradicted: it is on "
+                "the higher-cost side. No clear difference: it contains zero.")
+
+
+def result_cards(cards: Sequence[story.Card]) -> None:
+    """Cards side by side, each read from top to bottom: '<title>: imbalance cost 7.53% lower
+    than ...', the interval and the reading."""
+    for column, c in zip(st.columns(len(cards)), cards, strict=True):
+        with column, st.container(border=True, height="stretch"):
+            st.markdown(f"**{c.title}**", help=f"Technical name: {c.technical}")
+            st.metric("Imbalance cost", c.value)
+            st.caption(f"{c.than}  \n{c.note}")
+            with st.container(horizontal=True, gap="small"):
+                st.badge(c.reading, color=c.color, help=READING_HELP)
+                if c.fragile:
+                    st.badge("fragile: 7-day blocks read differently", color="orange",
+                             icon=":material/warning:")
+
+
+def chart(title: str, figure, alt: str, height: int | None = None, columns: int = 2) -> None:
+    """A chart with its title written above it, so the title is never cut (D-54), and its
+    legend in at most `columns` columns above the plot. `height`: of the plot, in px."""
+    st.markdown(f"**{title}**")
+    st.altair_chart(charts.for_page(figure, height, columns), alt=alt)
+
+
 DETAILS_PREFIX = "Details: "
 
 
-def details(topic: str, icon: str = ":material/expand_content:"):
-    """A closed expander for everything below the main chart (D-55)."""
-    return st.expander(DETAILS_PREFIX + topic, expanded=False, icon=icon)
+def details(topic: str, body: Callable[[], None], icon: str) -> None:
+    """A closed section for everything below the main chart (D-55). `body` runs only while the
+    section is open, so a page neither computes nor sends what is not shown (D-60)."""
+    section = st.expander(DETAILS_PREFIX + topic, icon=icon, key=f"open_{body.__name__}",
+                          on_change="rerun")
+    if section.open:
+        with section:
+            body()
 
 
 # story order of the pages (D-55)
@@ -137,13 +207,7 @@ def next_page(current: str) -> None:
 
 
 def footer() -> None:
-    st.divider()
-    st.caption(dd.OPEN_METEO)
-    st.caption("Generation, price and imbalance price data: EPIAS Transparency Platform.")
     commit = git_commit()
-    st.caption(f"Code version (git commit): `{commit}`" if commit else
-               "Code version (git commit): not available")
-    with st.expander("Hourly data sources (reports/dashboard/manifest.csv)",
-                     icon=":material/description:"):
-        st.dataframe(manifest_sources(), hide_index=True,
-                     alt="Source files and SHA-256 prefixes of the exported hourly files")
+    version = f"`{commit}`" if commit else "not available"
+    st.caption(f"{dd.OPEN_METEO} Generation, price and imbalance price data: EPIAS Transparency "
+               f"Platform. Code version (git commit): {version}")

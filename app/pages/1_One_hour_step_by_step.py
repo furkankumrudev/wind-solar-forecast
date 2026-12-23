@@ -1,7 +1,8 @@
-"""One hour step by step, 2025 validation (D-53, D-55): the cost ratio, the forecast and the
-bids of one hour, the forecast distribution of the hour with the bids on it, and the day around
-it. Details: all bids of the hour, the worked example check and the multi-day view. Reads
-reports/dashboard/ and reports/presentation/worked_example.csv only."""
+"""One hour step by step, 2025 validation (D-53, D-55, D-60): the cost ratio, the bids and the
+cost of one hour as three cards, the forecast distribution of the hour with the bids on it, and
+the day around it. Details: all bids of the hour, the worked example check, the multi-day view
+and the sources of the hourly files. Reads reports/dashboard/ and
+reports/presentation/worked_example.csv only."""
 
 from datetime import date
 
@@ -13,122 +14,105 @@ from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
 
 PAGE = "pages/1_One_hour_step_by_step.py"
+EXAMPLES = {"worked": "Worked example (wind)", "saving": "Largest saving of 2025",
+            "extra cost": "Largest extra cost of 2025"}
 common.header(common.STORY[1][1], "One hour step by step")
-st.caption(f"Period: {dd.PERIODS[2025]}. {dd.NO_HOURLY_2026}")
+st.caption(f"Period: {dd.PERIODS[2025]}, LightGBM with weather. {dd.NO_HOURLY_2026}")
 
 ss = st.session_state
-ss.setdefault("oh_case", "wind")
 ss.setdefault("oh_day", dd.WORKED_HOUR.date())
 ss.setdefault("oh_hour", dd.WORKED_HOUR.strftime("%H:%M"))
 
 
-def to_worked_example() -> None:
-    ss["oh_case"] = "wind"
-    ss["oh_day"] = dd.WORKED_HOUR.date()
-    ss["oh_hour"] = dd.WORKED_HOUR.strftime("%H:%M")
+def show_example() -> None:
+    """Move the case, the day and the hour to the example picked in the menu."""
+    name = ss["oh_example"]
+    if name == "worked":
+        ss[common.CASE_KEY], ts = "wind", dd.WORKED_HOUR
+    else:
+        shown = ss[common.CASE_KEY]
+        ts = dd.extreme_hours(common.hourly(shown)[1], shown)[name]
+    ss["oh_day"], ss["oh_hour"] = ts.date(), ts.strftime("%H:%M")
 
 
 with st.container(horizontal=True, vertical_alignment="bottom"):
-    case = st.segmented_control("Case", options=list(dd.CASES), key="oh_case", required=True,
-                                format_func=lambda c: dd.CASES[c].title)
+    case = common.pick_case()
     fan, dec = common.hourly(case)
     day = st.date_input("Day", key="oh_day", min_value=dec.index.min().date(),
-                        max_value=dec.index.max().date(), format="YYYY-MM-DD")
+                        max_value=dec.index.max().date(), format="YYYY-MM-DD", width=160,
+                        persist_state="session")
     day = day if isinstance(day, date) else dd.WORKED_HOUR.date()
-    day_dec = dd.select_days(dec, day, day)
-    options = [ts.strftime("%H:%M") for ts in day_dec.index]
-    if options and ss.get("oh_hour") not in options:
-        ss["oh_hour"] = options[0]
-    hour = st.selectbox("Hour", options=options, key="oh_hour") if options else None
-    st.button("Worked example hour", icon=":material/calculate:", key="oh_worked_button",
-              on_click=to_worked_example,
-              help=f"Wind, {dd.hour_text(dd.WORKED_HOUR)}: {dd.WORKED_LABEL}")
+    st.menu_button("Example hours", options=list(EXAMPLES), format_func=EXAMPLES.get,
+                   key="oh_example", on_click=show_example, icon=":material/bookmark:",
+                   help="The worked example and the two extremes of the year against the "
+                        "point-forecast bid")
 
+day_dec = dd.select_days(dec, day, day)
+options = [ts.strftime("%H:%M") for ts in day_dec.index]
 if not options:
     st.warning(f"{day} has no evaluated hours (gap day of the weather forecasts, D-26). "
                "Pick another day.", icon=":material/event_busy:")
     common.footer()
     st.stop()
+if ss["oh_hour"] not in options:  # solar has daytime hours only
+    ss["oh_hour"] = options[len(options) // 2]
+hour = st.select_slider("Hour", options=options, key="oh_hour", persist_state="session")
 
 ts = day_dec.index[options.index(hour)]
 step = story.hour_step(fan, dec, ts, case, common.worked_example())
 common.answer(story.hour_answer(step))
-if case == "solar":
-    st.caption(f"Solar: the τ̂ bid uses the uncalibrated quantiles. {dd.SOLAR_CAL_NOTE}")
-elif ts == dd.WORKED_HOUR:
-    st.caption(f"This is the hour of the worked example ({dd.WORKED_LABEL}).")
 
-# ---------------------------------------------------------------- three steps
-rule_name = dd.ARM_NAMES[step.tau_arm]
-point_name = dd.ARM_NAMES["median_uncal"]
 s1, s2, s3 = st.columns(3)
 with s1, st.container(border=True, height="stretch"):
-    st.markdown("**1 · Cost ratio → τ̂**")
-    st.metric("τ̂ (estimated before delivery)", f"{step.tau_hat:.3f}",
+    st.markdown("**1 · Cost ratio**")
+    st.metric("τ̂ (estimated before the bid)", f"{step.tau_hat:.3f}",
               help="τ̂ = mean c_surplus / (mean c_surplus + mean c_short), means over the same "
                    "delivery hour of the 30 days up to D-2")
-    if step.window_means is not None:
-        w = step.window_means
-        st.caption(f"30-day means of the same hour, {w['first_day']} to {w['last_day']} "
-                   f"(from {dd.WORKED_EXAMPLE.as_posix()}): c_surplus "
-                   f"{w['mean_c_surplus']:,.2f} and c_short {w['mean_c_short']:,.2f} TL/MWh, so "
-                   f"τ̂ = {w['mean_c_surplus']:,.2f} / ({w['mean_c_surplus']:,.2f} + "
-                   f"{w['mean_c_short']:,.2f}).")
-    else:
-        st.caption("The 30-day mean costs behind τ̂ are not stored in the hourly file.")
-    st.caption(f"Realized in this hour, known only after delivery: c_surplus "
-               f"{step.c_surplus:,.2f} TL/MWh, c_short {step.c_short:,.2f} TL/MWh, "
-               f"τ* = {step.tau_star:.3f}.")
+    st.caption(story.tau_note(step))
 with s2, st.container(border=True, height="stretch"):
-    st.markdown("**2 · Forecast → bid**")
-    st.metric(rule_name, f"{step.bid_rule:,.1f} MWh",
+    st.markdown("**2 · Bid**")
+    st.metric(dd.ARM_NAMES[step.tau_arm], f"{step.bid_rule:,.1f} MWh",
               help=f"Technical name: {step.tau_arm}. The {dd.VARIANTS[step.kind]} forecast "
                    f"quantile at τ̂, interpolated between the 19 levels")
-    st.metric(point_name, f"{step.bid_point:,.1f} MWh",
+    st.metric(dd.ARM_NAMES["median_uncal"], f"{step.bid_point:,.1f} MWh",
               help="Technical name: median_uncal. The 0.5 quantile of the uncalibrated "
                    "forecast")
-    clipped = (f" τ̂ is outside the quantile levels, so the bid uses level {step.tau_used:.2f}."
-               if step.tau_used != step.tau_hat else "")
-    st.caption(f"Our rule bids the {dd.VARIANTS[step.kind]} forecast at level τ̂ = "
-               f"{step.tau_hat:.3f}; a bid below zero is set to zero.{clipped}")
+    st.caption(story.bid_note(step))
 with s3, st.container(border=True, height="stretch"):
-    st.markdown("**3 · Outcome**")
-    st.metric("Realized generation", f"{step.y:,.1f} MWh")
-    st.metric(f"Imbalance cost, {rule_name.split(':')[0].lower()}", f"{step.cost_rule:,.2f} TL",
-              help=f"Technical name: cost_{step.tau_arm}")
-    st.metric("vs point-forecast bid (uncalibrated median)", story.signed_tl(step.diff),
-              help=f"Our rule minus the point-forecast bid: {step.cost_rule:,.2f} − "
-                   f"{step.cost_point:,.2f} TL (bid {step.bid_point:,.1f} MWh, median_uncal). "
-                   "The comparison of the primary hypothesis.")
-    variant = dd.VARIANTS[step.kind]
-    st.metric(f"vs median of the same {variant} distribution", story.signed_tl(step.diff_same),
-              help=f"Our rule minus the median of the {variant} quantiles: "
-                   f"{step.cost_rule:,.2f} − {step.cost_same:,.2f} TL (bid "
-                   f"{step.bid_same:,.1f} MWh, {step.same_arm})."
-                   + ("" if step.same_is_point else
-                      " The comparison of Progress Report 2, Table 5.1."))
-    st.caption("Positive: our rule cost more than the reference in this hour."
-               + (" Solar: the τ̂ bid uses the uncalibrated quantiles, so both references are "
-                  "the point-forecast bid." if step.same_is_point else ""))
+    st.markdown("**3 · Cost in this hour**")
+    st.metric("vs point-forecast bid", story.signed_tl(step.diff),
+              help=f"{dd.ARM_NAMES[step.tau_arm]} minus the point-forecast bid: "
+                   f"{step.cost_rule:,.2f} − {step.cost_point:,.2f} TL (median_uncal). The "
+                   "comparison of the primary hypothesis.")
+    if not step.same_is_point:
+        st.metric("vs median bid (calibrated)", story.signed_tl(step.diff_same),
+                  help=f"Our rule minus the median of the same calibrated forecast: "
+                       f"{step.cost_rule:,.2f} − {step.cost_same:,.2f} TL (bid "
+                       f"{step.bid_same:,.1f} MWh, median_cal). The comparison of Progress "
+                       "Report 2, Table 5.1.")
+    st.caption(story.cost_note(step))
 
+if case == "solar":
+    st.caption(f"The τ̂ bid of solar uses the uncalibrated quantiles here. {dd.SOLAR_CAL_NOTE}")
+for name, extreme in dd.extreme_hours(dec, case).items():
+    if ts == extreme:
+        st.caption(f"The {case} hour of 2025 with the largest {name} of the τ̂ bid against the "
+                   f"point-forecast bid ({dd.WORKED_LABEL}).")
 note = story.worked_note(step, common.worked_example())
 if note is not None:
-    st.caption(note)
+    st.caption(f"Hour of the worked example ({dd.WORKED_LABEL}). {note}")
 
-# ---------------------------------------------------------------- main chart
 curves, paths, x_range = story.hour_curves(fan, step)
 common.chart(f"Forecast distribution of {dd.hour_text(ts)} and the two bids",
-             charts.hour_chart(curves, paths, x_range),
+             charts.hour_chart(curves, paths, x_range, colors=charts.DARK),
              alt="Forecast quantile curve of the selected hour: generation against quantile "
                  "level, with the tau-hat bid and the median bid read off the curve and the "
-                 "realized generation as a vertical line")
-st.caption("Blue curve: the 19 saved quantiles of the hour joined by lines (x: generation, "
-           "y: quantile level). Our rule goes across at the height τ̂ to the curve and down to "
-           "its bid (green); the point-forecast bid does the same at 0.5 (grey). Black: "
-           + ("realized generation. Wind: our rule uses the calibrated quantiles (dark blue); "
-              "the point-forecast bid is the median of the uncalibrated ones (light blue)."
-              if case == "wind" else
-              "realized generation. Solar: uncalibrated quantiles only."))
+                 "realized generation as a vertical line", columns=3)
+st.caption("Start on the left at height τ̂, go across to the curve and down: that is the τ̂ bid "
+           "(green). The point-forecast bid does the same at 0.5 (grey). "
+           + ("Our rule uses the calibrated curve (bright blue), the point-forecast bid the "
+              "uncalibrated one (dark blue)." if case == "wind" else
+              "Solar: uncalibrated quantiles only."))
 
 day_fan = dd.select_days(fan, day, day)
 common.chart(f"The day around it: {day}",
@@ -136,46 +120,41 @@ common.chart(f"The day around it: {day}",
                               dd.line_frame(day_fan, day_dec, case, step.kind,
                                             with_median=False),
                               dd.wall_time(day_dec.index[[options.index(hour)]])[0],
-                              height=260),
+                              colors=charts.DARK),
              alt="Forecast bands, realized generation and the two bids over the selected day; "
-                 "the red line marks the selected hour")
+                 "the red line marks the selected hour", height=190, columns=3)
 st.caption(f"Bands: central 5–95%, 10–90% and 25–75% intervals of the {dd.VARIANTS[step.kind]} "
            "quantiles. Red dashed line: the selected hour.")
 
-# ---------------------------------------------------------------- details
-with common.details("all bids in this hour", icon=":material/table:"):
-    st.dataframe(
-        dd.hour_quantities(dec, ts), hide_index=True,
-        column_config={
-            "hour": "Hour",
-            "y_mwh": common.mwh("Realized (MWh)"),
-            "ptf": common.price("PTF (TL/MWh)"),
-            "c_surplus": common.price("c_surplus (TL/MWh)",
-                                      help="PTF minus the positive imbalance price"),
-            "c_short": common.price("c_short (TL/MWh)",
-                                    help="Negative imbalance price minus PTF"),
-            "tau_hat": common.tau("τ̂ estimated", help="From the 30-day mean costs up to D-2"),
-            "tau_star": common.tau("τ* realized", help="From the realized costs of the hour"),
-        },
-        alt="Realized generation, prices, unit costs and τ of the selected hour")
-    st.dataframe(
-        dd.hour_arms(dec, ts, case), hide_index=True,
-        column_config={
-            "bid": "Bid",
-            "arm": "Technical name",
-            "bid_mwh": common.mwh("Bid (MWh)"),
-            "cost_tl": common.tl("Imbalance cost (TL)", decimals=2),
-        },
-        alt="Bid and imbalance cost of each bid in the selected hour")
-    if case == "solar":
-        st.caption(f"Solar has two bids in the hourly files. {dd.SOLAR_CAL_NOTE}")
 
-with common.details(f"worked example check ({dd.WORKED_LABEL})", icon=":material/calculate:"):
+def all_bids() -> None:
+    common.table(
+        dd.hour_quantities(dec, ts),
+        {"y_mwh": common.mwh("Realized (MWh)"),
+         "ptf": common.price("Day-ahead price (TL/MWh)", help="PTF"),
+         "c_surplus": common.price("Surplus cost (TL/MWh)",
+                                   help="c_surplus: PTF minus the positive imbalance price"),
+         "c_short": common.price("Shortfall cost (TL/MWh)",
+                                 help="c_short: negative imbalance price minus PTF"),
+         "tau_hat": common.tau("τ̂ estimated", help="From the 30-day mean costs up to D-2"),
+         "tau_star": common.tau("τ* realized", help="From the realized costs of the hour")},
+        alt="Realized generation, prices, unit costs and τ of the selected hour")
+    common.table(
+        dd.hour_arms(dec, ts, case),
+        {"bid": "Bid", "bid_mwh": common.mwh("Bid (MWh)"),
+         "cost_tl": common.tl("Imbalance cost (TL)", decimals=2), "arm": "Technical name"},
+        alt="Bid and imbalance cost of each bid in the selected hour")
+    st.caption("The surplus cost, the shortfall cost and τ* are known only after delivery."
+               + (f" Solar has two bids in the hourly files. {dd.SOLAR_CAL_NOTE}"
+                  if case == "solar" else ""))
+
+
+def worked_check() -> None:
     st.caption(f"Wind, {dd.hour_text(dd.WORKED_HOUR)}. Left: {dd.WORKED_EXAMPLE.as_posix()}. "
                "Right: the same hour in the exported hourly files. Tolerance: half a unit of "
                "the last decimal written by the export, so this table keeps 6 decimals. The "
                "worked example compares our rule with the calibrated median (median_cal); the "
-               "outcome card above shows it and the point-forecast bid (median_uncal).")
+               "cost card above shows it and the point-forecast bid (median_uncal).")
     wind_fan, wind_dec = common.hourly("wind")
     comparison = dd.worked_example_comparison(common.worked_example(), wind_fan, wind_dec)
     n_match = int(comparison["match"].sum())
@@ -184,29 +163,29 @@ with common.details(f"worked example check ({dd.WORKED_LABEL})", icon=":material
     else:
         st.error(f"{len(comparison) - n_match} of {len(comparison)} values differ.",
                  icon=":material/error:")
-    st.dataframe(
-        comparison, hide_index=True,
-        column_config={
-            "worked_example_csv": st.column_config.NumberColumn("worked_example.csv",
-                                                                format="%,.6f"),
-            "dashboard_value": st.column_config.NumberColumn("Dashboard file", format="%,.6f"),
-            "abs_diff": st.column_config.NumberColumn("Abs. difference", format="%.2e"),
-            "tolerance": st.column_config.NumberColumn("Tolerance", format="%.1e"),
-        },
+    common.table(
+        comparison,
+        {"item": "Item", "worked_example_csv": common.number("Worked example", "%,.6f"),
+         "dashboard_value": common.number("Hourly files", "%,.6f"),
+         "abs_diff": common.number("Difference", "%.2e"),
+         "tolerance": common.number("Tolerance", "%.1e"), "match": "Match",
+         "dashboard_file": "Hourly file", "column": "Column"},
         alt="Worked example values next to the same hour of the exported hourly files")
 
-with common.details(f"several days (at most {dd.MAX_DAYS})", icon=":material/date_range:"):
+
+def several_days() -> None:
     ss.setdefault("md_range", dd.DEFAULT_RANGE)
     if case == "wind":
+        ss.setdefault("md_kind", "cal")
         kind = st.segmented_control("Quantiles", options=["cal", "uncal"], key="md_kind",
-                                    default="cal", required=True,
-                                    format_func=lambda k: dd.VARIANTS[k])
+                                    required=True, format_func=dd.VARIANTS.get,
+                                    persist_state="session")
     else:
         kind = "uncal"
         st.caption(dd.SOLAR_CAL_NOTE)
     picked = st.date_input(f"Days (at most {dd.MAX_DAYS})", key="md_range",
                            min_value=fan.index.min().date(), max_value=fan.index.max().date(),
-                           format="YYYY-MM-DD")
+                           format="YYYY-MM-DD", width=280, persist_state="session")
     picked = tuple(picked) if isinstance(picked, (tuple, list)) else (picked,)
     if not picked:
         picked = dd.DEFAULT_RANGE
@@ -221,21 +200,38 @@ with common.details(f"several days (at most {dd.MAX_DAYS})", icon=":material/dat
                    f"the weather forecasts, D-26): {', '.join(str(d) for d in missing)}.")
     if dec_win.empty:
         st.warning("No evaluated hours in the selected days (gap days are excluded).")
-    else:
-        shown = [dd.hour_text(t) for t in dec_win.index]
-        st.caption(f"Showing {shown[0]} to {shown[-1]}, {len(shown)} evaluated hours "
-                   f"({dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles).")
-        selected = (dd.wall_time(dec_win.index[[dec_win.index.get_loc(ts)]])[0]
-                    if ts in dec_win.index else None)
-        common.chart(
-            f"{dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles, {dd.PERIODS[2025]}",
-            charts.fan_chart(dd.band_frame(fan_win, kind),
-                             dd.line_frame(fan_win, dec_win, case, kind), selected),
-            alt="Forecast intervals, median, realized generation and bids for the selected "
-                "days")
-        st.caption("Bands: central 5–95%, 10–90% and 25–75% intervals of the 19 saved "
-                   f"quantiles. Median: the 0.5 quantile of the {dd.VARIANTS[kind]} quantiles "
-                   "shown. Red line: the hour selected above, if it is in the range.")
+        return
+    shown = [dd.hour_text(t) for t in dec_win.index]
+    st.caption(f"Showing {shown[0]} to {shown[-1]}, {len(shown)} evaluated hours "
+               f"({dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles).")
+    selected = (dd.wall_time(dec_win.index[[dec_win.index.get_loc(ts)]])[0]
+                if ts in dec_win.index else None)
+    common.chart(
+        f"{dd.CASES[case].title}, {dd.VARIANTS[kind]} quantiles, {dd.PERIODS[2025]}",
+        charts.fan_chart(dd.band_frame(fan_win, kind),
+                         dd.line_frame(fan_win, dec_win, case, kind), selected,
+                         colors=charts.DARK),
+        alt="Forecast intervals, median, realized generation and bids for the selected days",
+        columns=3)
+    st.caption("Bands: central 5–95%, 10–90% and 25–75% intervals of the 19 saved quantiles. "
+               f"Median: the 0.5 quantile of the {dd.VARIANTS[kind]} quantiles shown. Red "
+               "line: the hour selected above, if it is in the range.")
 
+
+def hourly_sources() -> None:
+    common.table(common.manifest_sources(),
+                 {"file": "File", "period": "Period", "source_paths": "Made from",
+                  "source_sha256 (first 12)": "SHA-256 of the sources (first 12)",
+                  "command": "Command"},
+                 alt="Source files and SHA-256 prefixes of the exported hourly files")
+    st.caption(f"Source: {dd.MANIFEST.as_posix()}.")
+
+
+common.details("all bids in this hour", all_bids, icon=":material/table:")
+common.details(f"several days (at most {dd.MAX_DAYS})", several_days,
+               icon=":material/date_range:")
+common.details(f"worked example check ({dd.WORKED_LABEL})", worked_check,
+               icon=":material/calculate:")
+common.details("sources of the hourly data", hourly_sources, icon=":material/description:")
 common.next_page(PAGE)
 common.footer()

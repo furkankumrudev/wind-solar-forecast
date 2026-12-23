@@ -101,9 +101,6 @@ class Checks:
         return pd.DataFrame(self.rows, columns=["check", "target", "expected", "found", "ok"])
 
 
-# ---------------------------------------------------------------- helpers
-
-
 def at_saved_precision(value: float, digits: int = SIGNIFICANT) -> float:
     """`value` as a CSV file of reports/ holds it (float_format %.6g)."""
     return float(f"{value:.{digits}g}")
@@ -163,9 +160,6 @@ def sha256_lf(path: Path) -> str:
     return sha256(path.read_bytes().replace(b"\r\n", b"\n"))
 
 
-# ---------------------------------------------------------------- inputs
-
-
 def forecast_path(case: str) -> Path:
     return FORECAST_DIR / f"{FAMILY}_{case}_{TRACK}.parquet"
 
@@ -188,9 +182,6 @@ def load_prices(path: Path = MASTER_PATH, start: pd.Timestamp = PRICE_START,
     p = m[(m.index >= start) & (m.index < end)].copy()
     p["c_short"], p["c_surplus"] = dc.unit_costs(p["ptf"], p["imb_price_pos"], p["imb_price_neg"])
     return p
-
-
-# ---------------------------------------------------------------- decision
 
 
 def decide(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat: pd.Series,
@@ -219,9 +210,6 @@ def decide(y: pd.Series, q: dict[str, pd.DataFrame], p: pd.DataFrame, tau_hat: p
         require_finite(cost, f"cost, arm {arm}")
         h[f"bid_{arm}"], h[f"cost_{arm}"] = bid, cost
     return h
-
-
-# ---------------------------------------------------------------- tables
 
 
 def time_strings(index: pd.DatetimeIndex) -> list[str]:
@@ -259,9 +247,6 @@ def parse_back(data: bytes) -> pd.DataFrame:
     t = pd.read_csv(io.BytesIO(data))
     t.index = pd.DatetimeIndex(pd.to_datetime(t["time"], format="ISO8601")).tz_convert(TZ)
     return t
-
-
-# ---------------------------------------------------------------- checks
 
 
 def expected_hours(case: str, run_info: Path = RUN_INFO) -> int:
@@ -323,9 +308,6 @@ def check_decision(checks: Checks, case: str, name: str, t: pd.DataFrame,
                        same_at_saved_precision(total, r["total_cost_tl"]))
             checks.add(f"hours {arm}", f"{name} vs {ref_path.as_posix()}", int(r["hours"]), len(t),
                        int(r["hours"]) == len(t))
-
-
-# ---------------------------------------------------------------- main
 
 
 @dataclass(frozen=True)

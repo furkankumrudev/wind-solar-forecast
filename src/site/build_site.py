@@ -1,21 +1,25 @@
-"""Static project site (D-56, D-57, D-58): one self-contained HTML file for the CD, opened by
-double click, without internet.
+"""Static project site (D-56, D-57, D-58, D-61, D-62): one self-contained HTML file for the CD,
+opened by double click, without internet.
 
     python -m src.site.build_site            # writes reports/site/index.html
 
-Structure (D-58, docs/SITE_DESIGN.md): one story page (#/) that opens with the figure of one wind
-hour (src/site/hero.py) and runs through chapters 1–8, and two reference views: Data (#/data:
-every chart with its table, sources and CSV, and the files read with their rows) and About
-(#/about). A small inline script shows one view at a time from the address hash; #/story/<id>,
-#/data/<id> and #/about/<id> open a view at an element, and the routes of D-57 (#/home,
-#/problem, #/forecasts, #/results and #/<route>/<id>) still lead to the same text. Without the
-script every view is shown, one under the other.
+Structure (docs/SITE_DESIGN.md): one story page (#/) that opens as a preview of the thesis
+(src/site/cover.py: the question, the authors, five days of wind and the results of the 2026 test,
+then the method in four steps) and runs through chapters 1–8, and two reference views. Data
+(#/data) opens with any day of 2025 (src/site/explore.py), then shows the charts of the story as
+pictures that open in a dialog, the results the story leaves out (src/site/more_results.py) and the
+files read. About (#/about, src/site/about.py) explains the project: a map, one day of bids on a
+line of time, the years of data, the words used, then the credits, sources and licences. A small
+inline script shows one view at a time from the address hash; #/story/<id>, #/data/<id> and
+#/about/<id> open a view at an element, and the routes of D-57 (#/home, #/problem, #/forecasts,
+#/results and #/<route>/<id>) still lead to the same text. Without the script every view is shown,
+one under the other.
 
 On screens of 900 px and more, the figure of a chapter stays in view (position: sticky) while
 its text moves on; when the takeaway reaches the middle of the window, the marks it speaks about
 stay and the others are dimmed (IntersectionObserver). The marks are found by the labels Vega
 writes into the SVG, so nothing is added to the numbers. Below 900 px the figures sit in the
-text.
+text. The figure of chapter 2 (src/site/one_hour.py) runs over both columns.
 
 The text is src/site/content.md: '=== route | Label' starts a view; every {group.name}
 placeholder in it is read from a saved CSV under reports/ by src/site/placeholders.py. The
@@ -42,7 +46,6 @@ file: the font (Literata, SIL OFL 1.1, src/site/fonts/) is embedded, the scripts
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import html
 import json
@@ -51,6 +54,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 import altair as alt
 import numpy as np
@@ -59,8 +63,8 @@ import pandas as pd
 from src.app import dashboard_charts as ch
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
+from src.site import about, cover, explore, one_hour
 from src.site import chart_theme as theme
-from src.site import hero
 from src.site import more_results as mr
 from src.site import placeholders as ph
 
@@ -78,8 +82,6 @@ VIEWS = ("story", "data", "about")
 ALIASES = {"home": 0, "problem": 1, "forecasts": 3, "results": 5}
 STATUS = ("pre-registered test", "post-hoc")  # set in italic where they qualify a claim
 
-# ---------------------------------------------------------------- chart blocks
-
 
 @dataclass(frozen=True)
 class Block:
@@ -89,10 +91,13 @@ class Block:
     formats: dict[str, Callable[[object], str]]
     sources: list[str]  # files under reports/ and the functions used
     note: str  # how to read the chart (labels only, no result numbers)
-    alt_text: str  # also the one-line description on the Data page
+    alt_text: str  # read out in place of the drawing
     files: tuple[Path, ...]  # the files under reports/ the chart and table are read from
     case: str  # 'wind', 'solar' or 'both'
     solar_rows: bool = False  # rows named 'Solar: ...' drawn in ochre (chart_theme)
+    say: Callable[[dict[str, str]], tuple[str, str]] | None = None  # name and value of a mark
+    width: int = FIG_WIDTH  # of the chart on wide screens
+    finish: Callable[[str], str] = str  # last change of the finished SVG
 
 
 def _f(fmt: str) -> Callable[[object], str]:
@@ -118,10 +123,7 @@ PCT1, PCT2 = _pct(1), _pct(2)
 LINEAR, LGBM = "Linear QR", "LightGBM"
 TRACKS = {"A": "A", "B": "B"}  # A: no weather inputs; B: weather forecasts (named in the note)
 METHOD_NAMES = {
-    "last_value": "Persistence: last value (D−1 09:00)",
-    "same_hour_d2": "Persistence: same hour, D−2",
-    "same_hour_d7": "Seasonal naive: same hour, D−7",
-    "climatology": "Climatology",
+    **story.BASELINE_NAME,
     **{f"{fam}_{t}_{v}": f"{name}, {TRACKS[t]}, {dd.VARIANTS[v]}"
        for fam, name in (("linear", LINEAR), ("lightgbm", LGBM)) for t in ("A", "B")
        for v in ("uncal", "cal")},
@@ -130,10 +132,36 @@ HOURLY_FILES = {"fan": dd.hourly_path("fan", "wind"), "decision": dd.hourly_path
                                                                                   "wind")}
 
 
+NOT_EVIDENCE = "Illustrative days, not evidence."
+
+
+def days_block(root: Path) -> Block:
+    table = cover.days_table(root)
+    first, last = table["time"].iloc[0], table["time"].iloc[-1]
+    return Block(
+        key="days_wind", chart=cover.days_chart(table),
+        table=table.assign(time=table["time"].dt.strftime("%Y-%m-%d %H:%M")),
+        formats=dict.fromkeys(cover.COLUMNS, MWH),
+        sources=[(f"{HOURLY_FILES['fan'].as_posix()}: the 10%, 25%, 75% and 90% quantiles of "
+                  "the calibrated forecast"),
+                 (f"{HOURLY_FILES['decision'].as_posix()}: our rule's bid and realized "
+                  "generation"),
+                 ("The days are the ones the hourly view of the dashboard opens with "
+                  "(src/app/dashboard_data.DEFAULT_RANGE); they were not picked for this page"),
+                 "Chart: src/site/cover.days_chart"],
+        note=(f"{one_hour.window_text(str(first), str(last))}, Türkiye time, {P25}. LightGBM "
+              f"with weather forecasts, calibrated ranges. {NOT_EVIDENCE}"),
+        alt_text="Five days of wind: the calibrated forecast range, our rule's bid and the "
+                 "realized generation, hour by hour",
+        files=(HOURLY_FILES["fan"], HOURLY_FILES["decision"]), case="wind",
+        width=cover.WIDTH, finish=cover.with_reader)
+
+
 def hour_chart(curves: pd.DataFrame, paths: pd.DataFrame,
                mwh_range: tuple[float, float]) -> alt.LayerChart:
-    """The one-hour chart of the dashboard (src/app/dashboard_charts.hour_chart, same data and
-    colours) turned the way of the hero: quantile level τ across, generation up. The guide of a
+    """The one-hour chart of the dashboard (src/app/dashboard_charts.hour_chart, same data, light
+    colours) turned the way of the figure of chapter 2 (src/site/one_hour.py): quantile level τ
+    across, generation up. The guide of a
     bid then rises from the τ axis to the curve and runs left to the bid; realized generation
     is a horizontal line. The dashboard keeps its own orientation."""
     names = list(dict.fromkeys(curves["series"])) + list(dict.fromkeys(paths["series"]))
@@ -176,7 +204,7 @@ def worked_hour_block(root: Path) -> Block:
                   "imbalance cost of the hour"),
                  f"{dd.WORKED_EXAMPLE.as_posix()}: the worked example ({dd.WORKED_LABEL})",
                  ("Chart: src/site/build_site.hour_chart (the dashboard's one-hour chart with "
-                  "τ across and generation up, as in the figure at the top) on "
+                  "τ across and generation up, as in the figure above it) on "
                   "src/app/dashboard_story.hour_curves (the bids are read off the curve by "
                   "linear interpolation, as in the decision simulation)")],
         note=(f"{P25}, wind, LightGBM B; {dd.WORKED_LABEL}. Blue curves: the 19 forecast "
@@ -186,7 +214,8 @@ def worked_hour_block(root: Path) -> Block:
               "line: realized generation."),
         alt_text="Forecast distribution of one hour with the point-forecast bid, the τ̂ bid "
                  "and the realized generation",
-        files=(HOURLY_FILES["fan"], HOURLY_FILES["decision"], dd.WORKED_EXAMPLE), case="wind")
+        files=(HOURLY_FILES["fan"], HOURLY_FILES["decision"], dd.WORKED_EXAMPLE), case="wind",
+        say=lambda v: (v["series"], f"{v['mwh']} MWh at level {v['level']}"))
 
 
 def pinball_block(root: Path, case: str = "wind") -> Block:
@@ -206,11 +235,13 @@ def pinball_block(root: Path, case: str = "wind") -> Block:
         formats={"hours": INT, "pinball_mwh": MWH},
         sources=[f"{dd.FORECAST_QUALITY.as_posix()}: column pinball_mwh of each {case} method",
                  "Chart: src/app/dashboard_charts.pinball_chart"],
-        note=(f"{case.capitalize()}. Lower is better. QR: quantile regression; A: no weather "
+        note=(f"{case.capitalize()}. Pinball loss: the mean error of the 19 quantiles, weighted "
+              "by their level; lower is better. QR: quantile regression; A: no weather "
               "inputs; B: with weather forecasts. Grey: baselines; orange: models, "
               f"uncalibrated; blue: models, calibrated. Pale bars: {P25}; solid bars: {P26}."),
         alt_text=f"Pinball loss of every {case} forecasting method in 2025 and 2026",
-        files=(dd.FORECAST_QUALITY,), case=case)
+        files=(dd.FORECAST_QUALITY,), case=case,
+        say=lambda v: (f"{v['name']}, {v['period']}", f"{v['pinball_mwh']} MWh"))
 
 
 def reliability_block(root: Path, case: str) -> Block:
@@ -224,13 +255,26 @@ def reliability_block(root: Path, case: str) -> Block:
                   f"{case}, LightGBM B"),
                  ("Chart: src/app/dashboard_charts.reliability_chart on "
                   "src/app/dashboard_data.reliability_long")],
-        note=(f"{case.capitalize()}, LightGBM B. For each quantile level: the share of hours "
+        note=(f"{case.capitalize()}, LightGBM with weather forecasts (B). For each quantile "
+              "level: the share of hours "
               "that fell below it minus the level itself; zero means the probabilities were "
               "right, below zero means too many outcomes above the quantile. Orange: "
               f"uncalibrated; blue: calibrated. Dashed: {P25}; solid: {P26}."),
         alt_text=f"Reliability of the {case} quantiles of LightGBM B, uncalibrated and "
                  "calibrated, 2025 and 2026",
-        files=(dd.RELIABILITY,), case=case)
+        files=(dd.RELIABILITY,), case=case,
+        say=lambda v: (f"{v['variant']}, {v['period']}", v["deviation"]))
+
+
+def interval_label(v: dict[str, str]) -> tuple[str, str]:
+    """Vega formats only the field a mark is placed by; the others arrive as plain numbers."""
+    def percent(text: str) -> str:
+        if text.endswith("%"):
+            return text
+        return f"{float(text.replace('−', '-')):.2%}".replace("-", "−")
+    value, low, high = (percent(v[k]) for k in
+                        ("reduction", "reduction_ci_low_1d", "reduction_ci_high_1d"))
+    return f"{v['row']}, {v['period']}", f"{value} (95% interval {low} to {high})"
 
 
 def comparisons_block(root: Path) -> Block:
@@ -253,7 +297,8 @@ def comparisons_block(root: Path) -> Block:
               f"thin line: 7-day blocks. Solid: {P26}; pale: {P25}. Right of the vertical line "
               "at zero: the first-named bid or track cost less. Solar rows in ochre."),
         alt_text="Cost reduction of the five main comparisons with 95 percent intervals",
-        files=(dd.COMPARISONS,), case="both")
+        files=(dd.COMPARISONS,), case="both",
+        say=interval_label)
 
 
 def totals_block(root: Path, case: str = "wind") -> Block:
@@ -272,16 +317,19 @@ def totals_block(root: Path, case: str = "wind") -> Block:
                   f"{case}, LightGBM B"),
                  ("Chart: src/app/dashboard_charts.totals_chart on "
                   "src/app/dashboard_data.decision_totals_long")],
-        note=(f"{case.capitalize()}, LightGBM B. Pale bars: {P25}; solid bars: {P26}. Grey: "
+        note=(f"{case.capitalize()}, LightGBM with weather forecasts (B). Pale bars: {P25}; "
+              f"solid bars: {P26}. Grey: "
               "point-forecast bid; green: our rule; light green: τ̂ bid on uncalibrated "
               "quantiles; purple: median of the calibrated forecast; pale grey: "
               "perfect-foresight bound (not achievable)."),
         alt_text=f"Total imbalance cost of the five bids, {case}, LightGBM B, 2025 and 2026",
-        files=(dd.DECISION_TOTALS,), case=case)
+        files=(dd.DECISION_TOTALS,), case=case,
+        say=lambda v: (f"{v['bid']}, {v['period']}", f"{v['total_cost_million_tl']} million TL"))
 
 
 # block key -> builder
 BLOCKS: dict[str, Callable[[Path], Block]] = {
+    "days_wind": days_block,
     "worked_hour": worked_hour_block,
     "pinball_wind": lambda root: pinball_block(root, "wind"),
     "pinball_solar": lambda root: pinball_block(root, "solar"),
@@ -294,6 +342,7 @@ BLOCKS: dict[str, Callable[[Path], Block]] = {
 
 # [CHART: ...] text of content.md -> key of its block
 CHARTS: dict[str, str] = {
+    "forecast range, our bid and realized generation, wind, five days": "days_wind",
     "one-hour forecast curve with the two bids, worked example hour, wind": "worked_hour",
     "pinball loss by method, wind, 2025 validation and 2026 test": "pinball_wind",
     "reliability, LightGBM B, wind, uncalibrated vs calibrated, 2025 dashed / 2026 solid":
@@ -343,11 +392,21 @@ FILE_NOTES: dict[Path, str] = {
     dd.TAU_BY_HOUR[2025]: "Mean estimated τ̂ and mean realized τ* by delivery hour and case, 2025.",
     dd.TAU_BY_HOUR[2026]: "Mean estimated τ̂ and mean realized τ* by delivery hour and case, 2026.",
 }
+FILE_NOTES |= {
+    dd.hourly_path("fan", "solar"): ("Hourly forecasts of 2025, solar daytime hours, LightGBM B: "
+                                     "the 19 uncalibrated quantiles and realized generation."),
+    dd.hourly_path("decision", "solar"): ("Hourly decisions of 2025, solar daytime hours, "
+                                          "LightGBM B: prices, costs, τ̂, the bids on "
+                                          "uncalibrated quantiles and their imbalance cost."),
+    about.PROFILES["wind"]: "Mean wind generation of an hour, by year and month, from 2020.",
+    about.PROFILES["solar"]: ("Mean solar generation of a daytime hour, by year and month, from "
+                              "2020."),
+    about.PERIODS: ("First and last day and number of days of the training, validation and test "
+                    "periods."),
+}
 for _name, _note in mr.POSTHOC_NOTES.items():  # the post-hoc tables of the Data view
     FILE_NOTES.setdefault(dd.POSTHOC_DIR / _name, f"Post-hoc: {_note}")
 
-
-# ---------------------------------------------------------------- rendering of charts
 
 HAT = theme.HAT  # τ̂: tau with a combining circumflex
 # MathML in the font of the text: an italic τ (class sym; mathvariant="normal" keeps the letter
@@ -360,9 +419,12 @@ HAT_PLAIN = theme.HAT_PLAIN  # in attribute values, which cannot hold markup
 
 def chart_svgs(block: Block) -> tuple[str, str]:
     """The chart of a block for wide screens and for phones, τ̂ placed (chart_theme)."""
-    return (theme.hats(theme.fitted_svg(block.chart, FIG_WIDTH, solar_rows=block.solar_rows)),
-            theme.hats(theme.fitted_svg(block.chart, NARROW_WIDTH, narrow=True,
-                                        solar_rows=block.solar_rows)))
+    wide, narrow = (theme.fitted_svg(block.chart, width, narrow=phone,
+                                     solar_rows=block.solar_rows)
+                    for width, phone in ((block.width, False), (NARROW_WIDTH, True)))
+    if block.say:
+        wide, narrow = theme.mark_labels(wide, block.say), theme.mark_labels(narrow, block.say)
+    return block.finish(theme.hats(wide)), block.finish(theme.hats(narrow))
 
 
 def html_hats(page: str) -> str:
@@ -380,7 +442,8 @@ svg_size = theme.svg_size
 
 
 def data_uri(data: bytes, mime: str) -> str:
-    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+    """Percent-encoded: for the numbers of a CSV a quarter shorter than base64."""
+    return f"data:{mime},{quote(data, safe=',:;/()+=*|')}"
 
 
 def csv_bytes(table: pd.DataFrame) -> bytes:
@@ -421,13 +484,10 @@ def sources_html(sources: list[str], takeaway_keys: list[str], root: Path) -> st
                   f"{html.escape(dd.git_commit(root) or 'unknown')}.</p>")
 
 
-PERIOD_2026 = f"period: {P26}"
-
-
-def focus(block: Block, root: Path) -> list[list[str]]:
-    """What the takeaway of a chart speaks about, as groups of fragments of the marks' labels
-    (a mark stays when its label holds every fragment of a group; the others are dimmed when the
-    takeaway is read). Read from the same cells as the takeaway; [] dims nothing."""
+def focus(block: Block, root: Path) -> list[str]:
+    """What the takeaway of a chart speaks about, as parts of the marks' labels (a mark stays
+    when its label holds one of them; the others are dimmed when the takeaway is read). Read
+    from the same cells as the takeaway; [] dims nothing."""
     key = block.key
     if key.startswith("pinball_"):
         case = block.case
@@ -437,12 +497,12 @@ def focus(block: Block, root: Path) -> list[list[str]]:
         names = [ph.LGBM_B, best]
         if case == "solar" and ph.resolve("pinball.uncal_lower_solar_2026", root):
             names.append("lightgbm_B_uncal")
-        return [[f"name: {METHOD_NAMES[n]};", PERIOD_2026] for n in names]
+        return [f"{METHOD_NAMES[n]}, {P26}" for n in names]
     if key == "comparisons":
         primary = block.table.loc[block.table["technical"].str.startswith("primary"), "row"]
-        return [[f"row: {primary.iloc[0]};", PERIOD_2026]]
+        return [f"{primary.iloc[0]}, {P26}"]
     if key.startswith(("reliability_", "totals_")):
-        return [[PERIOD_2026]]
+        return [P26]
     return []
 
 
@@ -469,11 +529,13 @@ def block_html(fig: Figure, root: Path) -> str:
     charts = (theme.inline(fig.wide, f"{uid}-w", "chart-wide", label)
               + theme.inline(fig.narrow, f"{uid}-n", "chart-narrow", label))
     takeaway = f' data-takeaway="{fig.takeaway_id}"' if fig.takeaway_id else ""
+    note = html.escape(block.note).replace(NOT_EVIDENCE, f"<i>{NOT_EVIDENCE}</i>")
     return (f'<figure class="block" id="fig-{uid}" data-key="{block.key}" '
             f'data-case="{block.case}"{takeaway}>'
             f"<figcaption>{fig.title}</figcaption>"
             + tabs_html(uid, block.key, block.table,
-                        f'{charts}<p class="note">{html.escape(block.note)}</p>',
+                        (cover.figure_html(charts, note) if block.finish is cover.with_reader
+                         else f'{charts}<p class="note">{note}</p>'),
                         table_html(block.table, block.formats),
                         sources_html(block.sources, fig.takeaway_keys, root))
             + "</figure>")
@@ -499,12 +561,12 @@ def tabs_html(uid: str, key: str, table: pd.DataFrame, chart: str | None, table_
 
 
 def takeaway_html(body: str, values: dict[str, str], tid: str, case: str, step: int,
-                  groups: list[list[str]]) -> str:
+                  stays: list[str]) -> str:
     attrs = f' id="{tid}"' if tid else ""
     attrs += f' data-case="{case}"' if case else ""
     attrs += f' data-step="{step}"'
-    if groups:
-        attrs += f' data-focus="{html.escape(json.dumps(groups, ensure_ascii=False))}"'
+    if stays:
+        attrs += f' data-focus="{html.escape(json.dumps(stays, ensure_ascii=False))}"'
     return f'<div class="takeaway"{attrs}><p>{inline(body, values)}</p></div>'
 
 
@@ -521,48 +583,53 @@ def case_switch_html(cases: list[str]) -> str:
             f'chart">{buttons}</div>')
 
 
-# ---------------------------------------------------------------- schematic (no data)
-
 SURPLUS_COLOR, SHORTFALL_COLOR = "#fee391", "#d4b9da"
 
 
-def schematic_svg() -> str:
+def schematic_svg(phone: bool = False) -> str:
     """A made-up generation curve around a flat bid: surplus above the bid, shortfall below.
-    No data; the shape is a fixed sum of two sines."""
-    w, h, left, right, top, bottom = 640, 250, 40, 620, 16, 196
+    No data; the shape is a fixed sum of two sines. Drawn once for wide screens and once for
+    phones, where the key takes two lines, so that its text keeps its size."""
+    w, h, left, right, top, bottom = ((360, 262, 26, 356, 24, 180) if phone else
+                                      (640, 250, 40, 620, 16, 196))
     bid = top + 0.52 * (bottom - top)
     t = np.linspace(0, 1, 121)
     shape = 0.55 * np.sin(2 * np.pi * (0.9 * t + 0.05)) + 0.3 * np.sin(2 * np.pi * (2.3 * t))
-    ys = bid - 70 * shape
+    ys = bid - (60 if phone else 70) * shape
     xs = left + t * (right - left)
     curve = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys, strict=True))
     area = f"{curve} {right:.1f},{bid:.1f} {left:.1f},{bid:.1f}"
-    gray, black = ch.ARM_COLORS["median_uncal"], ch.REALIZED_COLOR
-    ly = h - 22
+    gray, black = ch.LIGHT.arms["median_uncal"], ch.LIGHT.realized
+    size = "narrow" if phone else "wide"
 
-    def key(x: int, swatch: str, text: str) -> str:
-        return f'{swatch}<text x="{x + 26}" y="{ly + 4}">{html.escape(text)}</text>'
+    def line(x: float, y: float, color: str, dash: str = "") -> str:
+        return (f'<line x1="{x}" y1="{y}" x2="{x + 20}" y2="{y}" stroke="{color}" '
+                f'stroke-width="2.5"{dash}/>')
 
-    legend = "".join([
-        key(left, f'<line x1="{left}" y1="{ly}" x2="{left + 20}" y2="{ly}" stroke="{black}" '
-                  'stroke-width="2.5"/>', "Realized"),
-        key(left + 110, f'<line x1="{left + 110}" y1="{ly}" x2="{left + 130}" y2="{ly}" '
-                        f'stroke="{gray}" stroke-width="2.5" stroke-dasharray="6 4"/>', "Bid"),
-        key(left + 180, f'<rect x="{left + 180}" y="{ly - 7}" width="20" height="14" '
-                        f'fill="{SURPLUS_COLOR}"/>', "Surplus: above the bid"),
-        key(left + 375, f'<rect x="{left + 375}" y="{ly - 7}" width="20" height="14" '
-                        f'fill="{SHORTFALL_COLOR}"/>', "Shortfall: below the bid"),
-    ])
+    def box(x: float, y: float, color: str) -> str:
+        return f'<rect x="{x}" y="{y - 7}" width="20" height="14" fill="{color}"/>'
+
+    y0 = h - 40 if phone else h - 22
+    y1 = h - 14 if phone else y0
+    places = (((0, y0), (178, y0), (0, y1), (178, y1)) if phone else
+              ((left, y0), (left + 110, y0), (left + 180, y0), (left + 375, y0)))
+    dashed = ' stroke-dasharray="6 4"'
+    keys = ((lambda x, y: line(x, y, black), "Realized"),
+            (lambda x, y: line(x, y, gray, dashed), "Bid"),
+            (lambda x, y: box(x, y, SURPLUS_COLOR), "Surplus: above the bid"),
+            (lambda x, y: box(x, y, SHORTFALL_COLOR), "Shortfall: below the bid"))
+    legend = "".join(f'{draw(x, y)}<text x="{x + 26}" y="{y + 4}">{text}</text>'
+                     for (draw, text), (x, y) in zip(keys, places, strict=True))
     return (
-        f'<svg class="schematic" viewBox="0 0 {w} {h}" role="img" '
+        f'<svg class="schematic chart-{size}" viewBox="0 0 {w} {h}" role="img" '
         'aria-label="Schematic, no data: realized generation above and below a flat bid">'
-        f'<defs><clipPath id="schematic-above"><rect x="0" y="0" width="{w}" height="{bid:.1f}"/>'
-        f'</clipPath><clipPath id="schematic-below"><rect x="0" y="{bid:.1f}" width="{w}" '
+        f'<defs><clipPath id="above-{size}"><rect x="0" y="0" width="{w}" height="{bid:.1f}"/>'
+        f'</clipPath><clipPath id="below-{size}"><rect x="0" y="{bid:.1f}" width="{w}" '
         f'height="{h - bid:.1f}"/></clipPath></defs>'
-        f'<polygon points="{area}" fill="{SURPLUS_COLOR}" clip-path="url(#schematic-above)"/>'
-        f'<polygon points="{area}" fill="{SHORTFALL_COLOR}" clip-path="url(#schematic-below)"/>'
+        f'<polygon points="{area}" fill="{SURPLUS_COLOR}" clip-path="url(#above-{size})"/>'
+        f'<polygon points="{area}" fill="{SHORTFALL_COLOR}" clip-path="url(#below-{size})"/>'
         f'<line x1="{left}" y1="{bid:.1f}" x2="{right}" y2="{bid:.1f}" stroke="{gray}" '
-        'stroke-width="2.5" stroke-dasharray="6 4"/>'
+        f'stroke-width="2.5"{dashed}/>'
         f'<polyline points="{curve}" fill="none" stroke="{black}" stroke-width="2.5"/>'
         f'<line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" stroke="{theme.GRAPHITE}"/>'
         f'<line x1="{left}" y1="{top}" x2="{left}" y2="{bottom}" stroke="{theme.GRAPHITE}"/>'
@@ -570,12 +637,9 @@ def schematic_svg() -> str:
         "delivery day</text>"
         f'<text x="{left - 8}" y="{top + 4}" text-anchor="end" class="axis-label" '
         f'transform="rotate(-90 {left - 8} {top + 4})">Generation</text>'
-        f'<text x="{right}" y="{top + 4}" text-anchor="end" class="stamp">'
+        f'<text x="{right}" y="{12 if phone else top + 4}" text-anchor="end" class="stamp">'
         "Schematic, no data</text>"
         f"{legend}</svg>")
-
-
-# ---------------------------------------------------------------- text
 
 
 def markup(text: str) -> str:
@@ -587,10 +651,19 @@ def markup(text: str) -> str:
 
 
 def status(text: str) -> str:
-    """The status labels of claims in italic (they are never inside a tag or an attribute)."""
+    """The status labels of claims in italic (they are never inside a tag or an attribute),
+    not broken at their hyphen."""
     for label in STATUS:
-        text = text.replace(label, f"<i>{label}</i>")
+        text = text.replace(label, f'<i class="nb">{label}</i>')
     return text
+
+
+def math_text(text: str) -> str:
+    """The symbols of the decision rule in running text: τ in italic, 'c_surplus' and 'c_short'
+    with a subscript, and 'τ̂ = 0.386' kept on one line."""
+    text = re.sub(r"\bc_(surplus|short)\b", r'<i class="sym">c</i><sub>\1</sub>', text)
+    text = re.sub(rf"{HAT} = [\d.]+\d", lambda m: f'<span class="nb">{m.group(0)}</span>', text)
+    return re.sub("τ(?!\u0302)", '<i class="sym">τ</i>', text)
 
 
 def inline(text: str, values: dict[str, str]) -> str:
@@ -600,7 +673,8 @@ def inline(text: str, values: dict[str, str]) -> str:
             parts.append(html.escape(values[part], quote=False))
         else:
             parts.append(markup(part))
-    return status("".join(parts))
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", "".join(parts))
+    return status(math_text(re.sub(r"(?<=\w)'(?=\w)", "’", text)))
 
 
 def slug(text: str) -> str:
@@ -610,10 +684,6 @@ def slug(text: str) -> str:
 
 def content_keys(text: str) -> list[str]:
     return list(dict.fromkeys(PLACEHOLDER.findall(text)))
-
-
-def chart_descriptions(text: str) -> list[str]:
-    return re.findall(r"^\[CHART: (.+)\]$", text, flags=re.MULTILINE)
 
 
 TITLE_PREFIX = "Title: "
@@ -635,9 +705,6 @@ def solar_title(lines: list[str], values: dict[str, str]) -> str | None:
     if len(lines) != 3 or not lines[2].startswith(SOLAR_PREFIX):
         raise ValueError(f"{lines[0]}: only a line '{SOLAR_PREFIX}...' may follow the title")
     return inline(lines[2][len(SOLAR_PREFIX):].strip(), values)
-
-
-# ---------------------------------------------------------------- the site model
 
 
 @dataclass
@@ -662,7 +729,45 @@ class TakeawayRef:
 
 @dataclass
 class Marker:
-    name: str  # 'HERO', 'CHART INDEX' or 'DATA FILES'
+    name: str  # 'DATA FILES' or 'MORE RESULTS'
+
+
+@dataclass
+class ListRef:
+    """A marker of LISTS with its texts: '- name: text' lines and, for a figure, its title."""
+
+    name: str
+    title: str
+    items: list[tuple[str, str]]
+
+
+@dataclass
+class PictureRef:
+    """One chart of the gallery of the Data view: '[PICTURE key] title' and its text."""
+
+    key: str  # key of its block
+    title: str
+    text: str
+
+
+@dataclass
+class StepRef:
+    """One step of 'How it works': '[STEP drawing chapter] title' and its text."""
+
+    drawing: str  # key of cover.DRAWINGS
+    chapter: str  # number of the chapter it leads to
+    title: str
+    text: str
+
+
+@dataclass
+class OneHourRef:
+    note: str  # the 'Note: ' line under [ONE HOUR]
+
+
+@dataclass
+class DetailsRef:
+    title: str  # the chart after it is closed under this line until opened
 
 
 @dataclass
@@ -670,6 +775,7 @@ class Section:
     sid: str
     title: str
     parts: list = field(default_factory=list)
+    text_only: bool = False  # set by resolve()
 
     @property
     def number(self) -> str:
@@ -687,9 +793,11 @@ class View:
     label: str
     h1: str = ""
     subtitle: str = ""
-    note: str = ""
+    byline: str = ""
+    course: str = ""
+    findings: str = ""  # the heading of the list on the cover
+    how_to_read: str = ""
     intro: str = ""
-    answer: str = ""
     head: list = field(default_factory=list)  # parts before the first section
     sections: list[Section] = field(default_factory=list)
     html: dict[str, str] = field(default_factory=dict)  # section id -> rendered section
@@ -709,14 +817,28 @@ class Site:
         raise KeyError(f"no view '{route}'")
 
 
-FIELDS = ("Subtitle", "Note", "Intro", "Answer")
+FIELDS = ("Subtitle", "Byline", "Course", "Findings", "How to read", "Intro")
+LISTS = ("EXPLORER", "MAP", "TIMELINE", "YEARS", "WORDS")
+
+
+def list_ref(name: str, lines: list[str], values: dict[str, str]) -> ListRef:
+    title, items = "", []
+    for line in lines:
+        if line.startswith(TITLE_PREFIX):
+            title = inline(line[len(TITLE_PREFIX):], values)
+        elif line.startswith("- ") and ": " in line:
+            items.append(tuple(inline(part, values) for part in line[2:].split(": ", 1)))
+        else:
+            raise ValueError(f"content.md: [{name}] takes a title and '- name: text' lines: {line}")
+    return ListRef(name, title, items)
 
 
 def parse(text: str, values: dict[str, str]) -> Site:
     """Blocks of content.md: 'Site: ', '=== route | Label' (a view; 'footer' is the footer,
-    one paragraph per block), '# ', 'Subtitle: ', 'Note: ', 'Intro: ', 'Answer: ', '[HERO]',
-    '## ' sections, '- ' lists, '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ',
-    '[TAKEAWAY SOLAR] ', '[CHART INDEX]', '[DATA FILES]', '[MORE RESULTS]' and paragraphs."""
+    one paragraph per block), '# ', the lines of FIELDS, '## ' sections, '- ' lists,
+    '[SCHEMATIC: ...]', '[CHART: ...]', '[TAKEAWAY] ', '[TAKEAWAY SOLAR] ', '[STEP ...] ',
+    '[FORMULA]', '[ONE HOUR]', '[DETAILS] ', '[PICTURE ...] ', the markers of LISTS,
+    '[DATA FILES]', '[MORE RESULTS]' and paragraphs."""
     site = Site()
     view: View | None = None
     in_footer = False
@@ -745,7 +867,8 @@ def parse(text: str, values: dict[str, str]) -> Site:
         target = view.sections[-1].parts if view.sections else view.head
         field_name = first.split(": ", 1)[0]
         if field_name in FIELDS and first.startswith(field_name + ": "):
-            setattr(view, field_name.lower(), inline(joined[len(field_name) + 2:], values))
+            setattr(view, field_name.lower().replace(" ", "_"),
+                    inline(joined[len(field_name) + 2:], values))
         elif first.startswith("# "):
             view.h1 = inline(first[2:].strip(), values)
         elif first.startswith("## "):
@@ -773,16 +896,29 @@ def parse(text: str, values: dict[str, str]) -> Site:
                 raise ValueError(f"{first[:40]}...: must follow a [TAKEAWAY] block")
             prev.solar_body = joined[len("[TAKEAWAY SOLAR] "):]
             prev.solar_keys = PLACEHOLDER.findall(prev.solar_body)
-        elif first in ("[HERO]", "[CHART INDEX]", "[DATA FILES]", "[MORE RESULTS]"):
+        elif m := re.fullmatch(r"\[STEP (\w+) (\d+)\] (.+)", first):
+            target.append(StepRef(m.group(1), m.group(2), inline(m.group(3), values),
+                                  inline(joined[len(first) + 1:], values)))
+        elif first == "[FORMULA]":
+            target.append(one_hour.RULE)
+        elif first == "[ONE HOUR]":
+            if len(lines) < 2 or not lines[1].startswith("Note: "):
+                raise ValueError("[ONE HOUR] needs one line 'Note: ...' under it")
+            target.append(OneHourRef(inline(" ".join(lines[1:])[len("Note: "):], values)))
+        elif first.startswith("[DETAILS] "):
+            target.append(DetailsRef(inline(joined[len("[DETAILS] "):], values)))
+        elif m := re.fullmatch(r"\[PICTURE (\w+)\] (.+)", first):
+            target.append(PictureRef(m.group(1), inline(m.group(2), values),
+                                     inline(joined[len(first) + 1:], values)))
+        elif first[1:-1] in LISTS:
+            target.append(list_ref(first[1:-1], lines[1:], values))
+        elif first in ("[DATA FILES]", "[MORE RESULTS]"):
             target.append(Marker(first[1:-1]))
         else:
             target.append(f"<p>{inline(joined, values)}</p>")
     if [v.route for v in site.views] != list(VIEWS):
         raise ValueError(f"content.md: the views must be {VIEWS}")
     return site
-
-
-# ---------------------------------------------------------------- the story
 
 
 class Figures:
@@ -808,14 +944,40 @@ class Figures:
         return fig
 
 
+def chart_parts(part: ChartRef, tk: TakeawayRef | None, step: int, sid: str, make: Figures,
+                values: dict[str, str], root: Path) -> tuple[list[Figure], list[str]]:
+    """The figures of a chart (wind, and solar with a 'Solar title: ' line) and its takeaway: one
+    for both or, with a '[TAKEAWAY SOLAR] ' block, one per case, which changes with the chart."""
+    figs = [make(CHARTS[part.desc], part.title, sid)]
+    if part.solar_title is not None:
+        figs.append(make(SOLAR_CHARTS[part.desc], part.solar_title, sid))
+    if tk is None:
+        return figs, []
+    if tk.solar_body is None:
+        tid = f"tk-{figs[0].uid}"
+        for f in figs:
+            f.takeaway_id, f.takeaway_keys = tid, tk.keys
+        return figs, [takeaway_html(tk.body, values, tid, "", step, focus(figs[0].block, root))]
+    if len(figs) != 2:
+        raise ValueError(f"[TAKEAWAY SOLAR] after [CHART: {part.desc}], which has no solar title")
+    boxes = []
+    for f, body, keys in zip(figs, (tk.body, tk.solar_body), (tk.keys, tk.solar_keys),
+                             strict=True):
+        f.takeaway_id, f.takeaway_keys = f"tk-{f.uid}", keys
+        boxes.append(takeaway_html(body, values, f.takeaway_id, f.block.case, step,
+                                   focus(f.block, root)))
+    return figs, boxes
+
+
 def chapter_html(sec: Section, make: Figures, values: dict[str, str], root: Path) -> str:
     """A chapter of the story: its heading and text steps on the left, its figure (and Wind |
     Solar switch) on the right, the takeaway as the last step. Below 900 px: one column in the
-    order of content.md (text, figure, takeaway)."""
+    order of content.md (text, figure, takeaway). The figure of one hour runs over both columns
+    under the text; a chart after a [DETAILS] line is closed under it until opened."""
     out: list[str] = []
     pending: list[str] = []
     step = 0
-    has_switch = has_figure = False
+    layout, show, closed = " text-only", "", ""
 
     def flush() -> None:
         nonlocal step
@@ -824,66 +986,58 @@ def chapter_html(sec: Section, make: Figures, values: dict[str, str], root: Path
             out.append(f'<div class="step" data-step="{step}">{"".join(pending)}</div>')
             pending.clear()
 
-    parts = sec.parts
-    i = 0
-    while i < len(parts):
-        part = parts[i]
+    parts = list(sec.parts)
+    while parts:
+        part = parts.pop(0)
         if isinstance(part, str):
             pending.append(part)
+            continue
+        flush()
+        if isinstance(part, DetailsRef):
+            closed = part.title
+            continue
+        if not closed and layout != " text-only":
+            raise ValueError(f"chapter '{sec.title}' has more than one figure")
+        if isinstance(part, OneHourRef):
+            layout = " full-figure"
+            out.append(one_hour.figure_html(part.note, root))
         elif isinstance(part, SchematicRef):
-            flush()
-            has_figure = True
+            layout = ""
             out.append('<div class="figure-col"><figure class="block schematic-block">'
-                       f"<figcaption>{part.title}</figcaption>{schematic_svg()}</figure></div>")
+                       f"<figcaption>{part.title}</figcaption>{schematic_svg()}"
+                       f"{schematic_svg(phone=True)}</figure></div>")
         elif isinstance(part, ChartRef):
-            flush()
-            if has_figure:
-                raise ValueError(f"chapter '{sec.title}' has more than one figure")
-            has_figure = True
-            figs = [make(CHARTS[part.desc], part.title, sec.sid)]
-            if part.solar_title is not None:
-                figs.append(make(SOLAR_CHARTS[part.desc], part.solar_title, sec.sid))
-            nxt = parts[i + 1] if i + 1 < len(parts) else None
-            tk = nxt if isinstance(nxt, TakeawayRef) else None
-            boxes = []
-            if tk is not None:
-                i += 1
-                step += 1
-                if tk.solar_body is not None:  # a takeaway per case: it changes with the chart
-                    if len(figs) != 2:
-                        raise ValueError(f"[TAKEAWAY SOLAR] after [CHART: {part.desc}], which "
-                                         "has no solar title")
-                    for f, body, keys in zip(figs, (tk.body, tk.solar_body),
-                                             (tk.keys, tk.solar_keys), strict=True):
-                        f.takeaway_id, f.takeaway_keys = f"tk-{f.uid}", keys
-                        boxes.append(takeaway_html(body, values, f.takeaway_id, f.block.case,
-                                                   step, focus(f.block, root)))
-                else:  # one takeaway for the chart (and its solar version)
-                    tid = f"tk-{figs[0].uid}"
-                    for f in figs:
-                        f.takeaway_id, f.takeaway_keys = tid, tk.keys
-                    boxes.append(takeaway_html(tk.body, values, tid, "", step,
-                                               focus(figs[0].block, root)))
-            has_switch = len(figs) > 1
-            col_id = f' id="grp-{figs[0].uid}"' if has_switch else ""
-            out.append(f'<div class="figure-col"{col_id}>'
-                       + (switch_html(figs) if has_switch else "")
-                       + "".join(block_html(f, root) for f in figs) + "</div>")
+            tk = parts.pop(0) if parts and isinstance(parts[0], TakeawayRef) else None
+            step += tk is not None
+            figs, boxes = chart_parts(part, tk, step, sec.sid, make, values, root)
+            blocks = "".join(block_html(f, root) for f in figs)
+            if closed:
+                out.append(f'<details class="compare"><summary>{closed}</summary>'
+                           f'<div class="compare-body">{blocks}{"".join(boxes)}</div></details>')
+                closed = ""
+                continue
+            layout = ""
+            switch = group = ""
+            if len(figs) > 1:
+                switch, group = switch_html(figs), f' id="grp-{figs[0].uid}"'
+                show = ' data-show="wind"'
+            out.append(f'<div class="figure-col"{group}>{switch}{blocks}</div>')
             out.extend(boxes)
-        elif isinstance(part, TakeawayRef):
-            raise TypeError(f"chapter '{sec.title}': a takeaway must follow a chart")
         else:
             raise TypeError(f"chapter '{sec.title}': {type(part).__name__} not allowed here")
-        i += 1
     flush()
-    cls = "chapter" if has_figure else "chapter text-only"
-    show = ' data-show="wind"' if has_switch else ""
-    num = f'<span class="ch-num">{sec.number}</span>' if sec.number else ""
-    return (f'<section class="{cls}" id="{sec.sid}"{show}>'
-            f"<h2>{num}{html.escape(sec.name)}</h2>{''.join(out)}</section>")
+    return (f'<section class="chapter{layout}" id="{sec.sid}"{show}>'
+            f'<h2><span class="ch-num">{sec.number}</span>{html.escape(sec.name)}</h2>'
+            f'{"".join(out)}</section>')
 
 
-# ---------------------------------------------------------------- Data and About
+def overview_html(sec: Section, chapters: dict[str, str]) -> str:
+    """'How it works': the intro and the steps; `chapters`: number of a chapter -> its id."""
+    text = "".join(p for p in sec.parts if isinstance(p, str))
+    steps = [(p.drawing, p.title, p.text, chapters[p.chapter]) for p in sec.parts
+             if isinstance(p, StepRef)]
+    return (f'<section class="overview" id="{sec.sid}"><h2>{html.escape(sec.name)}</h2>'
+            f'<div class="lede">{text}</div>{cover.steps_html(steps)}</section>')
 
 
 def file_rows(path: Path, root: Path) -> int:
@@ -894,45 +1048,48 @@ def path_html(path: Path) -> str:
     return re.sub(r"([/_])", r"\1<wbr>", html.escape(path.as_posix()))
 
 
-def chart_index_html(site: Site, root: Path) -> str:
-    """Data view: every chart of the story by chapter, one row each: its title (opens the
-    block in a dialog; without the script, the link goes to it in the story), what it shows,
-    the files it is read from with their rows, and its CSV."""
-    story_view = site.view("story")
-    number = {sec.sid: sec.number for sec in story_view.sections}
-    first: dict[str, Figure] = {}  # block key -> its first place in the story
-    out = []
-    for sec in story_view.sections:
-        figs = [f for f in site.figures if f.section == sec.sid]
-        if not figs:
-            continue
-        rows = []
-        for f in figs:
-            files = "".join(f"<li><code>{path_html(p)}</code> "
-                            f'<span class="rows">{file_rows(p, root):,} rows</span></li>'
-                            for p in f.block.files)
-            csv = data_uri(csv_bytes(f.block.table), "text/csv;charset=utf-8")
-            earlier = first.setdefault(f.block.key, f)
-            also = ("" if earlier is f else
-                    f'<p class="ix-also">Also in <a href="#/story/fig-{earlier.uid}">section '
-                    f"{number[earlier.section]}</a>.</p>")
-            rows.append(
-                f'<li class="ix-row" data-case="{f.block.case}">'
-                f'<p class="ix-title"><a href="#/story/fig-{f.uid}" data-open="{f.uid}">'
-                f"{f.title}</a></p>"
-                f'<p class="ix-text">{html.escape(f.block.alt_text)}. '
-                f"{CASE_LABELS[f.block.case]}.</p>{also}"
-                f'<ul class="ix-files">{files}</ul>'
-                f'<p class="ix-csv"><a href="{csv}" download="{f.block.key}.csv">'
-                "Download CSV</a></p></li>")
-        out.append(f'<h3><span class="ch-num">{sec.number}</span>{html.escape(sec.name)}</h3>'
-                   f'<ul class="index">{"".join(rows)}</ul>')
-    return "".join(out)
+PICTURE = (372, 176)  # of a chart in the gallery: a third of the text width at 1280 px
+
+
+def gallery_html(pictures: list[PictureRef], site: Site) -> str:
+    """Data view: every chart of the story as a small picture that opens it in a dialog; without
+    the script the link goes to its place in the story. A chart with a wind and a solar version
+    is one picture: the dialog has their switch."""
+    figs = {f.uid: f for f in site.figures}
+    opened = {p.key for p in pictures} | {SOLAR_CHARTS[d] for d, k in CHARTS.items()
+                                          if d in SOLAR_CHARTS and k in {p.key for p in pictures}}
+    if opened != set(BLOCKS) or len(pictures) != len({p.key for p in pictures}):
+        raise ValueError("content.md: the pictures do not show every chart once")
+    items = []
+    for p in pictures:
+        block = figs[p.key].block
+        svg = theme.inline(theme.picture(block.chart, *PICTURE, solar_rows=block.solar_rows),
+                           f"pic-{p.key}", "pic", "")
+        svg = svg.replace(' role="img" aria-label=""', ' aria-hidden="true"', 1)
+        items.append(f'<li><a href="#/story/fig-{p.key}" data-open="{p.key}">{svg}'
+                     f'<span class="pic-title">{p.title}</span></a><p>{p.text}</p></li>')
+    return f'<ul class="gallery">{"".join(items)}</ul>'
+
+
+def explorer_html(part: ListRef, root: Path) -> str:
+    says = dict(part.items)
+    if list(says) != list(explore.CASES):
+        raise ValueError(f"content.md: [EXPLORER] needs the lines {explore.CASES}")
+    return explore.explorer_html(case_switch_html(list(explore.CASES)), says, root)
+
+
+def part_html(part: about.Part, title: str, cls: str, root: Path) -> str:
+    """A figure of the About view with the same line of tabs as the charts of the story."""
+    return (f'<figure class="block {cls}" id="fig-{part.key}"><figcaption>{title}</figcaption>'
+            + tabs_html(part.key, part.key, part.table, part.chart,
+                        table_html(part.table, part.formats), sources_html(part.sources, [], root))
+            + "</figure>")
 
 
 def used_files(site: Site, keys: list[str], more: list[mr.Entry]) -> list[Path]:
     files = {p for f in site.figures for p in f.block.files}
     files |= {c.file for k in keys for c in ph.PLACEHOLDERS[k].cells.values()}
+    files |= {*explore.FILES, *about.FILES}
     files |= set(mr.files(more))
     return sorted(files, key=lambda p: p.as_posix())
 
@@ -946,10 +1103,11 @@ def data_files_html(site: Site, keys: list[str], more: list[mr.Entry], root: Pat
         rows.append(f"<tr><td><code>{path_html(path)}</code></td>"
                     f"<td>{html.escape(FILE_NOTES[path])}</td>"
                     f'<td class="num">{file_rows(path, root):,}</td></tr>')
-    return ('<div class="table-frame"><div class="table-wrap files"><table><thead><tr>'
-            '<th scope="col">File</th>'
+    return (f'<details class="more-entry lvl-3" id="files"><summary><h3>The {len(rows)} files'
+            '</h3></summary><div class="more-body"><div class="table-frame">'
+            '<div class="table-wrap files"><table><thead><tr><th scope="col">File</th>'
             '<th scope="col">Contents</th><th scope="col" class="num">Rows</th></tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table></div></div>')
+            f'<tbody>{"".join(rows)}</tbody></table></div></div></div></details>')
 
 
 def panel_html(item: mr.Item, uid: str, label: str) -> str:
@@ -1012,43 +1170,40 @@ def more_item_html(entry: mr.Entry, item: mr.Item, root: Path) -> str:
             + "</figure>")
 
 
-GROUPS = {  # group of a More results entry -> (heading level of the entry, heading of the group)
-    "": (3, None),
-    "posthoc": (4, (3, "more-posthoc",
-                    f"Post-hoc diagnostics ({status(html.escape(mr.POSTHOC))})")),
-    "checks": (5, (4, "more-checks", "Checks of recomputed numbers")),
-}
+def entry_html(e: mr.Entry, level: int, root: Path) -> str:
+    """A closed entry (<details>): its title and one line are the summary; opened, a Wind | Solar
+    switch when it has a wind and a solar item, then the blocks."""
+    cases = [i.case for i in e.items]
+    if len(cases) > 1 and cases != ["wind", "solar"]:
+        raise ValueError(f"{e.key}: items {cases}, expected wind and solar")
+    show = ' data-show="wind"' if len(cases) > 1 else ""
+    switch = case_switch_html(cases) if len(cases) > 1 else ""
+    text = f"<code>{html.escape(e.text)}</code>" if e.group else html.escape(e.text)
+    return (f'<details class="more-entry lvl-{level}" id="more-{e.key}"{show}>'
+            f'<summary><h{level} id="more-{e.key}-h">{html_text(e.title)}</h{level}>'
+            f'<span class="more-text">{text}</span></summary><div class="more-body">{switch}'
+            + "".join(more_item_html(e, i, root) for i in e.items) + "</div></details>")
 
 
 def more_html(entries: list[mr.Entry], root: Path) -> str:
-    """Data view, More results: one closed entry each (<details>): its title and what it shows
-    are the summary; opened, a Wind | Solar switch when it has a wind and a solar item, then
-    the blocks. The post-hoc tables last, under their label: the diagnostics, then the checks
-    of the recomputed numbers under their own heading."""
-    out, seen = [], [""]
+    """Data view, More results. The post-hoc tables come last, together under one entry with
+    their label: the diagnostics, then the checks of the recomputed numbers."""
+    groups = [e.group for e in entries]
+    if groups != sorted(groups, key=("", "posthoc", "checks").index):
+        raise ValueError(f"the entries of More results are out of order: {groups}")
     for e in entries:
-        if e.group not in GROUPS:
-            raise ValueError(f"{e.key}: unknown group '{e.group}'")
         if (e.group == "") != all(i.label == "" for i in e.items):
             raise ValueError(f"{e.key}: post-hoc tables belong to a post-hoc group")
-        if GROUPS[e.group][0] < GROUPS[seen[-1]][0]:
-            raise ValueError(f"{e.key}: group '{e.group}' after '{seen[-1]}'")
-        if e.group != seen[-1]:
-            seen.append(e.group)
-            n, gid, text = GROUPS[e.group][1]
-            out.append(f'<h{n} class="more-group" id="{gid}">{text}</h{n}>')
-        level = GROUPS[e.group][0]
-        cases = [i.case for i in e.items]
-        if len(cases) > 1 and cases != ["wind", "solar"]:
-            raise ValueError(f"{e.key}: items {cases}, expected wind and solar")
-        show = ' data-show="wind"' if len(cases) > 1 else ""
-        switch = case_switch_html(cases) if len(cases) > 1 else ""
-        out.append(f'<details class="more-entry lvl-{level}" id="more-{e.key}"{show}>'
-                   f'<summary><h{level} id="more-{e.key}-h">{html_text(e.title)}</h{level}>'
-                   f'<span class="more-text">{html.escape(e.text)}</span></summary>'
-                   f'<div class="more-body">{switch}'
-                   + "".join(more_item_html(e, i, root) for i in e.items) + "</div></details>")
-    return f'<div class="more">{"".join(out)}</div>'
+
+    def group(name: str, level: int) -> str:
+        return "".join(entry_html(e, level, root) for e in entries if e.group == name)
+
+    return (f'<div class="more">{group("", 3)}'
+            '<details class="more-entry lvl-3" id="more-posthoc"><summary><h3>Looked at after the '
+            f'test</h3><span class="more-text">Diagnostics and checks, {status(mr.POSTHOC)}.</span>'
+            f'</summary><div class="more-body">{group("posthoc", 4)}'
+            '<h4 class="more-group" id="more-checks">Checks of recomputed numbers</h4>'
+            f'{group("checks", 4)}</div></details></div>')
 
 
 def html_text(text: str) -> str:
@@ -1061,26 +1216,47 @@ def section_html(sec: Section) -> str:
 
 
 def resolve(site: Site, values: dict[str, str], keys: list[str], root: Path) -> None:
-    """Story chapters with their figures first (the Data view lists them), then the markers of
-    the Data view."""
+    """The cover and the story chapters with their figures first (the Data view shows them), then
+    the parts of the Data and About views."""
     make = Figures(site, root)
     story_view = site.view("story")
+    story_view.html[""] = first_screen_html(story_view, make, root)
+    chapters = {sec.number: sec.sid for sec in story_view.sections}
     for sec in story_view.sections:
-        story_view.html[sec.sid] = chapter_html(sec, make, values, root)
+        story_view.html[sec.sid] = (chapter_html(sec, make, values, root) if sec.number
+                                    else overview_html(sec, chapters))
     more = mr.entries(root)
-    markers = {"CHART INDEX": lambda: chart_index_html(site, root),
-               "DATA FILES": lambda: data_files_html(site, keys, more, root),
+    markers = {"DATA FILES": lambda: data_files_html(site, keys, more, root),
                "MORE RESULTS": lambda: more_html(more, root)}
+    lists = {"EXPLORER": lambda p: explorer_html(p, root),
+             "MAP": lambda p: about.map_html(dict(p.items)["note"]),
+             "TIMELINE": lambda p: part_html(about.timeline(p.items, root), p.title, "timeline",
+                                             root),
+             "YEARS": lambda p: part_html(about.years(p.items, root), p.title, "years-block", root),
+             "WORDS": lambda p: about.words_html(p.items)}
+
+    def rendered(parts: list) -> list[str]:
+        out, pictures = [], [p for p in parts if isinstance(p, PictureRef)]
+        for part in parts:
+            if isinstance(part, Marker):
+                out.append(markers[part.name]())
+            elif isinstance(part, ListRef):
+                out.append(lists[part.name](part))
+            elif isinstance(part, PictureRef):
+                if part is pictures[0]:
+                    out.append(gallery_html(pictures, site))
+            elif isinstance(part, str):
+                out.append(part)
+            else:
+                raise TypeError(f"{type(part).__name__} only in the story")
+        return out
+
     for v in site.views[1:]:
+        v.head = rendered(v.head)
         for sec in v.sections:
-            for i, part in enumerate(sec.parts):
-                if isinstance(part, Marker):
-                    sec.parts[i] = markers[part.name]()
-                elif not isinstance(part, str):
-                    raise TypeError(f"{type(part).__name__} only in the story")
+            sec.text_only = all(isinstance(p, str) for p in sec.parts)
+            sec.parts = rendered(sec.parts)
 
-
-# ---------------------------------------------------------------- page, style and script
 
 CSS = r"""
 *{box-sizing:border-box}
@@ -1095,11 +1271,15 @@ a:hover{text-decoration-thickness:2px}
 [hidden]{display:none!important}
 [id]{scroll-margin-top:80px}
 i,.sym{font-style:italic}
+b{font-weight:600}
+sub{font-size:.72em;line-height:0;vertical-align:-.28em}
+.nb{white-space:nowrap}
 math{font-family:Literata,Georgia,serif;font-size:1em}
 math.hat mo{font-style:italic}
 code{font-family:inherit;font-size:.92em;overflow-wrap:anywhere}
 h1,h2,h3{font-weight:560;margin:0}
 p{margin:0 0 16px}
+p,li{text-wrap:pretty}
 ul{margin:0 0 16px;padding-left:1.2em}
 li{margin:0 0 6px}
 .wrap{max-width:1280px;margin:0 auto;padding-left:60px;padding-right:60px}
@@ -1115,17 +1295,55 @@ li{margin:0 0 6px}
 .masthead nav a:hover{text-decoration:underline}
 .masthead nav a[aria-current="page"]{text-decoration:underline;text-decoration-thickness:2px;
   text-underline-offset:6px}
-/* hero */
-.hero{padding:40px 0 72px}
-.hero-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;
-  row-gap:32px}
-.hero h1{grid-column:1/span 8;font-size:60px;line-height:63px;letter-spacing:-0.01em;
+/* cover */
+.cover{padding:32px 0 88px}
+.cover-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
+.cover h1{grid-column:1/span 8;font-size:60px;line-height:63px;letter-spacing:-0.01em;
   text-wrap:balance}
-.subtitle{grid-column:9/span 4;align-self:end;font-size:21px;line-height:30px;color:#636363;
-  margin:0 0 4px}
-.hour{grid-column:1/-1;display:grid;grid-template-columns:subgrid;margin:0;align-items:start}
-.lede{grid-column:1/span 6;margin:24px 0 0}
-.answer{grid-column:7/span 6;margin:24px 0 0}
+.subtitle{grid-column:9/span 4;align-self:end;font-size:20px;line-height:28px;margin:0 0 4px}
+.byline{grid-column:1/-1;font-size:15px;line-height:22px;color:#636363;margin:14px 0 26px}
+.byline span{display:block;color:#000}
+.cover-fig{grid-column:1/span 8;min-width:0}
+.cover-fig .block figcaption{margin-bottom:6px}
+.cover-fig svg.chart-wide{max-width:none}
+.cover-fig .table-wrap{max-height:420px;overflow:auto}
+.cover-key{list-style:none;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;
+  gap:2px 22px;font-size:14px;line-height:20px}
+.cover-key li{display:flex;align-items:center;gap:8px;margin:0}
+.cover-key .swatch{flex:none}
+#days-plot{cursor:crosshair;touch-action:pan-y}
+#days-plot:focus{outline:none}
+#days-plot:focus-visible{outline:2px solid #000;outline-offset:4px}
+.reader{visibility:hidden}
+.reader.on{visibility:visible}
+.reader path{fill:none;stroke:#000;stroke-width:1;stroke-dasharray:2 3}
+.reader circle{fill:#fff;stroke:#000;stroke-width:2}
+.hour-read{font-size:14px;line-height:20px;margin:4px 0 0;
+  font-variant-numeric:lining-nums tabular-nums}
+.hour-read:empty{display:none}
+.cover .note{margin-top:2px}
+.findings{grid-column:9/span 4}
+.findings h2{font-size:24px;line-height:30px;margin:0 0 14px}
+.findings ul{list-style:none;padding:0;margin:0}
+.findings li{margin:0 0 14px}
+.how-read{font-size:14px;line-height:20px;color:#636363;margin:0}
+/* how it works */
+.overview{margin:0 0 128px}
+.overview>h2{font-size:36px;line-height:40px;margin:0 0 20px}
+.lede p{font-size:21px;line-height:31px;max-width:38em;margin:0}
+.steps{list-style:none;padding:0;margin:40px 0 0;display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));column-gap:24px}
+.steps li{margin:0;display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0;
+  align-items:start}
+.steps h3{font-size:21px;line-height:28px;margin:14px 0 6px}
+.steps p{margin:0}
+.step-drawing{display:block;width:100%;max-width:300px;height:auto;font-size:13px}
+.step-drawing .soft{fill:#636363}
+.step-drawing .on-ink{fill:#fff}
+.drawn-note{font-size:14px;line-height:20px;color:#636363;margin:20px 0 0}
+/* one hour (chapter 2) */
+.hour{grid-column:1/-1;display:grid;grid-template-columns:subgrid;margin:16px 0 0;
+  align-items:start}
 .plot-col{grid-column:1/span 8;min-width:0}
 .readout{grid-column:9/span 4}
 #plot{position:relative;min-height:470px;touch-action:pan-y}
@@ -1137,13 +1355,20 @@ li{margin:0 0 6px}
 .live{font-size:21px;line-height:31px;margin:0 0 16px}
 .num{font-variant-numeric:lining-nums tabular-nums;font-weight:560}
 .aside{margin:0 0 24px}
-.frac{font-size:21px;margin:0 0 8px;text-align:left;
+.frac,.rule{font-size:21px;width:fit-content;margin:0 0 8px;
   font-variant-numeric:lining-nums tabular-nums}
+.rule{font-size:24px;margin:8px 0 22px}
+.rule mtext{font-size:.68em}
 .frac-note,.fig-note{font-size:14px;line-height:20px;color:#636363;margin:0 0 8px}
 .fig-note{margin:12px 0 0;max-width:46em}
 details.sources{margin-top:24px;font-size:14px;line-height:20px}
-details.sources summary{cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;
-  text-underline-offset:3px;list-style-position:inside}
+.sources summary,.compare summary{cursor:pointer;text-decoration:underline;
+  text-decoration-thickness:1px;text-underline-offset:3px;list-style-position:inside}
+.compare{grid-column:1/-1;margin:28px 0 0}
+.compare-body{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;
+  margin:20px 0 0}
+.compare .block{grid-column:1/span 7}
+.compare .takeaway{grid-column:9/span 4}
 details.sources p{margin:12px 0}
 .tick{font-size:12px;fill:#636363}
 .lab{font-size:14px;fill:#000}
@@ -1169,29 +1394,31 @@ details.sources p{margin:12px 0}
 .ring{fill:none;stroke:#000;stroke-width:1.5;visibility:hidden}
 #plot:focus-visible .ring{visibility:visible}
 .hit{fill:transparent;cursor:ew-resize}
-@media (prefers-reduced-motion:no-preference){
-  .realized.draw{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
-    animation:draw 1.1s cubic-bezier(.25,.6,.2,1) .35s forwards}
-  .after.draw{opacity:0;animation:show .35s ease-out 1.45s forwards}
+/* the one movement of the page: the generation of the five days is drawn once */
+@media screen and (prefers-reduced-motion:no-preference){
+  .cover .came:not(.drawn){stroke-dasharray:1;stroke-dashoffset:1;
+    animation:draw 1.8s cubic-bezier(.35,.1,.3,1) .3s forwards}
   svg.marks .role-mark>*{transition:opacity .2s}
 }
 @keyframes draw{to{stroke-dashoffset:0}}
-@keyframes show{to{opacity:1}}
 /* story */
 .story{padding-bottom:48px}
 .chapter{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
-  grid-template-rows:auto auto auto auto 1fr;column-gap:24px;margin:0 0 120px}
+  grid-template-rows:auto auto auto auto 1fr;column-gap:24px;margin:0 0 112px}
+.chapter.full-figure{grid-template-rows:none}
+.chapter:last-child{margin-bottom:40px}
 .chapter>h2,.chapter>.step,.chapter>.takeaway{grid-column:1/span 5;max-width:34em}
 .chapter>h2{font-size:36px;line-height:40px;margin:0 0 24px;text-wrap:balance}
 .ch-num{display:block;font-size:18px;line-height:24px;color:#636363;font-weight:400;
   font-variant-numeric:lining-nums tabular-nums;margin-bottom:8px}
-.chapter>.step{padding-bottom:26vh}
-.chapter:not(:has(.takeaway))>.step{padding-bottom:0}
+.chapter>.step{padding-bottom:9vh}
+.chapter:not(:has(>.takeaway))>.step{padding-bottom:0}
 .takeaway p{font-size:21px;line-height:31px;margin:0}
 .figure-col{grid-column:6/-1;grid-row:1/-1;align-self:start;position:sticky;top:80px;
   padding-left:24px;min-width:0}
-.chapter.text-only>h2{grid-column:1/span 7}
-.chapter.text-only>.step{grid-column:1/span 7;max-width:38em;padding-bottom:0}
+.chapter:is(.text-only,.full-figure)>h2{grid-column:1/span 7}
+.chapter:is(.text-only,.full-figure)>.step{grid-column:1/span 7;max-width:38em;
+  padding-bottom:0}
 [data-show="wind"] :is(.block,.takeaway)[data-case="solar"],
 [data-show="solar"] :is(.block,.takeaway)[data-case="wind"]{display:none}
 .case-switch{display:inline-flex;margin:0 0 16px;border:1px solid #636363;border-radius:4px}
@@ -1211,6 +1438,10 @@ details.sources p{margin:12px 0}
 .tabs>input:checked+label{color:#000;text-decoration:underline;text-decoration-thickness:2px;
   text-underline-offset:5px}
 .tabs>input:focus-visible+label{outline:2px solid #000;outline-offset:2px}
+/* the value of the bar, dot or line under the pointer */
+.tip{position:fixed;z-index:30;max-width:min(320px,calc(100vw - 16px));margin:0;padding:5px 9px;
+  background:#fff;border:1px solid #636363;border-radius:4px;font-size:14px;line-height:20px;
+  font-variant-numeric:lining-nums tabular-nums;pointer-events:none}
 .panel{display:none;order:-1;flex:0 0 100%;min-width:0}
 .t-chart:checked~.p-chart,.t-table:checked~.p-table,.t-sources:checked~.p-sources{display:block}
 svg.marks{display:block;width:100%;height:auto;font-variant-numeric:normal}
@@ -1235,29 +1466,29 @@ th,td{text-align:left;padding:4px 14px 4px 0;vertical-align:baseline;
   border-bottom:1px solid #ebebeb;font-weight:400}
 thead th{color:#636363}
 td.num,th.num,.n{text-align:right}
-.schematic{display:block;width:100%;height:auto;font-size:13px}
+td.num,th.num{font-weight:400}
+svg.schematic{width:100%;height:auto;font-size:13px}
 .schematic text{fill:#000}
 .schematic .axis-label{fill:#636363}
 .schematic .stamp{font-style:italic;fill:#636363}
 /* reference views */
 .ref{padding-top:48px;padding-bottom:72px}
 .ref h1{font-size:60px;line-height:63px;letter-spacing:-0.01em;margin:0 0 16px}
-.ref .intro{font-size:21px;line-height:30px;color:#636363;max-width:34em;margin:0 0 48px}
+.ref .intro{font-size:21px;line-height:30px;color:#636363;max-width:40em;margin:0 0 48px}
 .ref section{margin:0 0 56px}
 .ref section>h2{font-size:36px;line-height:40px;margin:0 0 24px}
-.ref section>p,.ref section>ul:not(.index){max-width:34em}
+.ref section>p,.ref section>ul:not(.gallery){max-width:38em}
 .ref h3{font-size:21px;line-height:30px;margin:32px 0 4px}
 .ref h3 .ch-num{display:inline-block;margin:0 12px 0 0;font-size:21px;line-height:30px}
-.index{list-style:none;padding:0;margin:0;border-top:1px solid #ebebeb}
-.ix-row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;
-  padding:14px 0 12px;margin:0;border-bottom:1px solid #ebebeb}
-.ix-title{grid-column:1/span 5;margin:0}
-.ix-title a{font-weight:560}
-.ix-text{grid-column:1/span 5;margin:2px 0 0;font-size:14px;line-height:20px;color:#636363}
-.ix-also{grid-column:1/span 5;margin:2px 0 0;font-size:14px;line-height:20px;color:#636363}
-.ix-files{grid-column:6/span 5;grid-row:1/span 2;list-style:none;padding:0;margin:0;
-  font-size:14px;line-height:20px}
-.ix-files li{margin:0 0 2px}
+.gallery{list-style:none;padding:0;margin:32px 0 0;display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:44px 24px}
+.gallery li{margin:0}
+.gallery a{display:block;text-decoration:none}
+.gallery svg{display:block;width:100%;height:auto}
+.pic-title{display:block;margin:14px 0 2px;font-weight:560;text-decoration:underline;
+  text-decoration-thickness:1px;text-underline-offset:3px}
+.gallery a:hover .pic-title{text-decoration-thickness:2px}
+.gallery p{margin:0;font-size:16px;line-height:25px;color:#636363}
 .more{border-bottom:1px solid #ebebeb}
 .more-entry{border-top:1px solid #ebebeb}
 .more-entry>summary{display:block;list-style:none;cursor:pointer;position:relative;
@@ -1269,18 +1500,15 @@ td.num,th.num,.n{text-align:right}
 .more-entry[open]>summary::before{transform:rotate(45deg)}
 .lvl-3>summary::before{top:27px}
 .lvl-4>summary::before{top:25px}
-.lvl-5>summary::before{top:24px}
-.more-entry>summary:hover :is(h3,h4,h5){text-decoration:underline;text-underline-offset:4px;
+.more-entry>summary:hover :is(h3,h4){text-decoration:underline;text-underline-offset:4px;
   text-decoration-thickness:1px}
 .more-entry>summary:focus-visible{outline:2px solid #000;outline-offset:2px}
-.more-entry>summary :is(h3,h4,h5){margin:0}
+.more-entry>summary :is(h3,h4){margin:0}
 .ref .more-entry h4{font-size:18px;line-height:27px}
-.ref .more-entry h5{font-size:17px;line-height:26px;font-weight:560}
-.more-text{display:block;margin:2px 0 0;max-width:34em;color:#636363}
+.more-text{display:block;margin:2px 0 0;color:#636363}
 .more-body{padding:0 0 32px 28px}
 .more-entry .case-switch{margin:0 0 4px}
-.ref .more-group{font-size:24px;line-height:30px;margin:64px 0 16px}
-.ref h4.more-group{font-size:20px;line-height:28px;margin:40px 0 12px}
+.ref .more-group{font-size:20px;line-height:28px;margin:40px 0 12px}
 .more-group+.more-entry{border-top:1px solid #ebebeb}
 .panels.small{display:grid;grid-template-columns:repeat(2,minmax(0,308px));column-gap:24px}
 .pan-title{font-weight:560;margin:16px 0 4px}
@@ -1293,54 +1521,70 @@ caption{text-align:left;font-style:italic;color:#636363;padding:0 0 4px}
   grid-template-columns:repeat(2,minmax(0,max-content));column-gap:24px;row-gap:2px}
 .key li{display:flex;align-items:center;gap:8px}
 .key .swatch{flex:none}
-.rows{color:#636363;white-space:nowrap}
-.ix-csv{grid-column:11/span 2;grid-row:1;justify-self:end;margin:0;font-size:14px;
-  line-height:24px}
 .files table{width:100%;font-size:14px;line-height:20px}
 .files td:first-child{width:32%}
 .chart-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 32px);
   padding:20px 24px 24px;border:1px solid #636363;border-radius:4px}
 .chart-dialog::backdrop{background:rgba(255,255,255,.88)}
-.dlg-head{display:flex;justify-content:space-between;gap:16px;font-size:14px;margin:0 0 12px}
-.dlg-close{font:inherit;font-size:14px;background:#fff;border:1px solid #636363;
+.dlg-head{display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 18px}
+.dlg-head button{font:inherit;font-size:14px;background:#fff;color:#000;border:1px solid #636363;
   border-radius:4px;padding:3px 12px;cursor:pointer}
+.dlg-head button:hover{background:#f2f2f2}
+.dlg-head button:disabled{color:#969696;border-color:#bdbdbd;background:#fff;cursor:default}
+.dlg-count{color:#636363;margin-left:4px}
+.dlg-close{margin-left:auto}
+.dlg-foot{font-size:14px;line-height:20px;margin:18px 0 0}
 .dlg-body .takeaway{margin-top:16px}
 /* footer */
-.site-footer{border-top:1px solid #ebebeb;padding:28px 0 48px;font-size:14px;line-height:20px;
-  color:#636363}
-.foot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}
-.foot-grid p{margin:0 0 8px}
-@media (max-width:1100px){.wrap{padding-left:32px;padding-right:32px}}
+.site-footer{border-top:1px solid #ebebeb;padding:32px 0 44px}
+.site-footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 32px}
+.site-footer p{margin:0}
+@media (max-width:1100px){
+  .wrap{padding-left:32px;padding-right:32px}
+  .cover h1{font-size:48px;line-height:52px}
+  .findings li,.steps p{font-size:16px;line-height:25px}
+}
 @media (max-width:899px){
-  .hero-grid{grid-template-columns:minmax(0,1fr);row-gap:20px}
-  .hero h1,.subtitle,.hour,.plot-col,.readout,.lede,.answer{grid-column:1/-1}
-  .subtitle{margin:0 0 12px}
-  .hour{display:block}
+  .cover-grid{display:block}
+  .cover{padding-bottom:64px}
+  .subtitle{margin:12px 0 0}
+  .byline{margin-bottom:24px}
+  .findings{margin-top:40px;max-width:34em}
+  .findings li{font-size:18px;line-height:28px}
+  .overview{margin-bottom:88px}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .steps li:nth-child(n+3) .step-drawing{margin-top:32px}
+  .hour,.compare-body{display:block}
   .readout{margin-top:28px;max-width:34em}
-  .lede,.answer{max-width:34em;margin-top:0}
+  .compare .takeaway{margin-top:20px}
   .chapter{display:block;margin:0 0 80px}
   .chapter>.step{padding-bottom:0}
   .figure-col{position:static;padding:8px 0 24px}
   .masthead{position:static}
-  .ix-row{display:block}
-  .ix-files{margin-top:8px}
-  .ix-csv{margin-top:4px}
-  .foot-grid{grid-template-columns:minmax(0,1fr)}
+  .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:559px){
   body{font-size:17px}
   .wrap{padding-left:16px;padding-right:16px}
   .masthead .wrap{flex-direction:column;gap:2px;padding-top:14px}
   .masthead nav a{margin:0 24px 0 0}
-  .hero{padding-top:24px}
-  .hero h1,.ref h1{font-size:36px;line-height:40px}
-  .subtitle{font-size:18px;line-height:27px}
-  .live,.takeaway p{font-size:18px;line-height:28px}
-  .chapter>h2,.ref section>h2{font-size:28px;line-height:34px}
+  .cover{padding-top:20px}
+  .cover h1,.ref h1{font-size:36px;line-height:40px}
+  .subtitle{font-size:18px;line-height:26px}
+  .findings li,.steps p{font-size:17px;line-height:27px}
+  .live,.takeaway p,.lede p{font-size:18px;line-height:28px}
+  .overview>h2,.chapter>h2,.ref section>h2{font-size:28px;line-height:34px}
+  .steps{grid-template-columns:minmax(0,1fr)}
+  .steps li+li .step-drawing{margin-top:32px}
+  .rule{font-size:19px}
   #plot{min-height:360px}
   svg.chart-wide{display:none}
   svg.chart-narrow{display:block;max-width:430px}
   .panels.small{grid-template-columns:minmax(0,1fr)}
+  .gallery{gap:28px 16px}
+  .gallery p{display:none}
+  .pic-title{font-size:16px;line-height:23px;margin-top:8px}
+  .ref .intro{font-size:18px;line-height:28px}
   .key ul{grid-template-columns:minmax(0,1fr)}
   .more-body{padding-left:0}  /* the charts and tables keep the full width */
   .files thead{display:none}
@@ -1351,7 +1595,115 @@ caption{text-align:left;font-style:italic;color:#636363;padding:0 0 4px}
 }
 """
 
-HERO_JS = r"""
+PRINT_CSS = r"""
+/* print: the view shown, in one column; a chart, a takeaway or a step stays on one page, a
+   heading with the text under it */
+@media print{
+  @page{margin:16mm 15mm}
+  body{font-size:11pt;line-height:1.45}
+  .masthead,.skip,.case-switch,.tabs>label,.tab-link,.hour-read,.sources,.tip,.screen,
+  .compare:not([open]),.day-nav,.day-hover{display:none!important}
+  .sw,.ramp,.map-area i{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .wrap{padding:0}
+  .cover{padding:0 0 24px}
+  .cover h1,.ref h1{font-size:28pt;line-height:1.1}
+  .overview,.chapter,.ref section{margin:0 0 28px}
+  .overview>h2,.chapter>h2,.ref section>h2{font-size:18pt;line-height:1.2;margin:0 0 10px}
+  .lede p,.live,.takeaway p,.subtitle{font-size:12.5pt;line-height:1.4}
+  .findings li,.steps p{font-size:11pt;line-height:1.4}
+  .steps{margin-top:16px}
+  .cover-grid,.chapter,.hour,.compare-body,.day-row,.about-top,.years{display:block}
+  .map{padding:16px 0 0}
+  #day-plot{min-height:0}
+  #day-plot svg{height:auto}
+  .figure-col{position:static!important;padding:0 0 12px}
+  .chapter>[data-step]{padding-bottom:12px!important}
+  .chapter>.step,.chapter:is(.text-only,.full-figure)>.step,.chapter>.takeaway,.lede p,.note,
+  .fig-note,.readout,.findings{max-width:none}
+  h1,h2,h3,h4,figcaption,.block figcaption{break-after:avoid;break-inside:avoid}
+  .block,.plot-col,.readout,.takeaway,.steps li,.findings li,.chapter li,.year-box,.day-side,.map,
+  .gallery li,.words>div,.ends section{break-inside:avoid}
+  p{orphans:3;widows:3}
+  svg.marks .dim{opacity:1}
+  .site-footer{padding:12px 0 0;break-inside:avoid}
+}
+"""
+
+DAYS_JS = r"""
+(function () {
+  "use strict";
+  /* the five days of the cover: the numbers of the hour under the pointer, or of the hour chosen
+     with the arrow keys, read from the table of the figure */
+  var d = document, plot = d.getElementById("days-plot"), out = d.getElementById("hour-read");
+  if (!plot || !out) return;
+  function list(nodes, fn) { return Array.prototype.map.call(nodes, fn); }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
+                "September", "October", "November", "December"];
+  var HINT = (window.matchMedia("(hover: none)").matches ? "Tap" : "Point at") +
+    " an hour to read its numbers.";
+  var rows = list(plot.closest("figure").querySelectorAll("tbody tr"), function (tr) {
+    return list(tr.cells, function (c) { return c.textContent; });
+  });
+  var charts = list(plot.querySelectorAll("svg"), function (svg) {
+    var line = svg.querySelector(".came"), n = line.getAttribute("d").match(/-?[\d.]+/g).map(Number);
+    var pts = [];
+    for (var i = 0; i + 1 < n.length; i += 2) pts.push([n[i], n[i + 1]]);
+    line.addEventListener("animationend", function () { line.classList.add("drawn"); });
+    return {svg: svg, line: line, pts: pts, reader: svg.querySelector(".reader")};
+  });
+  var last = rows.length - 1, at = -1;
+  if (charts.some(function (c) { return c.pts.length !== rows.length; })) return;
+
+  function when(t) {  /* '2025-08-01 14:00' */
+    var p = t.split(/[- ]/);
+    return Number(p[2]) + " " + MONTHS[Number(p[1]) - 1] + " " + p[0] + ", " + p[3];
+  }
+  function read(i) {
+    at = Math.min(Math.max(i, 0), last);
+    var r = rows[at];
+    out.textContent = when(r[0]) + ": 80% range " + r[1] + " to " + r[4] + " MWh, our bid " +
+      r[5] + " MWh, generation " + r[6] + " MWh.";
+    charts.forEach(function (c) {
+      c.reader.setAttribute("transform", "translate(" + c.pts[at][0] + ",0)");
+      c.reader.querySelector("circle").setAttribute("cy", c.pts[at][1]);
+      c.reader.classList.add("on");
+    });
+    plot.setAttribute("aria-valuenow", String(at));
+    plot.setAttribute("aria-valuetext", out.textContent);
+  }
+  function rest() {
+    out.textContent = HINT;
+    charts.forEach(function (c) { c.reader.classList.remove("on"); });
+  }
+  function hourAt(clientX) {
+    var c = charts.filter(function (k) { return k.svg.getClientRects().length > 0; })[0];
+    var m = c.line.getScreenCTM(), x = (clientX - m.e) / m.a;
+    return Math.round((x - c.pts[0][0]) / (c.pts[last][0] - c.pts[0][0]) * last);
+  }
+  plot.addEventListener("pointerdown", function (e) { read(hourAt(e.clientX)); });
+  plot.addEventListener("pointermove", function (e) {
+    if (e.pointerType === "mouse" || e.buttons) read(hourAt(e.clientX));
+  });
+  plot.addEventListener("pointerleave", function (e) {
+    if (e.pointerType === "mouse" && !plot.matches(":focus-visible")) rest();
+  });
+  plot.addEventListener("focus", function () { if (plot.matches(":focus-visible")) read(Math.max(at, 0)); });
+  plot.addEventListener("blur", rest);
+  plot.addEventListener("keydown", function (e) {
+    var by = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 24, PageDown: -24,
+              Home: -last, End: last}[e.key];
+    if (!by) return;
+    read(at + by);
+    e.preventDefault();
+  });
+  var role = {role: "slider", tabindex: "0", "aria-label": "Hour of the five days",
+              "aria-valuemin": "0", "aria-valuemax": String(last), "aria-valuenow": "0"};
+  Object.keys(role).forEach(function (k) { plot.setAttribute(k, role[k]); });
+  rest();
+})();
+"""
+
+ONE_HOUR_JS = r"""
 (function () {
   "use strict";
   var data = document.getElementById("hour-data"), plot = document.getElementById("plot");
@@ -1392,7 +1744,7 @@ HERO_JS = r"""
 
   var live = document.getElementById("live");
   var NS = "http://www.w3.org/2000/svg";
-  var state = {t: TH, drawn: false, width: 0};
+  var state = {t: TH, width: 0};
   var S = null;
 
   function el(name, attrs, parent, text) {
@@ -1428,7 +1780,6 @@ HERO_JS = r"""
                          "aria-hidden": "true", "data-x0": x0, "data-x1": x1});
     plot.textContent = "";
     plot.appendChild(svg);  /* in the page first, so its labels can be measured */
-    var anim = state.drawn ? "" : " draw";
 
     for (var v = Math.ceil(lo / 1000) * 1000; v <= hi; v += 1000) {
       el("line", {x1: x0, x2: x1, y1: V(v), y2: V(v), "class": "grid"}, svg);
@@ -1479,11 +1830,10 @@ HERO_JS = r"""
     var lines = el("g", {}, svg);
 
     /* what happened */
-    el("line", {x1: x0, x2: x1, y1: V(Y), y2: V(Y), "class": "realized" + anim,
-                style: "--len:" + (x1 - x0)}, svg);
+    el("line", {x1: x0, x2: x1, y1: V(Y), y2: V(Y), "class": "realized"}, svg);
     var fixed = [
-      el("text", {x: x0 + 2, y: V(Y) - 9, "text-anchor": "start", "class": "lab after" + anim},
-         svg, "Generation came in at " + fmt(Y, 1) + " MWh"),
+      el("text", {x: x0 + 2, y: V(Y) - 9, "text-anchor": "start", "class": "lab"}, svg,
+         "Generation came in at " + fmt(Y, 1) + " MWh"),
       tauLabel(svg, X(TH) - 7, yBot - 10, "end", "lab", fmt(TH, 3)),
       el("text", {x: X(0.5) + 4, y: V(b50) + 22, "text-anchor": "start", "class": "lab-g"}, svg,
          "median of this forecast")];
@@ -1496,8 +1846,8 @@ HERO_JS = r"""
              return {x: p[0] - 6, y: p[1] - 6, width: 12, height: 12}; })),
          stem: el("line", {"class": "stem"}, lines),
          bidline: el("line", {"class": "bidline"}, lines),
-         gap: el("line", {"class": "gap after" + anim}, lines),
-         gapText: el("text", {"class": "lab-g gap-label after" + anim, "text-anchor": "start"}, g),
+         gap: el("line", {"class": "gap"}, lines),
+         gapText: el("text", {"class": "lab-g gap-label", "text-anchor": "start"}, g),
          ring: el("circle", {r: 12, "class": "ring"}, g),
          handle: el("circle", {r: 7, "class": "handle"}, g),
          thumb: el("path", {"class": "thumb"}, g)};
@@ -1507,9 +1857,8 @@ HERO_JS = r"""
     hit.addEventListener("pointermove", move);
     hit.addEventListener("pointerup", up);
     hit.addEventListener("pointercancel", up);
-    state.drawn = true;
     update(state.t);
-    document.documentElement.setAttribute("data-hero", "ready");
+    document.documentElement.setAttribute("data-hour", "ready");
   }
 
   /* does the segment a-b pass through the box r (grown by pad)? sampled every 2 px */
@@ -1641,6 +1990,41 @@ HERO_JS = r"""
 })();
 """
 
+TIP_JS = r"""
+(function () {
+  "use strict";
+  /* the name and value of the bar, dot or line under the pointer: the label of the mark */
+  var d = document, hat = d.querySelector("math.hat"), tip = d.createElement("p"), on = null;
+  tip.className = "tip";
+  tip.setAttribute("aria-hidden", "true");
+  tip.hidden = true;
+  d.body.appendChild(tip);
+  function hide() { tip.hidden = true; on = null; }
+  function show(mark, x, y) {
+    if (mark !== on) {
+      on = mark;
+      tip.textContent = "";
+      mark.getAttribute("aria-label").split("%(hat)s").forEach(function (part, i) {
+        if (i) tip.appendChild(hat.cloneNode(true));
+        tip.appendChild(d.createTextNode(part));
+      });
+      (mark.closest("dialog") || d.body).appendChild(tip);
+      tip.hidden = false;
+    }
+    var w = tip.offsetWidth, h = tip.offsetHeight, above = y - h - 14;
+    tip.style.left = Math.max(8, Math.min(x - w / 2, window.innerWidth - w - 8)) + "px";
+    tip.style.top = (above < 8 ? y + 20 : above) + "px";
+  }
+  function look(e) {
+    var mark = e.target.closest ? e.target.closest("svg.marks .role-mark > [aria-label]") : null;
+    if (mark) show(mark, e.clientX, e.clientY); else if (on) hide();
+  }
+  d.addEventListener("pointermove", look, {passive: true});
+  d.addEventListener("pointerdown", look, {passive: true});
+  d.addEventListener("scroll", hide, {passive: true, capture: true});
+})();
+""".replace("%(hat)s", HAT_PLAIN)
+
 SITE_JS = r"""
 (function () {
   "use strict";
@@ -1675,17 +2059,14 @@ SITE_JS = r"""
   var wide = window.matchMedia ? window.matchMedia("(min-width: 900px)") : {matches: false};
   function shown(el) { return !!el && el.getClientRects().length > 0; }
   function highlight(chapter) {
-    var step = chapter.getAttribute("data-active") || "1", groups = [];
+    var step = chapter.getAttribute("data-active") || "1", stays = [];
     all('.takeaway[data-step="' + step + '"]', chapter).filter(shown).forEach(function (t) {
-      groups = groups.concat(JSON.parse(t.getAttribute("data-focus") || "[]"));
+      stays = stays.concat(JSON.parse(t.getAttribute("data-focus") || "[]"));
     });
-    var on = wide.matches && groups.length > 0;
+    var on = wide.matches && stays.length > 0;
     all("svg.marks .role-mark > [aria-label]", chapter).forEach(function (m) {
       var label = m.getAttribute("aria-label");
-      var keep = !on || label.indexOf("v: ") === 0 || groups.some(function (g) {
-        return g.every(function (f) { return label.indexOf(f) >= 0; });
-      });
-      m.classList.toggle("dim", !keep);
+      m.classList.toggle("dim", on && !stays.some(function (s) { return label.indexOf(s) >= 0; }));
     });
   }
   /* On wide screens the figure column sticks 80 px below the top of the window; one taller
@@ -1767,30 +2148,66 @@ SITE_JS = r"""
     });
   }
 
+  /* a chart of the story in the dialog, with its takeaway; one with a wind and a solar version
+     comes with their switch. Previous and Next follow the pictures of the Data view. */
+  var opened = "";
+  function pictures() {
+    return all("a[data-open]").map(function (a) { return a.getAttribute("data-open"); });
+  }
+  function turn(n) { var next = pictures()[pictures().indexOf(opened) + n]; if (next) openBlock(next); }
   function openBlock(uid) {
-    var fig = d.getElementById("fig-" + uid);
+    var fig = d.getElementById("fig-" + uid), group = d.getElementById("grp-" + uid);
     if (!dlg || !dlg.showModal || !fig) return false;
-    var body = dlg.querySelector(".dlg-body"), parts = [fig];
-    var tk = fig.getAttribute("data-takeaway");
-    if (tk && d.getElementById(tk)) parts.push(d.getElementById(tk));
-    body.textContent = "";
+    var body = dlg.querySelector(".dlg-body"), says = [];
+    var parts = group ? all(".case-switch, .block", group) : [fig];
     parts.forEach(function (el) {
+      var tk = d.getElementById(el.getAttribute("data-takeaway"));
+      if (tk && says.indexOf(tk) < 0) says.push(tk);
+    });
+    opened = uid;
+    body.textContent = "";
+    body.removeAttribute("data-show");
+    parts.concat(says).forEach(function (el) {
       var c = el.cloneNode(true);
       [c].concat(all("[id]", c)).forEach(function (n) { if (n.id) n.id += "-dlg"; });
       all("label[for]", c).forEach(function (n) { n.htmlFor += "-dlg"; });
       all("input[name]", c).forEach(function (n) { n.name += "-dlg"; });
       all(".dim", c).forEach(function (n) { n.classList.remove("dim"); });
+      all("[role=slider]", c).forEach(function (n) {
+        n.removeAttribute("role");
+        n.removeAttribute("tabindex");
+      });
+      all(".reader, .hour-read", c).forEach(function (n) { n.remove(); });
       c.removeAttribute("data-step");
       body.appendChild(c);
     });
+    if (group) setCase(body, "wind");
     dlg.querySelector(".dlg-page").setAttribute("href", "#/story/fig-" + uid);
-    dlg.showModal();
+    var order = pictures(), at = order.indexOf(uid);
+    dlg.querySelector(".dlg-count").textContent = (at + 1) + " of " + order.length;
+    all("[data-turn]", dlg).forEach(function (b) {
+      b.disabled = !order[at + Number(b.getAttribute("data-turn"))];
+    });
+    if (!dlg.open) dlg.showModal();
+    dlg.scrollTop = 0;
     all("[data-fade]", body).forEach(function (w) { w.removeAttribute("data-fade"); });
     fades(body);
     return true;
   }
 
-  function show(initial) {
+  /* The reading position is kept in the entry of the browser history: Back, Forward and a
+     reload return to it; a link goes to its element or to the top of its view. */
+  function keep() {
+    try { history.replaceState({y: Math.round(window.scrollY)}, ""); }
+    catch (e) { /* refused in some frames: every link still works */ }
+  }
+  function kept() {
+    var s = history.state;
+    return s && typeof s.y === "number" ? s.y : null;
+  }
+
+  /* `y`: the position to return to (null: a link was followed); `first`: the page opens */
+  function show(y, first) {
     closeDialog();
     var r = parse(location.hash);
     current = r.view;
@@ -1803,50 +2220,71 @@ SITE_JS = r"""
     });
     d.title = r.view === "story" ? NAME : VIEWS[r.view] + " – " + NAME;
     fades();
+    d.dispatchEvent(new Event("viewshown"));  /* what is drawn to its width (the explorer) */
     var target = r.id && d.getElementById(r.id);
     if (target && viewOf(target) === r.view) {
       for (var p = target; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
       var fig = target.closest("figure[data-case]"), chapter = fig && fig.closest("[data-show]");
       if (chapter) setCase(chapter, fig.getAttribute("data-case"));
       fades();
-      target.scrollIntoView();
-    } else if (!initial) {
+      if (y === null) target.scrollIntoView();
+    } else if (y === null && !first) {
       window.scrollTo(0, 0);
       var h1 = d.querySelector("#view-" + r.view + " h1");
       if (h1) h1.focus({preventScroll: true});
     }
+    if (y !== null) window.scrollTo(0, y);
   }
 
   function start() {
     dlg = d.getElementById("chart-dialog");
-    all(".case-switch button").forEach(function (b) {
-      b.addEventListener("click", function () { setCase(b.closest("[data-show]"), b.getAttribute("data-case")); });
-    });
     all("a[data-open]").forEach(function (a) {
       a.addEventListener("click", function (e) { if (openBlock(a.getAttribute("data-open"))) e.preventDefault(); });
+    });
+    all("[data-turn]", dlg).forEach(function (b) {
+      b.addEventListener("click", function () { turn(Number(b.getAttribute("data-turn"))); });
+    });
+    dlg.addEventListener("keydown", function (e) {
+      if (e.target.tagName !== "INPUT" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        turn(e.key === "ArrowRight" ? 1 : -1);
+      }
     });
     dlg.querySelector(".dlg-close").addEventListener("click", function () { dlg.close(); });
     dlg.querySelector(".dlg-page").addEventListener("click", function () { dlg.close(); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener("close", function () { dlg.querySelector(".dlg-body").textContent = ""; });
     all('a[href^="#/"]').forEach(function (a) {
-      a.addEventListener("click", function () { if (a.getAttribute("href") === location.hash) show(false); });
+      a.addEventListener("click", function () {
+        if (a.getAttribute("href") === location.hash) show(null); else keep();
+      });
     });
-    window.addEventListener("hashchange", function () { show(false); });
+    window.addEventListener("hashchange", function () { show(kept()); });
+    var place = kept(), still = 0;
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    window.addEventListener("scroll", function () {
+      clearTimeout(still);
+      still = setTimeout(keep, 200);
+    }, {passive: true});
     /* opening an entry, a tab or the other case shows tables that measured 0 */
     d.addEventListener("toggle", function (e) { fades(e.target); }, true);
     d.addEventListener("change", function () { fades(); });
     d.addEventListener("click", function (e) {
-      if (e.target.closest && e.target.closest(".case-switch")) fades();
+      var b = e.target.closest && e.target.closest(".case-switch button");
+      if (!b) return;
+      setCase(b.closest("[data-show]"), b.getAttribute("data-case"));
+      fades();
     });
     fitSticky();
-    show(true);
+    show(place, true);
     fades();
     watchSteps();
     all(".chapter").forEach(follow);
     window.addEventListener("resize", refresh);
     window.addEventListener("load", refresh);
-    if (d.fonts && d.fonts.ready) d.fonts.ready.then(refresh);
+    if (d.fonts && d.fonts.ready) d.fonts.ready.then(function () {
+      refresh();
+      if (place !== null) window.scrollTo(0, place);  /* the lines have their final height */
+    });
   }
   if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", start); else start();
 })();
@@ -1870,32 +2308,50 @@ def header_html(site: Site) -> str:
             f'<nav aria-label="Site">{links}</nav></div></header>')
 
 
-def story_html(site: Site, root: Path) -> str:
+def first_screen_html(v: View, make: Figures, root: Path) -> str:
+    """The cover: its head in content.md holds one chart and the list of findings."""
+    if [type(p) for p in v.head] != [ChartRef, str]:
+        raise ValueError("content.md: the head of the story needs one chart and one list")
+    chart, findings = v.head
+    figure = block_html(make(CHARTS[chart.desc], chart.title, ""), root)
+    return cover.cover_html(v.h1, v.subtitle, v.byline, v.course, figure, v.findings, findings,
+                            v.how_to_read)
+
+
+def story_html(site: Site) -> str:
     v = site.view("story")
-    if not any(isinstance(p, Marker) and p.name == "HERO" for p in v.head):
-        raise ValueError("content.md: the story needs a [HERO] marker")
-    top = hero.hero_html(v.h1, v.subtitle, v.note, v.intro, v.answer, root)
     chapters = "".join(v.html[s.sid] for s in v.sections)
-    return (f'<section class="view" id="view-story" data-route="story">{top}'
+    return (f'<section class="view" id="view-story" data-route="story">{v.html[""]}'
             f'<div class="wrap story">{chapters}</div></section>')
 
 
 def reference_html(v: View) -> str:
-    intro = f'<p class="intro">{v.intro}</p>' if v.intro else ""
+    """The Data or the About view. Text before its first section stands beside the title (the map
+    of About); the sections of text alone that end a view stand side by side."""
+    title = f'<h1 tabindex="-1">{html.escape(v.label)}</h1>'
+    title += f'<p class="intro">{v.intro}</p>' if v.intro else ""
+    if v.head:
+        title = f'<div class="about-top"><div>{title}</div>{"".join(v.head)}</div>'
+    last = len(v.sections)
+    while last and v.sections[last - 1].text_only:
+        last -= 1
+    ends = "".join(section_html(s) for s in v.sections[last:])
     return (f'<section class="view" id="view-{v.route}" data-route="{v.route}">'
-            f'<div class="wrap ref"><h1 tabindex="-1">{html.escape(v.label)}</h1>{intro}'
-            f'{"".join(section_html(s) for s in v.sections)}</div></section>')
+            f'<div class="wrap ref">{title}{"".join(section_html(s) for s in v.sections[:last])}'
+            + (f'<div class="ends">{ends}</div>' if ends else "") + "</div></section>")
 
 
 def footer_html(site: Site) -> str:
     paras = "".join(f"<p>{p}</p>" for p in site.footer)
-    return f'<footer class="site-footer"><div class="wrap foot-grid">{paras}</div></footer>'
+    return f'<footer class="site-footer"><div class="wrap">{paras}</div></footer>'
 
 
 DIALOG = ('<dialog id="chart-dialog" class="chart-dialog" aria-label="Chart with its table, '
-          'sources and CSV"><div class="dlg-head"><a class="dlg-page" href="#/">Show it in the '
-          'story</a><button type="button" class="dlg-close" autofocus>Close</button></div>'
-          '<div class="dlg-body"></div></dialog>')
+          'sources and CSV"><div class="dlg-head"><button type="button" data-turn="-1">Previous'
+          '</button><button type="button" data-turn="1">Next</button><span class="dlg-count">'
+          '</span><button type="button" class="dlg-close" autofocus>Close</button></div>'
+          '<div class="dlg-body"></div><p class="dlg-foot"><a class="dlg-page" href="#/">Read '
+          'about it in the story</a></p></dialog>')
 
 
 def render(site: Site, root: Path) -> str:
@@ -1907,16 +2363,19 @@ def render(site: Site, root: Path) -> str:
               .replace("%(views)s", json.dumps({v.route: v.label for v in site.views},
                                                ensure_ascii=False))
               .replace("%(aliases)s", json.dumps(alias_ids)))
-    views = story_html(site, root) + "".join(reference_html(v) for v in site.views[1:])
+    views = story_html(site) + "".join(reference_html(v) for v in site.views[1:])
     return html_hats(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{html.escape(site.name)}</title>\n"
-        f"<style>\n{hero.font_faces(root)}\n{CSS}</style>\n</head>\n<body>\n"
+        f"<style>\n{one_hour.font_faces(root)}\n{CSS}{explore.CSS}{about.CSS}{PRINT_CSS}"
+        "</style>\n</head>\n<body>\n"
         f'{header_html(site)}\n<main id="main">{views}</main>\n{footer_html(site)}\n'
         f"{DIALOG}\n"
-        f'<script type="application/json" id="hour-data">{hero.hour_data(root)}</script>\n'
-        f"<script>{HERO_JS}{script}</script>\n</body>\n</html>\n")
+        f'<script type="application/json" id="hour-data">{one_hour.hour_data(root)}</script>\n'
+        f'<script type="application/json" id="year-data">{explore.year_data(root)}</script>\n'
+        f"<script>{DAYS_JS}{ONE_HOUR_JS}{TIP_JS}{explore.JS}{script}</script>\n</body>\n"
+        "</html>\n")
 
 
 def check_ids(page: str) -> None:

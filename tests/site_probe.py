@@ -10,14 +10,16 @@ the menu (#/ the story, #/data, #/about) and reports, as JSON in a <pre id="prob
   those of the Data view's More results), and the elements that stick out;
 - per chapter with a Wind | Solar switch: the text of the takeaways shown with solar and with
   wind;
-- the Data view: a click on a chart title opens the dialog with the chart block; the More
+- the Data view: a click on a picture opens the dialog with the chart block (the chart of the
+  cover comes without its reader of hours); Previous and Next go through all of them; the More
   results entries are closed on arrival, a route to one (or to a block in it) opens it, a
   focused summary shows an outline and opens its entry, and a table wider than its frame fades
-  at the right edge until it is scrolled to its end;
+  at the right edge until it is scrolled to its end (the explorer: tests/test_site_data.py);
 - the story: the figure column of the pinball chapter (sticky or not, where it stands when its
   takeaway is read), and which chart marks stay undimmed when the takeaway is read and when the
   first text step is read;
-- keyboard focus: a focused menu link and the hero handle show an outline or ring.
+- keyboard focus: a focused menu link and the handle of the one-hour figure show an outline or
+  ring.
 
 Edge (or Chrome) runs it with --headless --dump-dom; the JSON is read from the dumped DOM.
 Headless Edge does not make a window narrower than about 500 px, so the page is opened in an
@@ -109,8 +111,9 @@ function main() {
     res.more_switches = boxes.length;  // Wind | Solar switches of the Data view
     boxes.forEach(function (b) { b.querySelector('.case-switch button[data-case="solar"]').click(); });
     res.more_solar = boxes.filter(function (b) {
-      return all('figure[data-case="solar"]', b).every(shown) &&
-        !all('figure[data-case="wind"]', b).some(shown);
+      var solar = all(':is(figure, .year)[data-case="solar"]', b);
+      return solar.length > 0 && solar.every(shown) &&
+        !all(':is(figure, .year)[data-case="wind"]', b).some(shown);
     }).length;
     res.overflow.solar = overflow();
     boxes.forEach(function (b) { b.querySelector('.case-switch button[data-case="wind"]').click(); });
@@ -125,7 +128,15 @@ function main() {
   });
 
   go("#/data");
-  var opener = d.querySelector("a[data-open]"), dlg = d.getElementById("chart-dialog");
+  var opener = d.querySelector('a[data-open="comparisons"]'), dlg = d.getElementById("chart-dialog");
+  var cover = d.querySelector('a[data-open="days_wind"]');
+  if (cover && dlg) {
+    cover.click();
+    out.cover_dialog = {open: dlg.open, chart: all("svg.marks", dlg).filter(shown).length,
+      sliders: all("[role=slider], .reader, .hour-read", dlg).filter(shown).length,
+      focusable: all("[tabindex]", dlg).length};
+    dlg.close();
+  }
   if (opener && dlg) {
     opener.click();
     var box = dlg.getBoundingClientRect();
@@ -136,6 +147,27 @@ function main() {
       ids: all("[id]", dlg).map(function (n) { return n.id; })};
     dlg.close();
     out.dialog.closed = !dlg.open;
+    /* Next through all the pictures, then back with the left arrow key */
+    var turn = {next: dlg.querySelector('[data-turn="1"]'), prev: dlg.querySelector('[data-turn="-1"]')};
+    var step = function () {
+      var kinds = all(".case-switch button", dlg), seen = {};
+      kinds.concat(kinds.length ? [] : [null]).forEach(function (b) {
+        if (b) b.click();
+        seen[b ? b.getAttribute("data-case") : "one"] = {
+          title: all("figcaption", dlg).filter(shown).map(text), charts: all("svg.marks", dlg).filter(shown).length,
+          takeaways: all(".takeaway", dlg).filter(shown).length, wide: dlg.scrollWidth - dlg.clientWidth};
+      });
+      return {link: dlg.querySelector(".dlg-page").getAttribute("href"), count: text(dlg.querySelector(".dlg-count")),
+              first: turn.prev.disabled, last: turn.next.disabled, cases: seen};
+    };
+    d.querySelector("a[data-open]").click();
+    out.dialog.steps = [step()];
+    while (!turn.next.disabled && out.dialog.steps.length < 20) { turn.next.click(); out.dialog.steps.push(step()); }
+    dlg.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true}));
+    out.dialog.after_last = step().link;
+    dlg.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowLeft", bubbles: true}));
+    out.dialog.back = step().link;
+    dlg.close();
   }
 
   /* More results: a route to an entry or to a block in it opens that entry (and switches it
@@ -249,10 +281,13 @@ CANDIDATES = (
 )
 
 
+TIMEOUTS = (20, 40, 60)  # seconds given to a headless run, one per attempt
+
+
 @functools.cache
 def built_page() -> str:
-    """The site as src.site.build_site builds it, built once per test run (tests/test_site.py
-    and tests/test_site_hero.py share it; the build-twice test builds its own)."""
+    """The site as src.site.build_site builds it, built once per test run (the files
+    tests/test_site*.py share it; the build-twice test builds its own)."""
     from src.site import build_site
 
     return build_site.build()
@@ -285,21 +320,21 @@ def wrapper(src: str, width: int, height: int) -> str:
 
 def headless(exe: str, tmp: Path, src: str, width: int, height: int,
              extra: list[str]) -> subprocess.CompletedProcess[str]:
-    """Open `src` (a file in `tmp`, with its #route) in an iframe of width x height. Headless
-    Edge now and then does not exit: after 60 s it is stopped and run once more with a new
-    profile."""
+    """Open `src` (a file in `tmp`, with its #route) in an iframe of width x height. A run takes
+    about two seconds, but headless Edge now and then does not exit, mostly when several start
+    at the same time: it is then stopped and run again with a new profile and more time."""
     outer = tmp / "wrapper.html"
     outer.write_text(wrapper(src, width, height), encoding="utf-8")
-    for attempt in (1, 2):
+    for attempt, seconds in enumerate(TIMEOUTS, 1):
         cmd = [exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                "--no-default-browser-check", f"--user-data-dir={tmp / f'profile{attempt}'}",
                f"--window-size={max(width, 500) + 40},{height + 40}",
                "--virtual-time-budget=5000", *extra, outer.as_uri()]
         try:
             return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=60, check=False)
+                                  errors="replace", timeout=seconds, check=False)
         except subprocess.TimeoutExpired:
-            if attempt == 2:
+            if attempt == len(TIMEOUTS):
                 raise
     raise AssertionError("unreachable")
 

@@ -1,7 +1,7 @@
 """More results of the Data view (D-58 update): the saved tables of reports/test that the
 dashboard shows in its detail sections, each with a table, its sources and its CSV, and a chart
-where the dashboard has one. Not here: the hourly selection and the fixed-τ what-if of the
-dashboard (exploratory, 2025 only).
+where the dashboard has one. The hours of 2025 are in the explorer (src/site/explore.py); the
+fixed-τ what-if of the dashboard is not on the site (exploratory).
 
 Every value comes from the CSVs through the readers of src/app/dashboard_data; nothing is
 recomputed. Text here (titles, one-line descriptions, notes) holds labels only, no result
@@ -21,6 +21,15 @@ import pandas as pd
 from src.app import dashboard_charts as ch
 from src.app import dashboard_data as dd
 from src.app import dashboard_story as story
+from src.app.dashboard_story import (
+    ANALYSES,
+    CASE_NAME,
+    COMPARISON_WORDS,
+    FAMILY,
+    POSTHOC_NOTES,
+    comparison_name,
+    sensitivity_name,
+)
 
 P25, P26 = dd.PERIODS[2025], dd.PERIODS[2026]
 POSTHOC = dd.POSTHOC_LABEL  # 'post-hoc, not pre-registered'
@@ -52,17 +61,9 @@ def _text(x: object) -> str:
 INT, MWH, TL0, TAU = _num(",.0f"), _num(",.1f"), _num(",.0f"), _num(".3f")
 LEVEL, SHARE1, PCT2 = _num(".2f"), _pct(1), _pct(2)
 
-FAMILY = {"lightgbm": "LightGBM", "linear": "Linear QR"}
-CASE_NAME = {"wind": "Wind", "solar": "Solar"}
 MODEL_NAME = {f"{fam}_{t}": f"{name} {t}" for fam, name in FAMILY.items() for t in "AB"}
-# comparison column of comparisons.csv -> words (as in the five main comparisons)
-COMPARISON_WORDS = {"tau_cal_vs_median_uncal": "our rule vs point-forecast bid",
-                    "tau_cal_vs_tau_uncal": "calibration of the τ̂ bid",
-                    "B_vs_A": "weather forecasts (track B vs A)"}
 ROLE_ORDER = ("primary", "secondary_1_calibration", "secondary_2_weather", "secondary_3_solar",
               "secondary_4_linear", "additional")
-ANALYSES = {"tau_window": "τ window", "weather_run": "Weather run",
-            "daytime_share": "Solar daytime threshold"}  # in this order
 SOURCE_INTRO = "Chart: src/app/dashboard_charts."
 
 
@@ -95,7 +96,7 @@ class Item:
 class Entry:
     key: str
     title: str
-    text: str  # one line: what it shows
+    text: str  # one line: what it shows (post-hoc tables: the name of the file)
     items: tuple[Item, ...]  # one item, or a wind and a solar item behind a switch
     group: str = ""  # '', 'posthoc' (diagnostics) or 'checks' (checks of recomputed numbers)
 
@@ -113,17 +114,6 @@ def _sorted(frame: pd.DataFrame, keys: dict[str, dict]) -> pd.DataFrame:
 
 
 PERIOD_ORDER = {P25: 0, P26: 1}
-
-
-# ---------------------------------------------------------------- pre-registered comparisons
-
-
-def comparison_name(row: pd.Series) -> str:
-    """'Wind, LightGBM B: our rule vs point-forecast bid'; the track is left out of the weather
-    comparison (it compares the tracks)."""
-    track = "" if row["comparison"] == "B_vs_A" else f" {row['track']}"
-    return (f"{CASE_NAME[row['case']]}, {FAMILY[row['family']]}{track}: "
-            f"{COMPARISON_WORDS[row['comparison']]}")
 
 
 def comparisons(root: Path) -> Item:
@@ -160,14 +150,6 @@ def comparisons(root: Path) -> Item:
         files=(dd.COMPARISONS,))
 
 
-# ---------------------------------------------------------------- sensitivity
-
-
-def sensitivity_name(row: pd.Series) -> str:
-    main = " (main)" if bool(row["main_setting"]) else ""
-    return f"{CASE_NAME[row['case']]} {row['track']}: {row['setting']}{main}"
-
-
 def sensitivity(root: Path) -> Item:
     sens = dd.sensitivity_long(dd.read_report(dd.SENSITIVITY, root))
     _check(sens, "analysis", ANALYSES)
@@ -199,9 +181,6 @@ def sensitivity(root: Path) -> Item:
         files=(dd.SENSITIVITY,))
 
 
-# ---------------------------------------------------------------- τ by hour
-
-
 def tau_by_hour(root: Path) -> Item:
     tau = dd.tau_by_hour(root)
     _check(tau, "case", CASE_NAME)
@@ -220,9 +199,6 @@ def tau_by_hour(root: Path) -> Item:
               f"Dashed: {P25}; solid: {P26}. Dotted grey line: 0.5, the median. Solar: "
               "daytime hours only."),
         files=tuple(dd.TAU_BY_HOUR.values()))
-
-
-# ---------------------------------------------------------------- monthly coverage
 
 
 def tenth_below(x: float) -> float:
@@ -262,9 +238,6 @@ def coverage(root: Path, case: str) -> Item:
               f"{P25}; solid: {P26}; dotted grey line: the nominal coverage. The vertical axis "
               "does not start at zero."),
         files=(dd.MONTHLY_COVERAGE,))
-
-
-# ---------------------------------------------------------------- reliability, every model
 
 
 METHOD_ORDER = ("climatology", "last_value", "same_hour_d2", "same_hour_d7",
@@ -307,9 +280,6 @@ def reliability(root: Path, case: str) -> Item:
         files=(dd.RELIABILITY,))
 
 
-# ---------------------------------------------------------------- tables only
-
-
 def forecast_quality(root: Path) -> Item:
     q = dd.read_report(dd.FORECAST_QUALITY, root)
     _check(q, "method", METHOD_ORDER)
@@ -350,34 +320,7 @@ def frozen_windows(root: Path) -> Item:
         files=tuple(dd.FROZEN_WINDOWS.values()))
 
 
-# file name -> what the table holds (no result numbers); every CSV of reports/test/posthoc/,
-# the diagnostics first, then the checks of the recomputed numbers (CHECKS)
-POSTHOC_NOTES: dict[str, str] = {
-    "wind_tau_relation.csv": "Wind: estimated τ̂ against the realized τ*, by year (means, "
-                             "correlations, shares).",
-    "wind_tau_bins.csv": "Wind: mean realized τ* by decile of the estimated τ̂, by year.",
-    "wind_pinball.csv": "Wind: mean pinball loss at the estimated and at the realized τ and the "
-                        "cost of each bid, by year and model family.",
-    "wind_differences.csv": "Wind: differences between the bids (calibration, the τ̂ rule) in "
-                            "pinball loss, cost and bid, by year and model family.",
-    "solar_residuals_by_month.csv": "Solar: median and mean residual by month, of the "
-                                    "residuals feeding the calibration windows and of 2026.",
-    "solar_zero_price_hours.csv": "Solar: daytime hours with a day-ahead price of at most "
-                                  "1 TL/MWh, by month and year.",
-    "solar_zero_price_residuals.csv": "Solar: residuals by month and price group (price at most "
-                                      "1 TL/MWh or above).",
-    "wind_check.csv": "Wind: the recomputed costs against the pre-registered totals.",
-    "solar_check.csv": "Solar: the recomputed pinball losses against the pre-registered "
-                       "results.",
-    "solar_zero_price_check.csv": "Solar: the recomputed pinball losses of the price check "
-                                  "against the pre-registered results.",
-    "recompute_deviation.csv": "The post-hoc recomputations against the pre-registered "
-                               "results, against the rounding of the saved values.",
-    "recompute_display_margins.csv": "The post-hoc numbers quoted in Progress Report 2 against "
-                                     "the saved values and their rounding.",
-}
-
-
+# the checks of the recomputed numbers: the last names of POSTHOC_NOTES
 CHECKS = ("wind_check.csv", "solar_check.csv", "solar_zero_price_check.csv",
           "recompute_deviation.csv", "recompute_display_margins.csv")
 
@@ -403,12 +346,9 @@ def posthoc(root: Path) -> list[Entry]:
                     sources=[f"{path.as_posix()}: the whole file, as saved"],
                     note="Shown as saved: every column and value of the file.",
                     files=(path,), label=POSTHOC)
-        out.append(Entry(key, name, text, (item,),
+        out.append(Entry(key, text.rstrip("."), name, (item,),
                          group="checks" if name in CHECKS else "posthoc"))
     return out
-
-
-# ---------------------------------------------------------------- the list
 
 
 def entries(root: Path) -> list[Entry]:
